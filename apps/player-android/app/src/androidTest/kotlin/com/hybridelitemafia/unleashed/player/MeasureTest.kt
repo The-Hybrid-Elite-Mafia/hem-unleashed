@@ -20,7 +20,14 @@ import java.nio.ByteOrder
 class MeasureTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val app = ins.targetContext
-    private fun until(what: String, f: () -> Boolean) { val end = SystemClock.uptimeMillis() + 60_000; while (!f()) { assertTrue("Waited too long: $what", SystemClock.uptimeMillis() < end); Thread.sleep(50) } }
+    private fun until(what: String, f: () -> Boolean) { val end = SystemClock.uptimeMillis() + 60_000; while (!f()) { if (SystemClock.uptimeMillis() > end) {
+            ins.uiAutomation.takeScreenshot()?.let { b -> File(app.getExternalFilesDir(null), "failed-measure.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            val seen = ArrayList<String>()
+            fun look(n: AccessibilityNodeInfo?) { if (n == null) return; (n.text ?: n.contentDescription)?.let { seen += "$it" }; for (i in 0 until n.childCount) look(n.getChild(i)) }
+            look(ins.uiAutomation.rootInActiveWindow)
+            throw AssertionError("Waited too long: $what. Message=${Core.message} on the screen: ${seen.joinToString(" | ").take(700)}")
+        }
+        Thread.sleep(50) } }
     private fun find(n: AccessibilityNodeInfo?, words: String): AccessibilityNodeInfo? {
         if (n == null) return null
         if (n.text?.toString() == words || n.contentDescription?.toString() == words) return n

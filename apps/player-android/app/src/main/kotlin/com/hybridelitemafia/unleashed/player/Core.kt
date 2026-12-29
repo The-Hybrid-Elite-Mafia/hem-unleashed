@@ -178,15 +178,17 @@ object Core {
 
     suspend fun <T> io(f: () -> T): T = withContext(Dispatchers.IO) { f() }
     /** Runs something that may fail and says why when it does. */
-    fun go(f: suspend () -> Unit) = scope.launch {
-        try { f() } catch (e: PlayerProblem) { message = e.message }
-    }
+    fun go(f: suspend () -> Unit) = scope.launch { guarded(f) }
+    /** The same inside a screen: when the screen asks for something newer, the older answer is thrown away. */
+    suspend fun guarded(f: suspend () -> Unit) { try { f() } catch (e: PlayerProblem) { message = e.message } }
 
     /** While a screen is open: only the numbers that move. */
     fun tick() { if (ready) now = Now(Native.ask(Do.Now), true) }
 
     // ---- playing. These return at once and are carried out in the order they were asked.
     private val inOrder = Dispatchers.IO.limitedParallelism(1)
+    /** After everything asked before it, such as a setting changed a moment ago. */
+    suspend fun <T> afterAll(f: () -> T): T = withContext(inOrder) { f() }
     /** Runs at once, or as soon as the player is open: a widget button may be what starts the app. */
     fun whenReady(f: suspend () -> Unit) = go { snapshotFlow { ready || broken != null }.first { it }; if (ready) f() }
     private fun tell(what: Do, p: Pack) { whenReady { withContext(inOrder) { Native.ask(what, p) }; refresh() } }

@@ -47,7 +47,11 @@ class RealAppTest {
         val m = if (description) hasContentDescription(label) else hasText(label)
         until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         repeat(4) { rule.mainClock.advanceTimeBy(48); Thread.sleep(20) } // let it settle into its place first
-        rule.onAllNodes(m and hasClickAction()).onFirst().performClick()
+        try { rule.onAllNodes(m and hasClickAction()).onFirst().performClick() } catch (e: AssertionError) {
+            // It went away in that moment, as the bottom row does while the keyboard moves: wait for it once more.
+            until("something to tap again: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodes(m and hasClickAction()).onFirst().performClick()
+        }
     }
     private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun shot(name: String) {
@@ -256,7 +260,8 @@ class RealAppTest {
         until("the change") { Core.opt("fade.cross") == "3000" }
         Native.ask(Do.Bookmarks).list { val id = l(); l(); l(); l(); s(); id }.forEach { Native.ask(Do.DropBookmark, Pack().l(it)) }
         rule.runOnUiThread { rule.activity.readBackup(android.net.Uri.fromFile(file), 127) }
-        until("the backup to come back") { Core.opt("fade.cross") == "7000" && Native.ask(Do.Bookmarks).list { l(); l(); l(); l(); s() } == listOf("The good part") }
+        until("the setting to come back") { Core.opt("fade.cross") == "7000" }
+        until("the bookmark to come back") { Native.ask(Do.Bookmarks).list { l(); l(); l(); l(); s() } == listOf("The good part") }
         tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Backup")); tap("Backup"); sees("Save a backup"); rule.mainClock.advanceTimeBy(500); shot("14-backup")
         rule.runOnUiThread { Core.set("lists.shown", ""); Core.pause() }
     }
@@ -284,6 +289,24 @@ class RealAppTest {
         until("the speed") { Core.opt("play.tempo") == "125" }
         sees("1.25 x"); rule.mainClock.advanceTimeBy(500); shot("16-buttons")
         rule.runOnUiThread { Core.setSetting("play.tempo", "100") }
+        // Lyrics a tenth of a second later.
+        val one = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()).first { it.name == "1.wav" } } }
+        rule.runOnUiThread { Core.playList(ListRef(), one.id) }
+        until("the song with lyrics") { Core.song?.id == one.id }
+        tap("Lyrics"); tap("Options"); tap("A touch later")
+        until("the new timing") { Core.get("lyrics.${one.id}") == "100" }
+        sees("0.1 s later"); shot("17-lyrics")
+        rule.runOnUiThread { Core.set("lyrics.${one.id}", "0") }
+        // The notification's extra buttons can go to the next artist and back.
+        rule.runOnUiThread { Core.setSetting("note.one", "9"); Core.setSetting("note.two", "8"); Core.playList(ListRef(Kind.Artist, artist.key)) }
+        val nm = app.getSystemService(NotificationManager::class.java)
+        until("the notification") { nm.activeNotifications.isNotEmpty() }
+        val c = MediaController(app, nm.activeNotifications.first().notification.extras.get("android.mediaSession") as android.media.session.MediaSession.Token)
+        until("both buttons") { c.playbackState?.customActions?.map { it.name.toString() } == listOf("Next album or folder", "Previous album or folder") }
+        val before = Core.song?.artist
+        c.transportControls.sendCustomAction("9", null); until("the next artist") { Core.song?.artist != before }
+        c.transportControls.sendCustomAction("8", null); until("the artist before") { Core.song?.artist == before }
+        rule.runOnUiThread { Core.setSetting("note.one", "2"); Core.setSetting("note.two", "1") }
         // The widget's words and side buttons follow the settings.
         rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0") }
         until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" }

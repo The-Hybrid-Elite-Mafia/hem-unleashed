@@ -340,7 +340,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     var lines by remember { mutableStateOf<List<Group>?>(null) }
     var roots by remember { mutableIntStateOf(1) }
     LaunchedEffect(Core.lists, ref, by, byDown, albums) {
-        Core.go {
+        Core.guarded {
             roots = Core.io { Core.roots().size }
             lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k, "", by.ordinal, byDown) else if (albums) Core.albumsOf(k, at.key ?: "") else emptyList() }
             // A folder in the tree shows only its own songs; the ones below are behind their folders.
@@ -433,7 +433,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
         lastSearch = q
         delay(120)
         if (q.isEmpty()) { rows = Rows(LongArray(0)); groups = emptyList(); return@LaunchedEffect }
-        Core.go {
+        Core.guarded {
             groups = Core.io { listOf(Kind.Artist to "artists", Kind.Album to "albums", Kind.Playlist to "playlists", Kind.Folder to "folders", Kind.Genre to "genres", Kind.Composer to "composers").filter { Core.on("search.${it.second}") }.map { it.first }.flatMap { k -> Core.groups(k, q).take(4).map { k to it } } }
             rows = Rows(Core.io { Core.ids(ListRef(search = q)) })
             looked = q

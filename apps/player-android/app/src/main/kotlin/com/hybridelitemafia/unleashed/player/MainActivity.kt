@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
     fun backup(what: Int) { parts = what; saveBackup.launch("HEM Unleashed ${java.time.LocalDate.now()}.hembackup") }
     fun restore(what: Int) { parts = what; openBackup.launch(arrayOf("*/*")) }
     fun writeBackup(to: Uri, what: Int = parts) = Core.go {
-        Core.message = Core.io {
+        Core.message = Core.afterAll {
             val f = java.io.File(cacheDir, "out.hembackup").also { it.delete() } // the player never writes over a file
             try {
                 Native.ask(Do.Backup, Pack().s(f.path).i(what))
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
     fun readBackup(from: Uri, what: Int = parts) = Core.go {
         val f = java.io.File(cacheDir, "in.hembackup")
         try {
-            val got = Core.io { contentResolver.openInputStream(from)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; Native.ask(Do.Restore, Pack().s(f.path).i(what)).i() }
+            val got = Core.afterAll { contentResolver.openInputStream(from)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; Native.ask(Do.Restore, Pack().s(f.path).i(what)).i() }
             Core.reread()
             Core.message = "Your backup is back" + if (got and 64 != 0) ". From another phone? Then add your music folders again" else ""
         } catch (e: java.io.IOException) { Core.message = "Could not read it: ${e.message}" } finally { f.delete() }

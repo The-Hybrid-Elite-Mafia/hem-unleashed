@@ -16,6 +16,7 @@ adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO 
 adb logcat -c || true
 timeout 300 adb shell am instrument -w -e class $P.MeasureTest $T | tee measure.txt || true
 adb logcat -d | grep -o "MEASURE .*" || true
+adb pull /sdcard/Android/data/$P/files/failed-measure.png shots/ > /dev/null 2>&1 || true
 echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
 grep -q "^OK (" measure.txt || { echo "measuring failed"; exit 1; }
