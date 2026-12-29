@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.hybridelitemafia.unleashed.player.ui.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
@@ -83,6 +84,8 @@ class Screens(val host: MainActivity) {
     fun chips(v: List<Kind>) = keep("lists.shown", AllLists.filter { it in v }.joinToString(",") { it.name })
     val keys: List<String> get() = keptText("player.keys").split(',').filter { it in PlayerKeys }.ifEmpty { listOf("sleep", "repeat", "shuffle") }
     fun keys(v: List<String>) = keep("player.keys", v.joinToString(","))
+    fun newTip(name: String): Boolean { val seen = keptText("tips.seen").split(','); if (name in seen) return false; keep("tips.seen", (seen + name).filter { it.isNotEmpty() }.joinToString(",")); return true }
+    fun tipsAgain() { keep("tips.seen", ""); Core.setSetting("look.tips", "1"); Core.message = "Each page explains itself once more" }
     val searched: List<String> get() = keptText("search.last").split('\n').filter { it.isNotEmpty() }
     fun searched(q: String) { if (q.isNotBlank()) keep("search.last", (listOf(q) + searched.filter { !it.equals(q, true) }).take(12).joinToString("\n")) }
     fun forgetSearches() = keep("search.last", "")
@@ -278,6 +281,12 @@ fun App(host: MainActivity) {
         if (v.isEmpty()) return@LaunchedEffect
         Core.set("phones.${device.id}", "asked")
         x.menu("Correct the sound of ${device.name}?", "Only while they are connected", *v.map { p -> Choice(p.name, "Measured by ${p.source}, ${p.rig}") { x.usePhone(p, true) } }.toTypedArray(), Choice("No thanks") {})
+    }
+    // The first visit to a page says what is not plain to see. Each once.
+    LaunchedEffect(x.here, Core.ready, x.over == null) {
+        if (!Core.ready || x.over != null || !Core.on("look.tips")) return@LaunchedEffect
+        delay(400)
+        if (x.over == null) tipFor(x.here)?.let { (name, tip) -> if (x.newTip(name)) x.over = tip(x) }
     }
     CompositionLocalProvider(LocalDensity provides Density(real.density * size, real.fontScale), LocalLine provides Core.num("list.size").coerceIn(0, 2), LocalArt provides { k, small -> art(k, small) }) {
         // The metal is always dark. Light turns the glass light: lists, screens and pages.
@@ -505,6 +514,7 @@ private fun ColumnScope.MenuList(x: Screens) {
         Core.phones?.let { n -> item { MenuRow("Headphone corrections", "$n models. Makes them sound even") { x.go(Place.Phones) } } }
         item { MenuRow("Buttons on the player", "Pick up to four") { x.go(Place.Keys) } }
         items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
+        item { MenuRow("Show the tips again", "What is not plain to see, once on each page") { x.tipsAgain() } }
         item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
         item { MenuRow("Backup", "Save your lists, likes, sound and settings in one file, or bring them back") { x.go(Place.Backup) } }
         item { MenuRow("Save your play counts", "As a table for a spreadsheet: every song, how often, when last, likes and stars") { x.host.saveStats() } }
@@ -649,6 +659,7 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
     var start by remember { mutableStateOf<List<String>?>(if (one == null) List(11) { "" } else null) }
     val now = remember { mutableStateMapOf<Int, TextFieldValue>() }
     var picture by remember { mutableStateOf<ByteArray?>(null) }
+    var looking by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (one != null) Core.go { start = Core.io { val u = Native.ask(Do.Tags, Pack().l(one.id)); List(11) { i -> if (i in 6..8) u.i().let { n -> if (n > 0) "$n" else "" } else u.s() } } } }
     val changed = start?.let { b -> now.filter { (i, v) -> v.text != b[i] } } ?: emptyMap()
     val some = changed.isNotEmpty() || picture != null
@@ -658,6 +669,11 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
         Unit
     } else null) {
         val b = start ?: return@Page
+        if (looking) {
+            BackHandler { looking = false }
+            fun word(i: Int, other: String) = (now[i]?.text ?: b[i]).ifEmpty { other }
+            return@Page FindCover(word(2, songs[0].album), word(3, "").ifEmpty { word(1, songs[0].albumArtist.ifEmpty { songs[0].artist }) }) { picture = it; looking = false }
+        }
         LazyColumn(Modifier.weight(1f)) {
             if (one == null) item { BasicTextBlock("Only what you fill in changes, in all ${songs.size} songs.", Modifier.padding(horizontal = 20.dp)) }
             items(11) { i ->
@@ -671,9 +687,48 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
                     val seen = remember(p) { p?.takeIf { it.isNotEmpty() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
                     if (seen != null) Image(seen, "New cover", Modifier.size(140.dp)) else if (p == null && one != null) Cover(one.id.toString(), Modifier.size(140.dp), small = false, rim = true) else if (p != null) Txt("The cover will be removed", body(14, s.warm))
                     Push("Pick a cover picture", { x.host.pickPicture { v -> if (v.size < 4 || !(v[0] == 0x89.toByte() || v[0] == 0xFF.toByte())) Core.message = "Pick a JPEG or PNG picture" else picture = v } }, Modifier.fillMaxWidth())
+                    Push("Look for a cover on the web", { looking = true }, Modifier.fillMaxWidth())
                     Push("Remove the cover", { picture = ByteArray(0) }, Modifier.fillMaxWidth())
                 }
             }
         }
+    }
+}
+
+/** Asks the cover library for this album. Nothing is sent before the listener presses the button. */
+@Composable
+private fun ColumnScope.FindCover(album: String, artist: String, take: (ByteArray) -> Unit) {
+    val s = LocalGlass.current
+    var a by remember { mutableStateOf(TextFieldValue(album)) }
+    var b by remember { mutableStateOf(TextFieldValue(artist)) }
+    var finds by remember { mutableStateOf<List<CoverFinder.Find>?>(null) }
+    var busy by remember { mutableStateOf("") }
+    val small = remember { mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>() }
+    val scope = rememberCoroutineScope()
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    suspend fun <T> ask(what: String, f: () -> T): T? {
+        busy = what
+        return try { Core.io(f) } catch (e: java.io.IOException) { Core.message = e.message?.takeIf { e::class.java == java.io.IOException::class.java || e is CoverFinder.Busy } ?: "No connection to the cover library"; null } finally { busy = "" }
+    }
+    LaunchedEffect(finds) { // one after the other, so the library is not flooded
+        for (f in finds ?: return@LaunchedEffect) if (f.id !in small) small[f.id] = try { Core.io { CoverFinder.picture(f, 250)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }?.asImageBitmap() } catch (_: java.io.IOException) { null }
+    }
+    LazyColumn(Modifier.weight(1f)) {
+        item { Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Field(a, { a = it }, "Album to look for", hint = "Album")
+            Field(b, { b = it }, "Artist to look for", hint = "Artist")
+            Push(busy.ifEmpty { "Look" }, { if (busy.isEmpty()) { keys?.hide(); scope.launch { small.clear(); finds = ask("Looking") { CoverFinder.find(a.text, b.text) } ?: finds } } }, Modifier.fillMaxWidth(), Look.Filled)
+            Txt("Sends these two lines to MusicBrainz and the Cover Art Archive. They are free, and nothing else is sent.", body(13, s.soft), lines = 3)
+        } }
+        items(finds ?: emptyList(), key = { it.id }) { f ->
+            val pic = small[f.id]
+            Row(Modifier.fillMaxWidth().ruled().clickable(enabled = pic != null) {
+                scope.launch { ask("Fetching") { CoverFinder.picture(f, 1200) ?: CoverFinder.picture(f, 500) }?.let(take) ?: run { if (Core.message == null) Core.message = "That picture could not be fetched" } }
+            }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(84.dp).background(s.well), Alignment.Center) { if (pic != null) Image(pic, "Cover of ${f.title}", Modifier.fillMaxSize()) else Txt(if (f.id in small) "None" else "...", body(13, s.soft)) }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) { Txt(f.title, body(16, s.text, FontWeight.Medium), lines = 2); Txt(listOf(f.artist, f.year).filter { it.isNotEmpty() }.joinToString(", "), body(13, s.soft), lines = 2) }
+            }
+        }
+        if (finds?.isEmpty() == true) item { BasicTextBlock("No album found. Try fewer words.", Modifier.padding(16.dp)) }
     }
 }

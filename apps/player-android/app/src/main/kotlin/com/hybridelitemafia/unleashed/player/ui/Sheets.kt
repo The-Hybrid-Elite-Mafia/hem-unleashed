@@ -26,7 +26,7 @@ class Choice(val title: String, val detail: String = "", val on: Boolean? = null
 sealed class Over {
     class Menu(val title: String, val detail: String = "", val choices: List<Choice>) : Over()
     class Ask(val title: String, val start: String = "", val number: Boolean = false, val ok: String = "Save", val second: String? = null, val secondStart: String = "", val done: (String, String) -> Unit) : Over()
-    class Facts(val title: String, val facts: () -> List<Pair<String, String>>) : Over()
+    class Facts(val title: String, val buttons: List<Pair<String, () -> Unit>> = emptyList(), val facts: () -> List<Pair<String, String>>) : Over()
 }
 
 @Composable
@@ -71,7 +71,7 @@ fun Overlay(o: Over, close: () -> Unit) {
                 }
                 is Over.Facts -> {
                     Head(o.title, "")
-                    Glass(Modifier.fillMaxWidth()) { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    Glass(Modifier.fillMaxWidth().weight(1f, false)) { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(o.facts()) { (k, v) ->
                             val s = LocalSkin.current
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -80,6 +80,9 @@ fun Overlay(o: Over, close: () -> Unit) {
                             }
                         }
                     } }
+                    if (o.buttons.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        o.buttons.forEachIndexed { i, (name, act) -> Push(name, { close(); act() }, Modifier.weight(1f), if (i == o.buttons.lastIndex) Look.Filled else Look.Plain) }
+                    }
                 }
             }
         }

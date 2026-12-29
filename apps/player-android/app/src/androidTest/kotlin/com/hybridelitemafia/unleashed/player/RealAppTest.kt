@@ -73,6 +73,12 @@ class RealAppTest {
 
     @Before fun music() {
         until("the player to open") { Core.ready }
+        if (Core.get("tips.seen").isEmpty() && Core.on("look.tips")) { // the very first start explains itself
+            sees("Your music: Menu, then Music folders."); shot("0-tip")
+            tap("Got it"); tap("Library"); sees("Sorting, big covers"); tap("No more tips"); until("no more tips") { Core.opt("look.tips") == "0" }
+            tap("EQ"); repeat(20) { rule.mainClock.advanceTimeBy(48) }; assertTrue(rule.onAllNodesWithText("Got it").fetchSemanticsNodes().isEmpty())
+            for (i in 1..4) { rule.runOnUiThread { if (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        }
         val dir = File(app.filesDir, "music")
         if (dir.exists()) return
         dir.mkdirs()
@@ -321,6 +327,33 @@ class RealAppTest {
         rule.runOnUiThread { Core.message = null; rule.activity.writeStats(android.net.Uri.fromFile(table)) }
         until("the table") { Core.message == "Saved" }
         assertEquals(1 + Core.ids(ListRef()).size, table.readLines().count { it.isNotEmpty() }); assertTrue(table.readText().contains("Second tone,Tester,Test album,"))
+        // A cover from the web, out of a small server that is busy at first, sends the picture elsewhere, and has none for the second album.
+        val art = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(500, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 40, 90)) }.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val server = java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1"))
+        Thread { try { while (true) server.accept().use { c ->
+            val r = c.getInputStream().bufferedReader(); val path = r.readLine()?.split(' ')?.getOrNull(1) ?: ""; while (!r.readLine().isNullOrEmpty()) { /* the headers */ }
+            asked += path
+            fun say(code: String, body: ByteArray, more: String = "") = c.getOutputStream().run { write("HTTP/1.1 $code\r\nContent-Length: ${body.size}\r\n${more}Connection: close\r\n\r\n".toByteArray()); write(body); flush() }
+            when {
+                path.startsWith("/find") && asked.size == 1 -> say("503 Busy", ByteArray(0))
+                path.startsWith("/find") -> say("200 OK", """{"release-groups":[{"id":"aa","title":"Test album","first-release-date":"1999-01-02","artist-credit":[{"name":"Tester","joinphrase":" & "},{"name":"Co"}]},{"id":"bb","title":"Bare album"}]}""".toByteArray())
+                path.startsWith("/art/aa/") -> say("307 Elsewhere", ByteArray(0), "Location: /moved.jpg\r\n")
+                path == "/moved.jpg" -> say("200 OK", art)
+                else -> say("404 None", ByteArray(0))
+            }
+        } } catch (_: java.io.IOException) {} }.start()
+        val real = CoverFinder.albums to CoverFinder.pictures
+        CoverFinder.albums = "http://127.0.0.1:${server.localPort}/find"; CoverFinder.pictures = "http://127.0.0.1:${server.localPort}/art"; CoverFinder.restMs = 50
+        rule.runOnUiThread { Core.playList(ListRef(), one.id) }
+        until("the song to get a cover") { Core.song?.id == one.id }
+        tap("Library"); tap("All Songs"); tap("Menu for First 🎵 tone", true); tap("Change what is written in the file")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Look for a cover on the web")); tap("Look for a cover on the web")
+        assertTrue("asked before the button", asked.isEmpty()); tap("Look"); sees("Tester & Co, 1999"); sees("None"); shot("19-find-cover")
+        assertTrue(asked[0].contains("Test+album") && asked[0].contains("Tester")); tap("Test album")
+        until("the picture to be taken") { rule.onAllNodesWithContentDescription("New cover").fetchSemanticsNodes().isNotEmpty() }
+        tap("Save"); until("the cover in the file") { File(one.uri).readBytes().let { f -> f.size > art.size && String(f, Charsets.ISO_8859_1).contains(String(art, Charsets.ISO_8859_1)) } }
+        server.close(); CoverFinder.albums = real.first; CoverFinder.pictures = real.second
         // A setting found by its words, and changed right there.
         rule.runOnUiThread { Core.message = null }
         tap("Menu"); tap("Find"); rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys(); shot("18-find-setting")

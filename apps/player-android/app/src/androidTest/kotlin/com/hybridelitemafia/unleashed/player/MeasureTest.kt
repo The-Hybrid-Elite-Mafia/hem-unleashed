@@ -58,6 +58,8 @@ class MeasureTest {
         repeat(200) { File(dir, "Song %03d.wav".format(it)).writeBytes(b.array()) }
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             until("the app") { Core.ready }
+            tap("No more tips") // a fresh app explains itself first
+            until("no tips") { Core.opt("look.tips") == "0" }
             Native.ask(Do.SetOption, Pack().s("lib.shortest").s("0"))
             s.onActivity { Core.setRoots(listOf(dir.path)) }
             until("the songs") { runBlocking { Core.io { Core.ids(ListRef()).size } } == 200 && Core.scanning == null }
