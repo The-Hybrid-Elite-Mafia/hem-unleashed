@@ -29,6 +29,7 @@ data class PlayerState(
     val format: String = "", val shape: FloatArray? = null, val rate: Rate = Rate.None,
     val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
+    val rateStyle: Int = 0, val stars: Int = 0, // 0 thumbs, 1 five stars, 2 nothing
 )
 
 /** What the player screen can ask for. */
@@ -40,6 +41,7 @@ interface PlayerActions {
     fun previousGroup() {}
     fun seek(to: Float) {}
     fun rate(r: Rate) {}
+    fun stars(n: Int) {}
     fun visuals() {}
     fun visualsMenu() {}
     fun sleep() {}
@@ -106,9 +108,14 @@ private fun Controls(p: PlayerState, act: PlayerActions, tight: Boolean) {
             Txt(p.song?.title ?: "Nothing playing", display(27, s.text))
             Txt(p.song?.artist ?: "Pick a song in the Library", body(15, s.soft))
         }
-        IconButton(if (p.rate == Rate.Dislike) Icons.dislike else Icons.dislikeOff, "Dislike", if (p.rate == Rate.Dislike) s.warm else s.soft,
+        if (p.rateStyle == 1) Row(Modifier.semantics { stateDescription = "${p.stars} of 5 stars" }) {
+            for (n in 1..5) Box(Modifier.size(28.dp, 48.dp).clickable(onClickLabel = "$n stars") { act.stars(if (n == p.stars) 0 else n) }, Alignment.Center) {
+                Txt(if (n <= p.stars) "★" else "☆", body(21, if (n <= p.stars) s.warm else s.soft), Modifier.semantics { contentDescription = "$n stars" })
+            }
+        }
+        if (p.rateStyle == 0) IconButton(if (p.rate == Rate.Dislike) Icons.dislike else Icons.dislikeOff, "Dislike", if (p.rate == Rate.Dislike) s.warm else s.soft,
             { act.rate(if (p.rate == Rate.Dislike) Rate.None else Rate.Dislike) })
-        IconButton(if (p.rate == Rate.Like) Icons.like else Icons.likeOff, "Like", if (p.rate == Rate.Like) s.accent else s.soft,
+        if (p.rateStyle == 0) IconButton(if (p.rate == Rate.Like) Icons.like else Icons.likeOff, "Like", if (p.rate == Rate.Like) s.accent else s.soft,
             { act.rate(if (p.rate == Rate.Like) Rate.None else Rate.Like) })
     }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (tight) 8.dp else 16.dp)) {
@@ -117,7 +124,7 @@ private fun Controls(p: PlayerState, act: PlayerActions, tight: Boolean) {
         Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(clock(p.positionMs), body(13, s.warm, FontWeight.SemiBold), Modifier.width(60.dp))
             Box(Modifier.weight(1f).clickable(onClickLabel = "Audio info", onClick = act::audioInfo).padding(vertical = 6.dp), Alignment.Center) {
-                Txt(p.format, body(13, s.soft))
+                Txt(listOf(p.count, p.format).filter { it.isNotEmpty() }.joinToString("  ·  "), body(13, s.soft))
             }
             Box(Modifier.width(60.dp), Alignment.CenterEnd) { Txt(if (p.lengthMs > 0) clock(p.lengthMs) else "Live", body(13, s.soft)) }
         }

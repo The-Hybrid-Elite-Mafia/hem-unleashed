@@ -2,6 +2,7 @@
 package com.hybridelitemafia.unleashed.player
 
 import android.graphics.Bitmap
+import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -60,7 +62,7 @@ class Screens(val host: MainActivity) {
     var picking by mutableStateOf(false)
     var picked by mutableStateOf(emptySet<Int>())
     val sorts = mutableStateMapOf<Kind, Pair<Sort, Boolean>>()
-    val eq = EqModel { over = it }
+    val eq = EqModel(host) { over = it }
     val here get() = trail.last()
 
     fun go(p: Place) { picking = false; picked = emptySet(); trail.remove(p); trail.add(p) }
@@ -145,6 +147,7 @@ class Screens(val host: MainActivity) {
         override fun previousGroup() { Core.previousList() }
         override fun seek(to: Float) { Core.seek((to * Core.now.lengthMs).toLong()) }
         override fun rate(r: Rate) { Core.song?.let { Core.like(it.id, when (r) { Rate.None -> 0; Rate.Like -> 1; Rate.Dislike -> -1 }) } }
+        override fun stars(n: Int) { Core.song?.let { Core.change(Do.Stars, Pack().l(it.id).i(n)) } }
         override fun sleep() = sleepMenu()
         override fun repeat() = menu("When it ends", "", *RepeatMode.entries.map { m -> Choice(m.title, on = m == Core.now.repeat) { Core.repeat(m) } }.toTypedArray())
         override fun shuffle() = menu("Shuffle", "", *ShuffleMode.entries.map { m -> Choice(m.title, on = m == Core.now.shuffle) { Core.shuffle(m) } }.toTypedArray())
@@ -164,7 +167,7 @@ fun playerState(): PlayerState {
     val row = s?.row()?.let { r -> if (s.stream && n.streamTitle.isNotEmpty()) r.copy(title = n.streamTitle, artist = n.station.ifEmpty { s.title }) else r }
     return PlayerState(row, n.sounding, n.positionMs, if (n.lengthMs > 0) n.lengthMs else s?.lengthMs ?: 0, n.format, Core.shape, when (s?.liked) { 1 -> Rate.Like; -1 -> Rate.Dislike; else -> Rate.None },
         sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
-        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = "${n.place + 1} of ${n.count}")
+        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0)
 }
 
 @Composable
@@ -172,6 +175,21 @@ private fun art(key: String?, small: Boolean): ImageBitmap? {
     if (key == null) return null
     val b by produceState<Bitmap?>(null, key, small) { value = null; value = Core.io { Core.cover(key, small) } }
     return remember(b) { b?.asImageBitmap() }
+}
+
+/** The strongest color in a picture: colorful spots count more than gray ones. */
+@Composable
+private fun coverColor(b: ImageBitmap?): Color? = remember(b) {
+    if (b == null) return@remember null
+    val p = Bitmap.createScaledBitmap(b.asAndroidBitmap(), 24, 24, true)
+    val hsv = FloatArray(3); val sum = DoubleArray(4)
+    for (i in 0 until 576) {
+        val c = p.getPixel(i % 24, i / 24)
+        android.graphics.Color.colorToHSV(c, hsv)
+        val w = hsv[1] * hsv[2] + .01
+        sum[0] += w * android.graphics.Color.red(c); sum[1] += w * android.graphics.Color.green(c); sum[2] += w * android.graphics.Color.blue(c); sum[3] += w
+    }
+    Color((sum[0] / sum[3] / 255).toFloat(), (sum[1] / sum[3] / 255).toFloat(), (sum[2] / sum[3] / 255).toFloat())
 }
 
 @Composable
@@ -189,15 +207,29 @@ fun App(host: MainActivity) {
     }
     val live = LocalLifecycleOwner.current
     LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
-    LaunchedEffect(x.here) { if (x.here == Place.Lyrics) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    CompositionLocalProvider(LocalSkin provides skin, LocalArt provides { k, small -> art(k, small) }) {
+    val awake = Core.num("look.awake")
+    LaunchedEffect(x.here, awake) { if (x.here == Place.Lyrics || awake == 2 || (awake == 1 && x.here == Place.Player)) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    val turn = Core.num("look.turn")
+    LaunchedEffect(turn) { host.requestedOrientation = when (turn) { 1 -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT; 2 -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
+    val lock = Core.on("look.lock")
+    @Suppress("DEPRECATION") LaunchedEffect(lock) {
+        if (android.os.Build.VERSION.SDK_INT >= 27) host.setShowWhenLocked(lock)
+        else if (lock) host.window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+    }
+    val size = Core.num("look.size").coerceIn(70, 150) / 100f
+    val real = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(real.density * size, real.fontScale), LocalLine provides Core.num("list.size").coerceIn(0, 2), LocalSkin provides skin, LocalArt provides { k, small -> art(k, small) }) {
         Box(Modifier.fillMaxSize().background(skin.page)) {
             BackHandler(x.trail.size > 1) { x.back() }
             val open = { x.go(Place.Player) }
             val broken = Core.broken
             if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp).statusBarsPadding())
             else if (Core.ready) when (val at = x.here) {
-                Place.Player -> PlayerScreen(playerState(), x.player)
+                Place.Player -> {
+                    val p = playerState()
+                    val tint = if (Core.on("look.color")) coverColor(art(p.song?.art, true)) else null
+                    CompositionLocalProvider(LocalSkin provides if (tint == null) skin else skin.copy(panel = lerp(skin.panel, tint, .3f), bar = lerp(skin.bar, tint, .22f))) { PlayerScreen(p, x.player) }
+                }
                 Place.Eq -> EqPlace(x, open)
                 Place.Search -> SearchPlace(x, open)
                 Place.Menu -> MenuPlace(x, open)
@@ -253,7 +285,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
         title = if (!top) at.title else Chips.firstOrNull { it.first == k }?.let { "Library" } ?: k.title, back = !top || Chips.none { it.first == k },
         detail = if (r == null || (top && Chips.any { it.first == k })) "" else listOf(if (r.ids.isNotEmpty()) Core.songs(r.ids.size) else "", if (!g.isNullOrEmpty()) "${g.size} folders" else "").filter { it.isNotEmpty() }.joinToString(", "),
         groups = if (top) Chips.map { it.second } else emptyList(), group = Chips.indexOfFirst { it.first == k },
-        lines = g?.map { line(k, it) } ?: emptyList(), count = r?.ids?.size ?: 0, row = { i -> r?.song(i)?.row() }, playingId = Core.now.song.takeIf { it > 0 }, picked = x.picked, picking = x.picking,
+        lines = g?.map { line(k, it) } ?: emptyList(), count = r?.ids?.size ?: 0, row = { i -> r?.song(i)?.line() }, playingId = Core.now.song.takeIf { it > 0 }, picked = x.picked, picking = x.picking,
         empty = if (r == null || g == null) "" else if (roots == 0 && k != Kind.Streams && k != Kind.Playlist) "No music here yet. Tap \"Folders and list options\", then \"Music folders\", and show the app where your songs are."
             else when (k) { Kind.Queue -> "The queue is empty. Add songs from the menu next to any song."; Kind.Playlist -> "No playlists yet. Make one under \"Folders and list options\"."; Kind.Streams -> "No stations yet. Add one under \"Folders and list options\"."; Kind.Bookmarks -> "No bookmarks yet. Make one from the menu on the player."; else -> "Nothing here yet." },
         note = Core.scanning)
@@ -271,7 +303,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
                 if (id != null) Choice("Remove songs that are in it twice") { Core.go { val n = Core.io { Native.ask(Do.NoDoubles, Pack().l(id)).i() }; Core.changed(); Core.message = "$n removed" } } else null,
                 if (id != null) Choice("Delete this playlist", "The songs stay on the phone", alarm = true) { Core.change(Do.DropPlaylist, Pack().l(id)) } else null)
         }
-        override fun play(i: Int, row: SongRow) { if (k == Kind.Queue) Core.playQueue(i) else if (bookmarks) playMark(row.id) else Core.playList(playRef, row.id) }
+        override fun play(i: Int, row: SongRow) { if (k == Kind.Queue) Core.playQueue(i) else if (bookmarks) playMark(row.id) else tapped(playRef, row.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }
         override fun rowMenu(i: Int, row: SongRow) { r?.song(i)?.let { x.songMenu(it, ref, i) } }
         override fun pick(i: Int) { x.picked = if (i in x.picked) x.picked - i else x.picked + i }
         override fun select() { x.picking = !x.picking; x.picked = emptySet() }
@@ -300,6 +332,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     }
     LibraryScreen(state, act, playerState(), x.player, open)
 }
+private fun tapped(l: ListRef, song: Long) { if (Core.num("list.tap") == 2) Core.enqueue(listOf(song), false) else Core.playList(l, song) }
 /** Plays a song from its newest bookmark. */
 private fun playMark(song: Long) = Core.go {
     val at = Core.io { Native.ask(Do.Bookmarks).list { l(); val s = l(); val p = l(); val made = l(); s(); Triple(s, p, made) }.filter { it.first == song }.maxByOrNull { it.third }?.second ?: 0 }
@@ -333,7 +366,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
             items(groups) { (k, g) -> GroupRowLine(line(k, g).let { it.copy(key = "${k.ordinal}|${g.key}", detail = "${k.title.trimEnd('s')}, ${it.detail}") }, act) }
             items(rows.ids.size) { i ->
                 val song = rows.song(i)
-                if (song == null) Spacer(Modifier.height(62.dp)) else SongLine(song.row(), song.id == Core.now.song, null, { Core.playList(ListRef(search = q), song.id) }, { x.songMenu(song) })
+                if (song == null) Spacer(Modifier.height(62.dp)) else SongLine(song.line(), song.id == Core.now.song, null, { tapped(ListRef(search = q), song.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }, { x.songMenu(song) })
             }
             if (q.isNotEmpty() && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
         }

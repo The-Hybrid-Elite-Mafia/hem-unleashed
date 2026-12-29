@@ -9,6 +9,7 @@
 namespace hem::session {
 namespace {
 using K = Option::Kind;
+using W = Option::For;
 const std::vector<Option>& all() {
     static const std::vector<Option> list = {
         {"fade.auto", "Fades and gaps", "Between songs", "What happens when one song ends and the next begins", K::Choice, "0",
@@ -48,6 +49,33 @@ const std::vector<Option>& all() {
         {"queue.start", "Queue", "Start the queue", "", K::Choice, "1", {"Now", "After this song", "After this list"}},
         {"queue.end", "Queue", "When the queue ends", "", K::Choice, "0", {"Go back to the list", "Play the queue again"}},
         {"queue.mix", "Queue", "Add songs mixed up", "", K::Switch, "0"},
+
+        {"phone.unplug", "Headphones and calls", "Pause when headphones come out", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"phone.plug", "Headphones and calls", "Play when headphones are plugged in", "Works while the player is still running", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"phone.bt", "Headphones and calls", "Play when Bluetooth sound connects", "Works while the player is still running", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"phone.presses", "Headphones and calls", "Headphone button: 2 presses next, 3 back", "With this off, every press plays or pauses", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"phone.focus", "Headphones and calls", "Stop when another app plays", "With this off, both play at the same time", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"phone.back", "Headphones and calls", "After a call or another app", "", K::Choice, "1", {"Stay paused", "Play again after a short stop"}, 0, 0, 1, "", W::Phone},
+        {"phone.short", "Headphones and calls", "During short sounds", "Like messages and directions", K::Choice, "0", {"Turn the music down", "Pause", "Change nothing"}, 0, 0, 1, "", W::Phone},
+        {"phone.low", "Headphones and calls", "Turned down to", "", K::Number, "25", {}, 0, 90, 5, "%", W::Phone},
+        {"note.one", "Lock screen and notification", "First extra button", "", K::Choice, "2", {"None", "Close", "Like", "Dislike", "Repeat", "Shuffle", "Back 10 seconds", "Forward 10 seconds"}, 0, 0, 1, "", W::Phone},
+        {"note.two", "Lock screen and notification", "Second extra button", "", K::Choice, "1", {"None", "Close", "Like", "Dislike", "Repeat", "Shuffle", "Back 10 seconds", "Forward 10 seconds"}, 0, 0, 1, "", W::Phone},
+        {"note.cover", "Lock screen and notification", "Show the cover", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"note.keep", "Lock screen and notification", "Stay ready while paused", "Keeps the notification, so the phone does not close the player", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"look.lock", "Lock screen and notification", "Player over the lock screen", "The whole app opens without unlocking the phone", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"widget.style", "Widgets", "Colors", "For the player on your home screen", K::Choice, "0", {"Dark", "Light", "Like the phone"}, 0, 0, 1, "", W::Phone},
+        {"widget.clear", "Widgets", "See-through", "", K::Number, "10", {}, 0, 100, 5, "%", W::Phone},
+        {"look.rate", "Player screen", "Like buttons", "", K::Choice, "0", {"Thumbs", "Five stars", "None"}, 0, 0, 1, "", W::Phone},
+        {"look.count", "Player screen", "Show the place in the list", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"look.color", "Player screen", "Color from the cover", "Tints the player with the main color of the cover", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"look.awake", "Player screen", "Keep the screen on", "", K::Choice, "0", {"No", "On the player and lyrics", "In the whole app"}, 0, 0, 1, "", W::Phone},
+        {"look.turn", "Player screen", "Screen direction", "", K::Choice, "0", {"Like the phone", "Upright", "Sideways"}, 0, 0, 1, "", W::Phone},
+        {"look.size", "Player screen", "Size of everything", "", K::Number, "100", {}, 70, 150, 5, "%", W::Phone},
+        {"list.tap", "Lists", "When you tap a song", "", K::Choice, "0", {"Play it", "Play it and open the player", "Add it to the queue"}, 0, 0, 1, "", W::Phone},
+        {"list.size", "Lists", "Size of the lines", "", K::Choice, "1", {"Small", "Normal", "Large"}, 0, 0, 1, "", W::Phone},
+        {"list.file", "Lists", "File names instead of titles", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"list.number", "Lists", "Show track numbers", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"list.stars", "Lists", "Show stars", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
 
         {"lib.shortest", "Library", "Leave out songs shorter than", "Works at the next scan", K::Number, "6", {}, 0, 60, 1, "s"},
         {"lib.listSize", "Library", "Songs in recent and top lists", "", K::Number, "500", {}, 50, 5000, 50, ""},

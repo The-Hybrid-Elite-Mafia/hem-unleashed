@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -246,6 +247,7 @@ enum Do {
     kOptions, kOption, kSetOption, kGet, kSet,
     kKnobs, kTurn, kAddBand, kRemoveBand, kPresets, kLoadPreset, kSavePreset, kDropPreset, kReverbs, kLoadReverb, kCurve, kMeters,
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
+    kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
 };
 
 void act(int what, In& in, Out& o) {
@@ -347,8 +349,9 @@ void act(int what, In& in, Out& o) {
         case kEditStream: { const auto id = in.l(); const auto url = in.s(); lib.editStream(id, url, in.s()); return; }
 
         case kOptions:
-            o.i(int64_t(options().size()));
+            o.i(std::ranges::count_if(options(), [](const auto& x) { return x.who != Option::For::Pc; }));
             for (const auto& x : options()) {
+                if (x.who == Option::For::Pc) continue;
                 o.s(x.id).s(x.page).s(x.title).s(x.help).i(int(x.kind)).s(x.standard).s(s.option(x.id)).i(int64_t(x.choices.size()));
                 for (const auto* c : x.choices) o.s(c);
                 o.d(x.least).d(x.most).d(x.step).s(x.unit);
@@ -412,6 +415,12 @@ void act(int what, In& in, Out& o) {
         case kDuck: { const double v = in.d(); s.player().setDuck(float(v)); return; }
         case kBackup: { const auto path = in.s(); s.save(); need(lib.backup(path, unsigned(in.i()))); return; }
         case kRestore: { const auto path = in.s(); auto r = lib.restore(path, unsigned(in.i())); need(r); o.i(*r); return s.listsChanged(); }
+        case kRenamePreset: { const auto from = in.s(); o.i(s.renamePreset(from, in.s())); return; }
+        case kExportPresets: o.s(s.exportPresets(in.s())); return;
+        case kImportPresets: { const auto name = in.s(); auto r = s.importPresets(name, playback::toUtf8(in.s())); need(r); o.i(int64_t(r->size())); for (const auto& n : *r) o.s(n); return; }
+        case kAssign: { const auto w = Session::With(std::clamp(in.i(), 0, 2)); const auto key = in.s(); return s.assignPreset(w, key, in.s()); }
+        case kAssigned: { const auto w = Session::With(std::clamp(in.i(), 0, 2)); o.s(s.assignedPreset(w, in.s())); return; }
+        case kDevice: { const auto id = in.s(); return s.setDevice(id, dsp::OutputKind(std::clamp(in.i(), 0, dsp::kOutputKinds - 1))); }
         default: throw std::runtime_error("unknown request");
     }
 }

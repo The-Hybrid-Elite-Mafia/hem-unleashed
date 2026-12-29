@@ -166,4 +166,46 @@ class RealAppTest {
         Native.ask(Do.DropPlaylist, Pack().l(list))
         try { Native.ask(Do.NewPlaylist, Pack().s("")); fail("a playlist without a name") } catch (_: PlayerProblem) {}
     }
+
+    @Test fun e_presets_follow_the_song_and_the_phone_page_works() {
+        val songs = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()) } }
+        fun preamp() = Tone(Native.ask(Do.Knobs))[K.Preamp]
+        Native.ask(Do.Turn, Pack().i(K.Preamp.ordinal).d(-4.0).i(0))
+        assertTrue(Native.ask(Do.SavePreset, Pack().s("Mine")).flag())
+        Native.ask(Do.Turn, Pack().i(K.Preamp.ordinal).d(0.0).i(0))
+        Native.ask(Do.Assign, Pack().i(0).s(songs[1].uri).s("Mine"))
+        rule.runOnUiThread { Core.playList(ListRef(), songs[1].id) }
+        until("the song's own preset") { preamp() == -4.0 }
+        rule.runOnUiThread { Core.next() }
+        until("the sound from before") { preamp() == 0.0 }
+        val file = Native.ask(Do.ExportPresets, Pack().s("")).raw()
+        assertEquals(listOf("Mine 2"), Native.ask(Do.ImportPresets, Pack().s("x").b(file)).list { s() })
+        assertTrue("no output device", Core.device.id.isNotEmpty())
+        // Like, from the lock screen's extra button.
+        val nm = app.getSystemService(NotificationManager::class.java)
+        until("the notification") { nm.activeNotifications.isNotEmpty() }
+        val c = MediaController(app, nm.activeNotifications.first().notification.extras.get("android.mediaSession") as android.media.session.MediaSession.Token)
+        until("the like button") { c.playbackState?.customActions?.any { it.name == "Like" } == true }
+        val id = Core.now.song
+        c.transportControls.sendCustomAction("2", null)
+        until("the like") { runBlocking { Core.io { Core.songs(listOf(id)).first().liked } } == 1 }
+        // One, two and three presses on a headphone wire.
+        fun press(n: Int) = repeat(n) { for (a in 0..1) c.dispatchMediaButtonEvent(android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_HEADSETHOOK)) }
+        press(1); until("one press pauses") { Core.now.play == Play.Paused }
+        press(1); until("one press plays") { Core.now.play == Play.Playing }
+        val was = Core.now.song
+        press(2); until("two presses: next") { Core.now.song != was && Core.now.song != 0L }
+        press(3); until("three presses: back") { Core.now.song == was }
+        // The widget really draws, in all three shapes.
+        rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small)) {
+            val v = HemWidget.view(app, l, null).apply(app, android.widget.FrameLayout(app))
+            assertEquals(Core.song?.title, v.findViewById<android.widget.TextView>(R.id.w_title).text.toString())
+        } }
+        for ((k, v) in listOf("look.rate" to "1", "look.count" to "1", "look.color" to "1", "list.size" to "2", "list.number" to "1")) rule.runOnUiThread { Core.setSetting(k, v) }
+        rule.runOnUiThread { Core.setSetting("look.size", "120") }
+        sees(" of 3"); rule.mainClock.advanceTimeBy(500); shot("6-player-options")
+        tap("Library"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("7-big-lines")
+        for ((k, v) in listOf("look.rate" to "0", "look.count" to "0", "look.color" to "0", "list.size" to "1", "list.number" to "0", "look.size" to "100")) rule.runOnUiThread { Core.setSetting(k, v) }
+        rule.runOnUiThread { Core.pause() }
+    }
 }

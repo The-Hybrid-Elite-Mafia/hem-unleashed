@@ -116,6 +116,19 @@ public:
     bool loadPreset(const std::string& name);
     bool savePreset(const std::string& name);  // false = that name is taken by a built-in one, or empty
     bool removePreset(const std::string& name);
+    bool renamePreset(const std::string& from, const std::string& to);  // false = not the listener's, or the name is taken
+    // The listener's presets as a text file, one or all (empty name).
+    std::string exportPresets(const std::string& name = {}) const;
+    // Reads such a file, or a headphone correction as text (then called `name`). Returns the names added.
+    playback::Result<std::vector<std::string>> importPresets(const std::string& name, const std::string& text);
+
+    // A preset can go with a song, with one device or with a kind of output. A song beats a device, a device beats
+    // a kind. When a song's own preset is done, the sound from before it comes back.
+    enum class With { Song, Device, Output };
+    void assignPreset(With, const std::string& key, const std::string& preset);  // empty preset = none any more
+    std::string assignedPreset(With, const std::string& key) const;              // Output: key is the kind's number
+    void setDevice(const std::string& id, dsp::OutputKind);                      // the app says where the sound goes
+
     std::vector<dsp::ReverbPreset> reverbs() const;
     bool loadReverb(const std::string& name);
 

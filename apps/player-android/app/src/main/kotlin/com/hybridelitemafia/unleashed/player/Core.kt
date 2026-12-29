@@ -5,11 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.*
+import android.os.Build
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.*
 import com.hybridelitemafia.unleashed.player.ui.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlin.math.max
 
 data class Song(
@@ -19,6 +22,8 @@ data class Song(
     val uri: String, val name: String, val folder: String, val coverUri: String, val lyricsUri: String, val stream: Boolean,
 ) {
     fun row() = SongRow(id, title, artist, album, lengthMs, if (stream) "Station" else type, id.toString(), stars)
+    /** The way the listener wants songs to look in lists. */
+    fun line() = row().let { r -> r.copy(title = (if (Core.on("list.number") && track > 0) "$track. " else "") + if (Core.on("list.file") && !stream) name.substringBeforeLast('.') else title, rating = if (Core.on("list.stars")) stars else 0) }
 }
 
 /** Same order as `Kind` in library.h. */
@@ -125,7 +130,9 @@ object Core {
                     Native.listener = { kind, text -> scope.launch { heard(kind, text) } }
                     Native.ask(Do.Open, Pack().s(app.getDatabasePath("hem.db").also { it.parentFile?.mkdirs() }.path))
                 }
+                io { settings() }.forEach { opts[it.id] = it.value }
                 ready = true
+                watchDevices()
                 refresh()
                 if (roots().isNotEmpty()) scan(false)
             } catch (e: PlayerProblem) { broken = e.message } catch (e: UnsatisfiedLinkError) { broken = e.message }
@@ -174,7 +181,9 @@ object Core {
 
     // ---- playing. These return at once and are carried out in the order they were asked.
     private val inOrder = Dispatchers.IO.limitedParallelism(1)
-    private fun tell(what: Do, p: Pack) { if (ready) go { withContext(inOrder) { Native.ask(what, p) }; refresh() } }
+    /** Runs at once, or as soon as the player is open: a widget button may be what starts the app. */
+    fun whenReady(f: suspend () -> Unit) = go { snapshotFlow { ready || broken != null }.first { it }; if (ready) f() }
+    private fun tell(what: Do, p: Pack) { whenReady { withContext(inOrder) { Native.ask(what, p) }; refresh() } }
     private fun transport(n: Int) = tell(Do.Transport, Pack().i(n))
     fun playPause() = transport(0)
     fun play() = transport(1)
@@ -189,6 +198,18 @@ object Core {
     fun playList(l: ListRef, song: Long = 0) = go { if (!withContext(inOrder) { Native.ask(Do.PlayList, Pack().s(l.text()).l(song)).flag() }) message = "This list has no songs in it"; refresh() }
     fun playQueue(place: Int) = tell(Do.PlayQueue, Pack().i(place))
     fun repeat(m: RepeatMode) = tell(Do.Repeat, Pack().i(m.ordinal))
+    /** One of the extra buttons on the lock screen, by its place in the setting's list. */
+    fun extra(n: Int) {
+        val s = song
+        when (n) {
+            2 -> if (s != null) like(s.id, if (s.liked == 1) 0 else 1)
+            3 -> if (s != null) like(s.id, if (s.liked == -1) 0 else -1)
+            4 -> repeat(when (now.repeat) { RepeatMode.List -> RepeatMode.Song; RepeatMode.Song -> RepeatMode.Advance; else -> RepeatMode.List })
+            5 -> shuffle(if (now.shuffle == ShuffleMode.Off) ShuffleMode.Songs else ShuffleMode.Off)
+            6 -> skip(-10_000)
+            7 -> skip(10_000)
+        }
+    }
     fun shuffle(m: ShuffleMode) = tell(Do.Shuffle, Pack().i(m.ordinal))
     fun sleep(seconds: Int, finishSong: Boolean) = tell(Do.Sleep, Pack().i(seconds).i(finishSong))
     fun enqueue(ids: List<Long>, next: Boolean) = go {
@@ -247,7 +268,53 @@ object Core {
 
     // ---- settings
     fun settings(): List<Setting> = Native.ask(Do.Options).list { Setting(s(), s(), s(), s(), i(), s(), s(), list { s() }, d(), d(), d(), s()) }
-    fun setSetting(id: String, value: String) = go { withContext(inOrder) { Native.ask(Do.SetOption, Pack().s(id).s(value)) } }
+    private val opts = mutableStateMapOf<String, String>()
+    /** A setting's value right now. Screens that read it redraw when it changes. */
+    fun opt(id: String): String = opts[id] ?: ""
+    fun on(id: String) = opt(id) == "1"
+    fun num(id: String) = opt(id).toDoubleOrNull()?.toInt() ?: 0
+    fun setSetting(id: String, value: String) = go {
+        opts[id] = withContext(inOrder) { Native.ask(Do.SetOption, Pack().s(id).s(value)); Native.ask(Do.Option, Pack().s(id)).s() }
+        tell()
+    }
+
+    // ---- where the sound goes
+    class Device(val id: String, val name: String, val kind: Int)
+    var device by mutableStateOf(Device("", "", 5)); private set
+    val kindNames = listOf("wired headphones", "the phone's speaker", "Bluetooth", "USB", "casting", "other outputs")
+    private fun kind(d: AudioDeviceInfo) = when (d.type) {
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG -> 0
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 1
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27, 30 -> 2 // the last three: Bluetooth LE headset, speaker, broadcast
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> 3
+        else -> 5
+    }
+    private fun watchDevices() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        fun look() {
+            val all = if (Build.VERSION.SDK_INT >= 33) audio.getAudioDevicesForAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+                else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            // Older phones only list what is there; music goes to the first of these that is.
+            val d = listOf(2, 3, 0, 1, 5).firstNotNullOfOrNull { k -> all.firstOrNull { kind(it) == k } } ?: return
+            val name = if (kind(d) == 1) "Phone speaker" else d.productName?.toString()?.ifEmpty { null } ?: kindNames[kind(d)]
+            val new = Device("${kind(d)} $name", name, kind(d))
+            if (new.id == device.id) return
+            device = new
+            tell(Do.Device, Pack().s(new.id).i(new.kind))
+        }
+        var first = true // the phone starts by telling what was there all along
+        audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+                look()
+                val was = first
+                first = false
+                if (was || now.sounding || song == null) return
+                if (added.any { it.isSink && (kind(it) == 0 || kind(it) == 3) } && on("phone.plug") || added.any { it.isSink && kind(it) == 2 } && on("phone.bt")) play()
+            }
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = look()
+        }, null)
+        look()
+    }
     fun get(name: String): String = Native.ask(Do.Get, Pack().s(name)).s()
     fun set(name: String, value: String) = go { io { Native.ask(Do.Set, Pack().s(name).s(value)) } }
 

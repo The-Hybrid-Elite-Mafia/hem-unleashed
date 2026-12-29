@@ -13,6 +13,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
+import android.view.KeyEvent
 import kotlinx.coroutines.launch
 
 /** Keeps the music going when the screen is off, and answers the lock screen, headphone buttons and other apps. */
@@ -28,7 +29,7 @@ class PlayerService : Service() {
     private var shown = "" // what the lock screen was last told
 
     private val unplugged = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) { resumeAfter = false; Core.pause() } }
+        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && Core.on("phone.unplug")) { resumeAfter = false; Core.pause() } }
     }
 
     override fun onCreate() {
@@ -40,7 +41,7 @@ class PlayerService : Service() {
         wake.setReferenceCounted(false)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setWillPauseWhenDucked(false)
+            .setWillPauseWhenDucked(true) // the listener chooses what happens then
             .setOnAudioFocusChangeListener(::focusChanged, Handler(Looper.getMainLooper())).build()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Player", NotificationManager.IMPORTANCE_LOW).apply { description = "The song that is playing, with buttons"; setShowBadge(false) })
@@ -54,6 +55,8 @@ class PlayerService : Service() {
                 override fun onSeekTo(pos: Long) = run { Core.seek(pos); Unit }
                 override fun onFastForward() = run { Core.skip(10_000); Unit }
                 override fun onRewind() = run { Core.skip(-10_000); Unit }
+                override fun onCustomAction(action: String, extras: Bundle?) = extra(action.toInt())
+                override fun onMediaButtonEvent(i: Intent) = pressed(i) || super.onMediaButtonEvent(i)
             })
             setSessionActivity(PendingIntent.getActivity(this@PlayerService, 0, Core.open(this@PlayerService), PendingIntent.FLAG_IMMUTABLE))
             isActive = true
@@ -67,19 +70,40 @@ class PlayerService : Service() {
         when (i?.action) {
             "toggle" -> Core.playPause()
             "next" -> Core.next()
+            "extra" -> extra(i.getIntExtra("n", 0))
             "previous" -> Core.previous()
-            "close" -> { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+            "close" -> { close(); return START_NOT_STICKY }
         }
         update()
         return START_NOT_STICKY
+    }
+
+    private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+    private fun extra(n: Int) { if (n == 1) close() else Core.extra(n) }
+
+    // One button on a headphone wire does three things: count the presses, then act.
+    private val hand = Handler(Looper.getMainLooper())
+    private var presses = 0
+    private val counted = Runnable { when (presses) { 1 -> Core.playPause(); 2 -> Core.next(); else -> Core.previous() }; presses = 0 }
+    private fun pressed(i: Intent): Boolean {
+        @Suppress("DEPRECATION") val k = i.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+        if (k.keyCode != KeyEvent.KEYCODE_HEADSETHOOK && k.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || !Core.on("phone.presses")) return false
+        if (k.action != KeyEvent.ACTION_DOWN || k.repeatCount > 0) return true
+        presses++
+        hand.removeCallbacks(counted)
+        hand.postDelayed(counted, if (presses > 2) 0 else 350)
+        return true
     }
 
     private fun focusChanged(change: Int) {
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> { hasFocus = true; Core.duck(1f); if (resumeAfter) { resumeAfter = false; Core.play() } }
             AudioManager.AUDIOFOCUS_LOSS -> { hasFocus = false; resumeAfter = false; Core.pause() }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { hasFocus = false; resumeAfter = Core.now.sounding; Core.pause() }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Core.duck(.25f)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { hasFocus = false; resumeAfter = Core.now.sounding && Core.num("phone.back") == 1; Core.pause() }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> when (Core.num("phone.short")) {
+                0 -> Core.duck(Core.num("phone.low") / 100f)
+                1 -> { resumeAfter = Core.now.sounding; Core.pause() } // the focus stays ours, and comes back as a gain
+            }
         }
     }
 
@@ -88,18 +112,21 @@ class PlayerService : Service() {
         val s = Core.song
         if (n.sounding) {
             if (!wake.isHeld) wake.acquire(12 * 3600_000L)
-            if (!hasFocus) {
+            if (!Core.on("phone.focus")) { if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false } }
+            else if (!hasFocus) {
                 hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 if (!hasFocus) { Core.message = "The phone is using the sound for a call right now"; Core.pause() }
             }
         } else if (wake.isHeld) wake.release()
 
         val live = n.lengthMs <= 0
+        val extras = extras()
         session.setPlaybackState(PlaybackState.Builder()
             .setState(when (n.play) { Play.Playing -> PlaybackState.STATE_PLAYING; Play.Loading -> PlaybackState.STATE_BUFFERING; Play.Paused -> PlaybackState.STATE_PAUSED; Play.Stopped -> PlaybackState.STATE_STOPPED },
                 n.positionMs, if (n.play == Play.Playing) 1f else 0f, n.at)
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or
-                PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or if (live) 0 else PlaybackState.ACTION_SEEK_TO).build())
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or if (live) 0 else PlaybackState.ACTION_SEEK_TO)
+            .apply { extras.forEach { (k, name, icon) -> addCustomAction(PlaybackState.CustomAction.Builder("$k", name, icon).build()) } }.build())
         if (s != null && picture.first != s.id) {
             picture = s.id to null
             Core.scope.launch {
@@ -108,14 +135,15 @@ class PlayerService : Service() {
             }
         }
         val title = n.streamTitle.ifEmpty { s?.title ?: "" }
-        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null}"
+        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear").map { Core.opt("widget.$it") }}"
         if (key == shown) return
         shown = key
+        HemWidget.draw(this, picture.second)
         if (s != null) session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, s.artist).putString(MediaMetadata.METADATA_KEY_ALBUM, s.album)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, if (live) -1 else n.lengthMs)
-            .apply { picture.second?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }.build())
-        if (n.sounding) front()
+            .apply { picture.second?.takeIf { Core.on("note.cover") }?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }.build())
+        if (n.sounding || (foreground && Core.on("note.keep"))) front()
         else if (foreground) { // may be swiped away while paused
             foreground = false
             stopForeground(STOP_FOREGROUND_DETACH)
@@ -128,17 +156,30 @@ class PlayerService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, c, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(1, c)
         foreground = true
     }
-    private fun button(icon: Int, title: String, what: String) = Notification.Action.Builder(Icon.createWithResource(this, icon), title,
-        PendingIntent.getForegroundService(this, 0, Intent(this, PlayerService::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE)).build()
+    private fun button(icon: Int, title: String, what: String, n: Int = 0) = Notification.Action.Builder(Icon.createWithResource(this, icon), title, press(this, what, n)).build()
+    /** The two buttons the listener picked: number, name, picture. */
+    private fun extras(): List<Triple<Int, String, Int>> = listOf("note.one", "note.two").map(Core::num).distinct().mapNotNull { n ->
+        val s = Core.song
+        when (n) {
+            1 -> Triple(n, "Close", R.drawable.ic_close)
+            2 -> if (s?.liked == 1) Triple(n, "Remove the like", R.drawable.ic_like) else Triple(n, "Like", R.drawable.ic_like_off)
+            3 -> if (s?.liked == -1) Triple(n, "Remove the dislike", R.drawable.ic_dislike) else Triple(n, "Dislike", R.drawable.ic_dislike_off)
+            4 -> Triple(n, "Repeat: ${Core.now.repeat.title}", R.drawable.ic_repeat)
+            5 -> Triple(n, "Shuffle: ${Core.now.shuffle.title}", R.drawable.ic_shuffle)
+            6 -> Triple(n, "Back 10 seconds", R.drawable.ic_back10)
+            7 -> Triple(n, "Forward 10 seconds", R.drawable.ic_forward10)
+            else -> null
+        }
+    }
     private fun card(): Notification {
         val s = Core.song
         val on = Core.now.sounding
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_note).setContentTitle(s?.title ?: getString(R.string.app_name)).setContentText(s?.artist)
-            .setLargeIcon(picture.second).setContentIntent(session.controller.sessionActivity).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(on).setShowWhen(false)
+            .setLargeIcon(picture.second?.takeIf { Core.on("note.cover") }).setContentIntent(session.controller.sessionActivity).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(on).setShowWhen(false)
             .addAction(button(R.drawable.ic_previous, "Previous song", "previous"))
             .addAction(if (on) button(R.drawable.ic_pause, "Pause", "toggle") else button(R.drawable.ic_play, "Play", "toggle"))
             .addAction(button(R.drawable.ic_next, "Next song", "next"))
-            .addAction(button(R.drawable.ic_close, "Close", "close"))
+            .apply { extras().forEach { (n, name, icon) -> addAction(button(icon, name, "extra", n)) } }
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
     }
 
@@ -158,6 +199,9 @@ class PlayerService : Service() {
     companion object {
         private const val CHANNEL = "player"
         private var running: PlayerService? = null
+        /** What a button outside the app does. */
+        fun press(c: Context, what: String, n: Int = 0): PendingIntent = PendingIntent.getForegroundService(c, n,
+            Intent(c, PlayerService::class.java).setAction(what).putExtra("n", n), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         /** Makes sure the service is there while music plays. */
         fun wake(c: Context) {
             if (running != null) return

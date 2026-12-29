@@ -298,3 +298,44 @@ TEST("session", "meters and the song shape show the real sound") {
     CHECK(worst < .003f);
     CHECK(r.s->shape(99999).empty());
 }
+TEST("session", "a preset can go with a song, a device or a kind of output") {
+    Room r;
+    r.trio();
+    const auto uri = [&](const char* t) { return r.s->library().song(r.id(t))->uri; };
+    const auto gain = [&] { return r.s->knob(Knob::Preamp); };
+    for (const auto& [n, db] : {std::pair{"Song", -3.0}, {"Device", -5.0}, {"Kind", -7.0}}) {
+        r.s->turn(Knob::Preamp, db);
+        CHECK(r.s->savePreset(n));
+    }
+    r.s->turn(Knob::Preamp, -1);
+    CHECK(r.s->savePreset("Base"));
+    r.s->assignPreset(Session::With::Song, uri("Two"), "Song");
+    r.s->assignPreset(Session::With::Device, "dac", "Device");
+    r.s->assignPreset(Session::With::Output, "3", "Kind");
+    CHECK(gain() == -1);
+    r.s->setDevice("other", dsp::OutputKind::Usb);
+    CHECK(gain() == -7 && r.s->preset() == "Kind");
+    r.s->setDevice("dac", dsp::OutputKind::Usb);
+    CHECK(gain() == -5);
+    r.s->setDevice("x", dsp::OutputKind::Speaker);
+    CHECK(gain() == -1 && r.s->preset() == "Base");
+    // The song's own preset beats the device, and the sound from before comes back after it.
+    r.s->playList(r.album(), r.id("Two"));
+    CHECK(r.until([&] { return r.s->now().song == r.id("Two") && gain() == -3; }));
+    CHECK(r.until([&] { return r.s->now().song == r.id("Three") && gain() == -1; }));
+    CHECK(r.s->preset() == "Base");
+    CHECK(r.s->renamePreset("Song", "Louder") && !r.s->renamePreset("Louder", "Base") && !r.s->renamePreset("Flat", "x"));
+    CHECK(r.s->assignedPreset(Session::With::Song, uri("Two")) == "Louder");
+    r.close();
+    r.open();
+    CHECK(r.s->assignedPreset(Session::With::Song, uri("Two")) == "Louder" && r.s->assignedPreset(Session::With::Output, "3") == "Kind");
+    // Files: out, and in again beside the old ones; and a headphone correction as text.
+    const auto file = r.s->exportPresets();
+    const auto n = r.s->presets().size();
+    const auto got = r.s->importPresets("x", file);
+    CHECK(got && got->size() == 4 && r.s->presets().size() == n + 4 && (*got)[1] == "Device 2");
+    const auto hp = r.s->importPresets("My phones", "Preamp: -6.2 dB\nFilter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70\n");
+    CHECK(hp && hp->at(0) == "My phones" && r.s->loadPreset("My phones") && std::abs(gain() + 6.2) < 1e-9 && r.s->sound().parametricCount == 1);
+    CHECK(!r.s->importPresets("x", "just some words"));
+    CHECK(r.s->removePreset("Louder") && r.s->assignedPreset(Session::With::Song, uri("Two")).empty());
+}

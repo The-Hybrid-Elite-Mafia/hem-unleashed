@@ -18,6 +18,7 @@ struct Option {
     std::vector<const char*> choices = {};
     double least = 0, most = 0, step = 1;    // Number
     const char* unit = "";
+    enum class For { Both, Phone, Pc } who = For::Both;
     // Any text turned into an allowed value.
     std::string clean(const std::string& value) const;
 };

@@ -80,7 +80,7 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
             items(l.lines, key = { "g" + it.key }) { GroupRowLine(it, act) }
             items(l.count) { i ->
                 val row = l.row(i)
-                if (row == null) Spacer(Modifier.fillMaxWidth().height(62.dp))
+                if (row == null) Spacer(Modifier.fillMaxWidth().height(Pic[LocalLine.current] + Gap[LocalLine.current] * 2))
                 else SongLine(row, row.id == l.playingId, if (l.picking) i in l.picked else null, { if (l.picking) act.pick(i) else act.play(i, row) }, { act.rowMenu(i, row) })
             }
             if (l.count == 0 && l.lines.isEmpty() && l.empty.isNotEmpty()) item {
@@ -92,16 +92,22 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
     }
 }
 
+/** How tall the lines of a list are: 0 small, 1 normal, 2 large. */
+val LocalLine = compositionLocalOf { 1 }
+private val Pic = listOf(34.dp, 46.dp, 64.dp)
+private val Gap = listOf(5.dp, 8.dp, 10.dp)
+
 @Composable
 fun BasicTextBlock(text: String, modifier: Modifier = Modifier) = Txt(text, body(15, LocalSkin.current.soft, line = 22.sp), modifier.fillMaxWidth(), lines = 40)
 
 @Composable
 fun GroupRowLine(g: GroupLine, act: LibraryActions) {
     val s = LocalSkin.current
-    Row(Modifier.fillMaxWidth().clickable { act.open(g) }.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (g.folder) Box(Modifier.size(46.dp), Alignment.Center) { Icon(Icons.folder, s.accent, 28.dp) } else Cover(g.art, Modifier.size(46.dp))
+    val n = LocalLine.current
+    Row(Modifier.fillMaxWidth().clickable { act.open(g) }.padding(start = 20.dp, end = 4.dp, top = Gap[n], bottom = Gap[n]), verticalAlignment = Alignment.CenterVertically) {
+        if (g.folder) Box(Modifier.size(Pic[n]), Alignment.Center) { Icon(Icons.folder, s.accent, 28.dp) } else Cover(g.art, Modifier.size(Pic[n]))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Txt(g.title, body(17, s.text, FontWeight.SemiBold))
+            Txt(g.title, body(if (n == 0) 15 else 17, s.text, FontWeight.SemiBold))
             Txt(g.detail, body(13, s.soft))
         }
         IconButton(Icons.more, "Menu for ${g.title}", s.soft, { act.lineMenu(g) }, size = 20.dp)
@@ -111,15 +117,16 @@ fun GroupRowLine(g: GroupLine, act: LibraryActions) {
 @Composable
 fun SongLine(row: SongRow, playing: Boolean, picked: Boolean?, onTap: () -> Unit, onMenu: () -> Unit) {
     val s = LocalSkin.current
+    val n = LocalLine.current
     Row(
         Modifier.fillMaxWidth().background(if (playing || picked == true) s.raised else Color.Transparent)
-            .clickable(onClick = onTap).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onTap).padding(start = 20.dp, end = 4.dp, top = Gap[n], bottom = Gap[n]),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(row.art, Modifier.size(46.dp))
+        Cover(row.art, Modifier.size(Pic[n]))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Txt(row.title, body(17, if (playing) s.accent else s.text, FontWeight.SemiBold))
-            Txt(listOf(row.artist, row.type).filter { it.isNotEmpty() }.joinToString(", "), body(13, s.soft))
+            Txt(row.title, body(if (n == 0) 15 else 17, if (playing) s.accent else s.text, FontWeight.SemiBold))
+            Txt(listOf(if (row.rating > 0) "★".repeat(row.rating) else "", row.artist, row.type).filter { it.isNotEmpty() }.joinToString(", "), body(13, s.soft))
         }
         if (row.lengthMs > 0) Txt(clock(row.lengthMs), body(13, s.soft))
         if (picked != null) Box(Modifier.size(48.dp), Alignment.Center) {

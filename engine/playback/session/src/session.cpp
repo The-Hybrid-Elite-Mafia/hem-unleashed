@@ -83,6 +83,11 @@ struct Session::Impl {
     dsp::Library eq;       // the listener's own presets
     dsp::Settings tone;
     std::string presetName;
+    // What is assigned to what, and the sound to return to when a song's own preset is done.
+    std::string device;
+    dsp::OutputKind kind = dsp::OutputKind::Other;
+    std::string using_;  // the assigned preset in use, empty = none
+    std::optional<std::pair<dsp::Settings, std::string>> before;
     // The player asks for songs before they are heard, sometimes several ahead. Each one carries a mark:
     // which of the listener's picks it belongs to, and how many steps after that pick it comes.
     static constexpr int kSteps = 24;
@@ -275,6 +280,7 @@ struct Session::Impl {
                 heard = t.id;
                 heardQueue = c && c->fromQueue;
             }
+            follow();
             say(Event::Song);
         });
         e.trackLeft = safe([this](const Track& t, double sec, bool finished) { left(t, sec, finished); });
@@ -320,6 +326,7 @@ struct Session::Impl {
                 dsp::Library w = eq;
                 w.hasSettings = true;
                 w.settings = tone;
+                if (before) dsp::Preset{"", before->first}.applyTo(w.settings);
                 snd = dsp::writeLibrary(w);
                 soundDirty = false;
             }
@@ -329,7 +336,7 @@ struct Session::Impl {
         if (!snd.empty()) {
             lib->set("sound", snd);
             std::unique_lock g(m);
-            const auto n = presetName;
+            const auto n = before ? before->second : presetName;
             g.unlock();
             lib->set("sound.preset", n);
         }
@@ -372,6 +379,36 @@ struct Session::Impl {
             soundDirty = true;
         }
         say(Event::Sound);
+    }
+    // Looks up what belongs to the song and the device now, and switches when that is something else.
+    void follow() {
+        dsp::Settings s;
+        {
+            std::string uri;
+            int64_t id;
+            {
+                std::lock_guard g(m);
+                id = heard;
+            }
+            if (id) if (const auto x = lib->song(id)) uri = x->uri;
+            std::lock_guard g(m);
+            const auto* want = eq.assigned.find(uri, device, kind);
+            const auto* p = want ? find(*want) : nullptr;
+            if ((p ? p->name : "") == using_) return;
+            s = tone;
+            if (p) {
+                if (!before) before.emplace(tone, presetName);
+                p->applyTo(s);
+                presetName = using_ = p->name;
+            } else {
+                if (!before) return void(using_.clear());
+                dsp::Preset{"", before->first}.applyTo(s);
+                presetName = before->second;
+                before.reset();
+                using_.clear();
+            }
+        }
+        setTone(s);
     }
     const dsp::Preset* find(const std::string& n) const {  // m held
         for (const auto& p : dsp::builtInPresets()) if (p.name == n) return &p;
@@ -586,7 +623,7 @@ bool Session::setOption(const std::string& id, const std::string& value) {
     else if (id.starts_with("play.") || id.starts_with("queue.") || id.starts_with("lib.")) {
         p_->applyLibrary();
         listsChanged();
-    } else p_->player->setSettings(std::move(s));
+    } else if (o->who == Option::For::Both || id.starts_with("out.")) p_->player->setSettings(std::move(s));
     return true;
 }
 
@@ -723,6 +760,7 @@ bool Session::loadPreset(const std::string& n) {
         s = p_->tone;
         p->applyTo(s);
         p_->presetName = n;
+        p_->before.reset();  // picked by hand: this is the sound to keep
     }
     p_->setTone(s);
     return true;
@@ -745,11 +783,97 @@ bool Session::removePreset(const std::string& n) {
         std::lock_guard g(p_->m);
         if (!std::erase_if(p_->eq.presets, [&](const auto& p) { return p.name == n; })) return false;
         p_->eq.assigned.removed(n);
+        if (p_->using_ == n) p_->using_.clear();
         if (p_->presetName == n) p_->presetName.clear();
         p_->soundDirty = true;
     }
     p_->say(Event::Sound);
     return true;
+}
+bool Session::renamePreset(const std::string& a, const std::string& b) {
+    {
+        std::lock_guard g(p_->m);
+        const auto i = std::ranges::find(p_->eq.presets, a, &dsp::Preset::name);
+        if (i == p_->eq.presets.end() || b.empty() || b.size() > 200 || (a != b && p_->find(b))) return false;
+        i->name = b;
+        p_->eq.assigned.renamed(a, b);
+        if (p_->presetName == a) p_->presetName = b;
+        if (p_->using_ == a) p_->using_ = b;
+        p_->soundDirty = true;
+    }
+    p_->say(Event::Sound);
+    return true;
+}
+std::string Session::exportPresets(const std::string& name) const {
+    dsp::Library l;
+    std::lock_guard g(p_->m);
+    if (name.empty()) l.presets = p_->eq.presets, l.reverbs = p_->eq.reverbs;
+    else if (const auto* p = p_->find(name)) l.presets = {*p};
+    return dsp::writeLibrary(l);
+}
+Result<std::vector<std::string>> Session::importPresets(const std::string& name, const std::string& text) {
+    dsp::Library l;
+    std::string problem, other;
+    if (!dsp::readLibrary(text, l, problem) || (l.presets.empty() && l.reverbs.empty())) {
+        dsp::Preset p{name.empty() ? "Preset" : name, {}};
+        if (!dsp::readFilterText(text, p.sound, other)) return fail("This file holds no presets");
+        l = {};
+        l.presets.push_back(std::move(p));
+    }
+    std::vector<std::string> names;
+    {
+        std::lock_guard g(p_->m);
+        for (auto& p : l.presets) {
+            // Nothing of the listener's is written over: a taken name gets a number.
+            const auto base = p.name.substr(0, 190);
+            for (int n = 2; p_->find(p.name); ++n) p.name = base + " " + std::to_string(n);
+            names.push_back(p.name);
+            p_->eq.presets.push_back(std::move(p));
+        }
+        for (auto& r : l.reverbs)
+            if (!std::ranges::any_of(p_->eq.reverbs, [&](const auto& x) { return x.name == r.name; })) p_->eq.reverbs.push_back(std::move(r));
+        p_->soundDirty = true;
+    }
+    p_->say(Event::Sound);
+    return names;
+}
+void Session::assignPreset(With w, const std::string& key, const std::string& preset) {
+    {
+        std::lock_guard g(p_->m);
+        auto& a = p_->eq.assigned;
+        if (w == With::Output) {
+            const int k = std::atoi(key.c_str());
+            if (k < 0 || k >= dsp::kOutputKinds) return;
+            a.outputs[size_t(k)] = preset;
+        } else {
+            auto& to = w == With::Song ? a.songs : a.devices;
+            if (key.empty()) return;
+            if (preset.empty()) to.erase(key);
+            else to[key] = preset;
+        }
+        p_->soundDirty = true;
+    }
+    p_->follow();
+    p_->say(Event::Sound);
+}
+std::string Session::assignedPreset(With w, const std::string& key) const {
+    std::lock_guard g(p_->m);
+    const auto& a = p_->eq.assigned;
+    if (w == With::Output) {
+        const int k = std::atoi(key.c_str());
+        return k >= 0 && k < dsp::kOutputKinds ? a.outputs[size_t(k)] : "";
+    }
+    const auto& from = w == With::Song ? a.songs : a.devices;
+    const auto i = from.find(key);
+    return i == from.end() ? "" : i->second;
+}
+void Session::setDevice(const std::string& id, dsp::OutputKind k) {
+    {
+        std::lock_guard g(p_->m);
+        p_->device = id;
+        p_->kind = k;
+    }
+    p_->follow();
 }
 std::vector<dsp::ReverbPreset> Session::reverbs() const {
     const auto b = dsp::builtInReverbs();

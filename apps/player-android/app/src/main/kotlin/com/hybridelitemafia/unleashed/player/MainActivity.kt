@@ -16,6 +16,8 @@ class MainActivity : ComponentActivity() {
     private val notices = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private val saveList = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri -> uri?.let { put(it, listText) } }
     private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importList) }
+    private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { put(it, listText) } }
+    private val openPreset = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { readFile(it, ::importPresets) } }
     private var listText = ByteArray(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,11 +53,24 @@ class MainActivity : ComponentActivity() {
         Core.message = Core.io { try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b) }; "Saved" } catch (e: java.io.IOException) { "Could not save: ${e.message}" } }
     }
     fun pickList() = openList.launch(arrayOf("*/*"))
-    private fun importList(uri: Uri) = Core.go {
+    fun savePresets(name: String) = Core.go {
+        listText = Core.io { Native.ask(Do.ExportPresets, Pack().s(name)).raw() }
+        saveText.launch("${name.ifEmpty { "My presets" }.replace('/', ' ')}.hempreset")
+    }
+    fun pickPresets() = openPreset.launch(arrayOf("*/*"))
+    private fun importPresets(name: String, text: ByteArray) = Core.go {
+        val names = Core.io { Native.ask(Do.ImportPresets, Pack().s(name).b(text)).list { s() } }
+        Core.message = if (names.size == 1) "${names[0]} added" else "${names.size} presets added"
+    }
+    private fun importList(uri: Uri) = readFile(uri) { name, text -> addList(name, text) }
+    private fun readFile(uri: Uri, done: (String, ByteArray) -> Unit) = Core.go {
         val (name, text) = Core.io {
             val n = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Playlist"
             n.substringBeforeLast('.') to try { contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(4 shl 20) } } catch (_: java.io.IOException) { ByteArray(0) }
         }
+        done(name, text)
+    }
+    private fun addList(name: String, text: ByteArray) = Core.go {
         val u = Core.io { Native.ask(Do.Import, Pack().s(name).b(text)) }
         u.l()
         val found = u.i(); val lost = u.i()

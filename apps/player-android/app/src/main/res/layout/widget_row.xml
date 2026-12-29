@@ -1,0 +1,13 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_all" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_back" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" android:src="@drawable/widget_back" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="10dp" android:paddingEnd="4dp">
+        <ImageView android:id="@+id/w_cover" android:layout_width="46dp" android:layout_height="46dp" android:contentDescription="@null" android:scaleType="centerCrop" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="16sp" android:textStyle="bold" />
+            <TextView android:id="@+id/w_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="13sp" />
+        </LinearLayout>
+        <ImageButton android:id="@+id/w_prev" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Previous song" android:padding="11dp" android:scaleType="fitCenter" android:src="@drawable/ic_previous" />
+        <ImageButton android:id="@+id/w_play" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Play" android:padding="11dp" android:scaleType="fitCenter" android:src="@drawable/ic_play" />
+        <ImageButton android:id="@+id/w_next" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Next song" android:padding="11dp" android:scaleType="fitCenter" android:src="@drawable/ic_next" />
+    </LinearLayout>
+</FrameLayout>

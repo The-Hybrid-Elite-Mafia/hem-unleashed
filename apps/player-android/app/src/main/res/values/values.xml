@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HEM Unleashed</string>
+    <string name="widget_about">The song that is playing, with buttons. Make it bigger to see the cover.</string>
     <style name="Hem" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF0B0D10</item>
     </style>

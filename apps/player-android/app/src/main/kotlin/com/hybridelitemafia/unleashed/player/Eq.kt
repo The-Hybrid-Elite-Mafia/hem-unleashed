@@ -34,7 +34,7 @@ class Tone(u: Unpack) {
     fun on(k: K) = v[k.ordinal] != 0.0
 }
 
-class EqModel(private val show: (Over) -> Unit) : EqActions {
+class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) : EqActions {
     var tone by mutableStateOf<Tone?>(null); private set
     var page by mutableStateOf(EqPage.Eq)
     var curve by mutableStateOf(FloatArray(0)); private set
@@ -94,6 +94,21 @@ class EqModel(private val show: (Over) -> Unit) : EqActions {
     }
     fun ask(title: String, v: Double, done: (Double) -> Unit) = show(Over.Ask(title, "%.2f".format(java.util.Locale.US, v).trimEnd('0').trimEnd('.'), number = true, ok = "Set") { t, _ -> t.replace(',', '.').toDoubleOrNull()?.let(done) })
 
+    /** With: 0 song, 1 device, 2 kind of output. A second tap takes it off again. */
+    private fun goWith(preset: String) {
+        fun has(w: Int, k: String) = Native.ask(Do.Assigned, Pack().i(w).s(k)).s()
+        fun line(title: String, w: Int, k: String): Choice {
+            val now = has(w, k)
+            return Choice(title, if (now.isNotEmpty() && now != preset) "Uses $now now" else "", on = now == preset) { Native.ask(Do.Assign, Pack().i(w).s(k).s(if (now == preset) "" else preset)); read(); goWith(preset) }
+        }
+        val s = Core.song; val d = Core.device
+        show(Over.Menu("Use $preset by itself for", "A song beats a device, a device beats a kind of output", buildList {
+            if (s != null) add(line("This song: ${s.title}", 0, s.uri))
+            if (d.id.isNotEmpty()) add(line("This device: ${d.name}", 1, d.id))
+            Core.kindNames.forEachIndexed { i, n -> add(line("Everything on $n", 2, "$i")) }
+        }))
+    }
+
     override fun presets() {
         val u = Native.ask(Do.Presets)
         val builtIn = u.i()
@@ -117,6 +132,12 @@ class EqModel(private val show: (Over) -> Unit) : EqActions {
             add(Choice("Set everything flat") { if (t.on(K.Parametric)) t.bands.indices.forEach { turn(K.BandGain, 0.0, it) } else t.sliders.indices.forEach { turn(K.SliderGain, 0.0, it) }; turn(K.Preamp, 0.0) })
             add(Choice("Keep overlapping bands from getting too loud", on = t.on(K.SmoothEq)) { flip(K.SmoothEq) })
             add(Choice("Ease bass and treble near full volume", on = t.on(K.SmoothTone)) { flip(K.SmoothTone) })
+            val name = t.preset
+            if (name.isNotEmpty()) add(Choice("Use $name by itself for", "This song, this device, or a kind of output") { goWith(name) })
+            if (name in mine) add(Choice("Rename $name") { show(Over.Ask("New name", name) { n, _ -> if (!Native.ask(Do.RenamePreset, Pack().s(name).s(n)).flag()) Core.message = "That name is taken"; read() }) })
+            if (name.isNotEmpty()) add(Choice("Save $name as a file") { host.savePresets(name) })
+            if (mine.size > 1) add(Choice("Save all my presets as a file") { host.savePresets("") })
+            add(Choice("Open a preset file", "Also reads headphone corrections saved as text") { host.pickPresets() })
             if (mine.isNotEmpty()) add(Choice("Delete a preset") { show(Over.Menu("Delete which one?", choices = mine.map { n -> Choice(n, alarm = true) { Native.ask(Do.DropPreset, Pack().s(n)); read() } })) })
         }))
     }
