@@ -8,7 +8,7 @@
 
 namespace hem::playback {
 
-enum class Dither { None, Rectangular, Triangular, HighPassTriangular, ShapedSoft, ShapedStrong };
+enum class Dither { None, Rectangular, Triangular, HighPassTriangular, ShapedSoft, ShapedStrong, Gaussian, ShapedSimple, ShapedDeep };
 
 class Quantizer {
 public:

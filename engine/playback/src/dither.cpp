@@ -39,6 +39,11 @@ void Quantizer::prepare(SampleFormat f, Dither d, double rate, uint32_t seed) {
     } else if (d == Dither::ShapedStrong) {
         const auto a = pair(3300, 0.93), b = pair(11500, 0.80);
         shape_ = {a[0] + b[0], a[1] + b[1] + a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[1] * b[1]};
+    } else if (d == Dither::ShapedSimple) {
+        shape_ = {-1, 0, 0, 0};  // quieter toward the bass, louder toward the top
+    } else if (d == Dither::ShapedDeep) {
+        const auto a = pair(3800, 0.98), b = pair(12500, 0.90);
+        shape_ = {a[0] + b[0], a[1] + b[1] + a[0] * b[0], a[0] * b[1] + a[1] * b[0], a[1] * b[1]};
     }
 }
 
@@ -53,6 +58,7 @@ template <int Bits, class Put>
 void Quantizer::run(const double* l, const double* r, int frames, Put put) noexcept {
     constexpr double scale = double(int64_t(1) << (Bits - 1)), hi = scale - 1, lo = -scale;
     const double* in[2] = {l, r};
+    const bool shaped = dither_ == Dither::ShapedSoft || dither_ == Dither::ShapedStrong || dither_ == Dither::ShapedSimple || dither_ == Dither::ShapedDeep;
     for (int i = 0; i < frames; ++i)
         for (int c = 0; c < 2; ++c) {
             const double x = in[c][i] * scale;
@@ -66,10 +72,11 @@ void Quantizer::run(const double* l, const double* r, int frames, Put put) noexc
                     last_[size_t(c)] = n;
                     break;
                 }
+                case Dither::Gaussian: noise = (white() + white() + white() + white() + white() + white()) * 0.70710678118654752; break;  // half a step
                 default: noise = white() + white(); break;
             }
             double q;
-            if (dither_ == Dither::ShapedSoft || dither_ == Dither::ShapedStrong) {
+            if (shaped) {
                 auto& e = err_[size_t(c)];
                 const double v = x + shape_[0] * e[0] + shape_[1] * e[1] + shape_[2] * e[2] + shape_[3] * e[3];
                 q = std::floor(v + noise + 0.5);

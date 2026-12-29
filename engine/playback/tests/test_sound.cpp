@@ -104,7 +104,7 @@ TEST("sound", "device formats and dither") {
         for (int k = 0; k < 40; ++k) e += std::pow(tone(v, hz + k * 7.3, 48000), 2);
         return db(std::sqrt(e / 40));
     };
-    for (auto d : {Dither::Rectangular, Dither::Triangular, Dither::HighPassTriangular, Dither::ShapedSoft, Dither::ShapedStrong}) {
+    for (auto d : {Dither::Rectangular, Dither::Triangular, Dither::HighPassTriangular, Dither::ShapedSoft, Dither::ShapedStrong, Dither::Gaussian, Dither::ShapedSimple, Dither::ShapedDeep}) {
         const auto v = play(d);
         NEAR(tone(v, 1000, 48000), 0.33, 0.04);
         CHECK(*std::max_element(v.begin(), v.end()) < 40);
@@ -112,6 +112,9 @@ TEST("sound", "device formats and dither") {
     const auto flat = play(Dither::Triangular);
     CHECK(noise(play(Dither::ShapedSoft), 3400) < noise(flat, 3400) - 5);
     CHECK(noise(play(Dither::ShapedStrong), 3200) < noise(flat, 3200) - 10);
+    CHECK(noise(play(Dither::ShapedDeep), 3700) < noise(flat, 3700) - 15);
+    CHECK(noise(play(Dither::ShapedSimple), 600) < noise(flat, 600) - 15);
+    NEAR(noise(play(Dither::Gaussian), 5000), noise(flat, 5000), 2);
     CHECK(noise(play(Dither::HighPassTriangular), 600) < noise(flat, 600) - 4);
 }
 

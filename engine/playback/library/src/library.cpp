@@ -395,7 +395,7 @@ std::vector<int64_t> Library::Impl::ids(const ListRef& r) const {
             order = "f.path,s.nameKey,s.cue";
             break;
     }
-    auto q = db(with + "SELECT s.id FROM " + from + " WHERE " + where + matches(w.size(), "s.find") + " ORDER BY " + order + ",s.id");
+    auto q = db(with + "SELECT s.id FROM " + from + " WHERE " + where + matches(w.size(), limits.titlesOnly ? "substr(s.find,1,instr(s.find||char(10),char(10)))" : "s.find") + " ORDER BY " + order + ",s.id");
     bindAll(q, keys);
     bindAll(q, w);
     std::vector<int64_t> out;

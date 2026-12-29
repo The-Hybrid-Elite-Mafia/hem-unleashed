@@ -342,7 +342,11 @@ object Core {
                 first = false
                 if (!was && now.sounding && !Dac.ours() && on("phone.usb") && added.any { it.isSink && kind(it) == 3 }) return pause()
                 if (was || now.sounding || song == null || Dac.ours()) return
-                if (added.any { it.isSink && (kind(it) == 0 || kind(it) == 3) } && on("phone.plug") || added.any { it.isSink && kind(it) == 2 } && on("phone.bt")) play()
+                if (added.any { it.isSink && (kind(it) == 0 || kind(it) == 3) } && on("phone.plug") || added.any { it.isSink && kind(it) == 2 } && on("phone.bt")) scope.launch {
+                    val to = device.id
+                    delay(num("phone.wait") * 1000L)
+                    if (!now.sounding && device.id == to) play() // not when they came off again meanwhile
+                }
             }
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = look()
         }, null)

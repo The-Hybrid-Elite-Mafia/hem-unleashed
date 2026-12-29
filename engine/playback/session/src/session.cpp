@@ -196,6 +196,7 @@ struct Session::Impl {
         {
             std::lock_guard g(m);
             l.listSize = whole("lib.listSize");
+            l.titlesOnly = on("search.titles");
             l.longMs = int64_t(whole("play.long")) * 60000;
             l.joinAlbums = on("lib.join");
             n.splitArtists = value("lib.artists");

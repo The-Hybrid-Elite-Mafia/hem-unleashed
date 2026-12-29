@@ -434,7 +434,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
         delay(120)
         if (q.isEmpty()) { rows = Rows(LongArray(0)); groups = emptyList(); return@LaunchedEffect }
         Core.go {
-            groups = Core.io { listOf(Kind.Artist, Kind.Album, Kind.Playlist, Kind.Folder, Kind.Genre).flatMap { k -> Core.groups(k, q).take(4).map { k to it } } }
+            groups = Core.io { listOf(Kind.Artist to "artists", Kind.Album to "albums", Kind.Playlist to "playlists", Kind.Folder to "folders", Kind.Genre to "genres", Kind.Composer to "composers").filter { Core.on("search.${it.second}") }.map { it.first }.flatMap { k -> Core.groups(k, q).take(4).map { k to it } } }
             rows = Rows(Core.io { Core.ids(ListRef(search = q)) })
             looked = q
         }
@@ -457,6 +457,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
                 items(x.searched) { w -> MenuRow(w) { text = TextFieldValue(w, androidx.compose.ui.text.TextRange(w.length)) } }
                 item { MenuRow("Forget these searches") { x.forgetSearches() } }
             }
+            if (q.isEmpty()) item { MenuRow("What to search") { keys?.hide(); x.go(Place.Settings("Search")) } }
             if (q.isNotEmpty() && looked == q && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
         }
     }

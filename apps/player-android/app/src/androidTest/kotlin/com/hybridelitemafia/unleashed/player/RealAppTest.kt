@@ -241,6 +241,12 @@ class RealAppTest {
         // A search is remembered once something was chosen from it.
         tap("Search"); rule.onNode(hasSetTextAction()).performTextReplacement("second"); sees("Second tone"); tap("Play all"); hideKeys()
         until("the search in the list") { Core.get("search.last").contains("second") }
+        // What a search looks through.
+        fun hits(q: String) = runBlocking { Core.io { Core.ids(ListRef(search = q)).size } }
+        assertTrue(hits("tester") > 0)
+        rule.runOnUiThread { Core.setSetting("search.titles", "1") }
+        until("titles only") { hits("tester") == 0 && hits("second") == 1 }
+        rule.runOnUiThread { Core.setSetting("search.titles", "0") }
         // Everything out to a file, changed, and back.
         val file = java.io.File(app.cacheDir, "test.hembackup").also { it.delete(); it.createNewFile() }
         rule.runOnUiThread { Core.setSetting("fade.cross", "7000"); rule.activity.writeBackup(android.net.Uri.fromFile(file), 127) }

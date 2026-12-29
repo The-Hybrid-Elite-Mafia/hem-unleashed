@@ -116,6 +116,7 @@ struct Limits {
     int listSize = 500;                 // most played, recently added and so on
     int64_t longMs = 45 * 60 * 1000;    // what counts as a long song
     bool joinAlbums = true;             // off: without an album artist, each artist gets an album of their own
+    bool titlesOnly = false;            // a search for songs looks only at their titles
 };
 
 // How names in tags are read. Changing them works on the whole library at once, without reading files again.

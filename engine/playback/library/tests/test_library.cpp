@@ -203,6 +203,10 @@ TEST("library", "lists, groups, folders and sorting") {
     CHECK(b.titles(l.songIds({Kind::FolderTree, in[2].key})) == "Delta,Echo,Foxtrot");
     CHECK(b.titles(l.songIds({Kind::AllSongs, "", "zeb rav"})) == "Bravo");
     CHECK(b.titles(l.songIds({Kind::AllSongs, "", "golf 1"})) == "Golf 10");
+    l.setLimits({.titlesOnly = true});
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "golf 1"})) == "Golf 10");
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "zeb"})).empty() && b.titles(l.songIds({Kind::AllSongs, "", "rav"})) == "Bravo");
+    l.setLimits({});
     CHECK(b.titles(l.songIds({Kind::AllSongs, "", "100%"})).empty());
     CHECK(b.titles(l.songIds({Kind::AllSongs, "", "", Sort::Year, true})).starts_with("Charlie"));
     CHECK(b.titles(l.songIds({Kind::AllSongs, "", "one", Sort::Length, true})) == "Charlie,Bravo,Alpha");
