@@ -28,3 +28,6 @@ How it goes together:
 
 **Take `ui/Armor.kt`, `ui/Parts.kt`, `ui/Sheets.kt`, `ui/LibraryScreen.kt` from the newest commit on `player`, not from the one above.** The look is the same, but parts now keep their
 finished picture (`Modifier.kept()`), which made frames up to 40% faster on the virtual phones. New there: `Glass(over = true)` for pictures, big covers, and a strip of letters.
+
+Newer still: `ui/Armor.kt` now reads the parts side by side, so the app shows sooner after a cold start. `Field` in `ui/Sheets.kt` takes a `hint` for empty boxes, and
+`Over.Paint` there is a color picker. `apps/player-android/tests/cold_start.py` measures how long a cold start takes until the picture shows.

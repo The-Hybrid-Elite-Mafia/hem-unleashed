@@ -29,6 +29,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hybridelitemafia.unleashed.player.R
+import java.util.concurrent.Callable
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -46,19 +50,29 @@ class Part(val image: ImageBitmap, val k: Float)
 /** Metal around a hole. The corners never stretch, only the straight stretches between them do. */
 class Rim(val part: Part, val cornerX: Float, val cornerY: Float, val margin: Float)
 
-class Armor(val unit: Float, private val load: (Int, Float) -> Part) {
-    private fun rim(id: Int, x: Float, y: Float, m: Float) = Rim(load(id, 1f), x, y, m)
-    val button = load(R.drawable.armor_button, .55f); val buttonCyan = load(R.drawable.armor_button_lit_cyan, .55f); val buttonOrange = load(R.drawable.armor_button_lit_orange, .55f)
-    val round = load(R.drawable.armor_round, .58f); val roundCyan = load(R.drawable.armor_round_lit_cyan, .58f); val roundOrange = load(R.drawable.armor_round_lit_orange, .58f)
-    val knob = load(R.drawable.armor_knob_body, .67f); val knobCyan = load(R.drawable.armor_knob_line_cyan, .67f); val knobOrange = load(R.drawable.armor_knob_line_orange, .67f)
-    val capCyan = load(R.drawable.armor_slider_cap_cyan, .54f); val capOrange = load(R.drawable.armor_slider_cap_orange, .54f)
-    val wideCyan = load(R.drawable.armor_slider_cap_wide_cyan, .42f); val wideOrange = load(R.drawable.armor_slider_cap_wide_orange, .42f)
-    val switchOn = load(R.drawable.armor_switch_on, .74f); val switchOff = load(R.drawable.armor_switch_off, .74f)
-    val rimButton = rim(R.drawable.armor_rim_button, 62f, 62f, 22f); val rimWindow = rim(R.drawable.armor_rim_window, 90f, 90f, 22f); val rimScreen = rim(R.drawable.armor_rim_screen, 70f, 70f, 16f)
-    val rimSlot = rim(R.drawable.armor_rim_slot, 46f, 60f, 18f); val rimSlotWide = rim(R.drawable.armor_rim_slot_wide, 60f, 40f, 18f)
-    val rimSquare = rim(R.drawable.armor_rim_square, 62f, 62f, 22f); val rimSwitch = rim(R.drawable.armor_rim_switch, 69f, 69f, 22f)
-    val rimRound = rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall = rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
-    val panel = load(R.drawable.armor_panel, 1f)
+/** Threads for reading the pictures. They end by themselves when there is nothing left to read. */
+private val Readers = ThreadPoolExecutor(6, 6, 2, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+
+class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
+    // The parts are read side by side, on as many cores as there are.
+    private val waiting = ArrayList<Lazy<*>>()
+    private fun <T> later(f: () -> T): Lazy<T> { val job = Readers.submit(Callable { f() }); return lazy { job.get() }.also { waiting += it } }
+    private fun load(id: Int, k: Float) = later { read(id, k) }
+    private fun rim(id: Int, x: Float, y: Float, m: Float) = later { Rim(read(id, 1f), x, y, m) }
+    val button by load(R.drawable.armor_button, .55f); val buttonCyan by load(R.drawable.armor_button_lit_cyan, .55f); val buttonOrange by load(R.drawable.armor_button_lit_orange, .55f)
+    val round by load(R.drawable.armor_round, .58f); val roundCyan by load(R.drawable.armor_round_lit_cyan, .58f); val roundOrange by load(R.drawable.armor_round_lit_orange, .58f)
+    val knob by load(R.drawable.armor_knob_body, .67f); val knobCyan by load(R.drawable.armor_knob_line_cyan, .67f); val knobOrange by load(R.drawable.armor_knob_line_orange, .67f)
+    val capCyan by load(R.drawable.armor_slider_cap_cyan, .54f); val capOrange by load(R.drawable.armor_slider_cap_orange, .54f)
+    val wideCyan by load(R.drawable.armor_slider_cap_wide_cyan, .42f); val wideOrange by load(R.drawable.armor_slider_cap_wide_orange, .42f)
+    val switchOn by load(R.drawable.armor_switch_on, .74f); val switchOff by load(R.drawable.armor_switch_off, .74f)
+    val rimButton by rim(R.drawable.armor_rim_button, 62f, 62f, 22f); val rimWindow by rim(R.drawable.armor_rim_window, 90f, 90f, 22f); val rimScreen by rim(R.drawable.armor_rim_screen, 70f, 70f, 16f)
+    val rimSlot by rim(R.drawable.armor_rim_slot, 46f, 60f, 18f); val rimSlotWide by rim(R.drawable.armor_rim_slot_wide, 60f, 40f, 18f)
+    val rimSquare by rim(R.drawable.armor_rim_square, 62f, 62f, 22f); val rimSwitch by rim(R.drawable.armor_rim_switch, 69f, 69f, 22f)
+    val rimRound by rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall by rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
+    val panel by load(R.drawable.armor_panel, 1f)
+
+    /** Until every part is there. Not on the drawing thread. */
+    fun ready() = apply { waiting.forEach { it.value } }
 
     companion object {
         /** Pictures in the graphics chip's own memory: drawn faster, and not kept twice. Off when drawing without one. */
@@ -164,7 +178,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
     }
 }
 private val Plate = Color(0xFF02070A)
-private fun load(r: Resources, f: Fit, unit: Float) = Loaded(f, Armor(unit) { id, k -> Armor.part(r, id, k, unit) }, Armor.frame(r, f))
+private fun load(r: Resources, f: Fit, unit: Float) = Armor(unit) { id, k -> Armor.part(r, id, k, unit) }.let { parts -> val frame = Armor.frame(r, f); Loaded(f, parts.ready(), frame) }
 
 // ---- drawing
 /** Keeps the finished picture of a part, so a frame only copies it. Drawn again when the part itself changes. Nothing may stick out of its box. */

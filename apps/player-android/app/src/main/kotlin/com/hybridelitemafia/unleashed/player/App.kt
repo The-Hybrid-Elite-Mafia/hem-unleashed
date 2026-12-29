@@ -660,6 +660,7 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
     val now = remember { mutableStateMapOf<Int, TextFieldValue>() }
     var picture by remember { mutableStateOf<ByteArray?>(null) }
     var looking by remember { mutableStateOf(false) }
+    val place = rememberLazyListState() // back from the search, the new cover is in view
     LaunchedEffect(Unit) { if (one != null) Core.go { start = Core.io { val u = Native.ask(Do.Tags, Pack().l(one.id)); List(11) { i -> if (i in 6..8) u.i().let { n -> if (n > 0) "$n" else "" } else u.s() } } } }
     val changed = start?.let { b -> now.filter { (i, v) -> v.text != b[i] } } ?: emptyMap()
     val some = changed.isNotEmpty() || picture != null
@@ -674,7 +675,7 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
             fun word(i: Int, other: String) = (now[i]?.text ?: b[i]).ifEmpty { other }
             return@Page FindCover(word(2, songs[0].album), word(3, "").ifEmpty { word(1, songs[0].albumArtist.ifEmpty { songs[0].artist }) }) { picture = it; looking = false }
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), place) {
             if (one == null) item { BasicTextBlock("Only what you fill in changes, in all ${songs.size} songs.", Modifier.padding(horizontal = 20.dp)) }
             items(11) { i ->
                 if (one == null && i in listOf(0, 7, 10)) return@items // these belong to one song
