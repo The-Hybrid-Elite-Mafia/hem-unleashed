@@ -13,3 +13,8 @@ No outside code is copied into `engine/dsp`.
 
 ## Sound test app
 - Shizuku API 13.1.5 (`dev.rikka.shizuku:api` and `:provider`), MIT license. Used as a library, only to ask for the one-time permission.
+
+## Equalizer app for Android
+- Saira and Saira Semi Condensed, The Saira Project Authors, SIL Open Font License 1.1 (license text is inside the app).
+- Kotlin, AndroidX and Jetpack Compose, Apache 2.0.
+- Tests only, not in the app: Robolectric (MIT and Apache 2.0), JUnit (EPL 1.0).
