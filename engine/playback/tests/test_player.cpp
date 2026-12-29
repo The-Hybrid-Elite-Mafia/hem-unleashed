@@ -36,6 +36,10 @@ struct Rig {
     bool over = false;
     std::atomic<int64_t> stopAfter = 1ll << 60;  // frames the device takes before it holds still
     std::atomic<int64_t> taken{0};
+    // The recorder takes sound as fast as it comes. With this it takes it as slowly as a real device at 44.1 kHz.
+    bool realSpeed = false;
+    std::chrono::steady_clock::time_point begun = std::chrono::steady_clock::now();
+    bool inTime() const { return !realSpeed || double(taken) < std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count() * 44100; }
     std::unique_ptr<Player> p;
 
     struct Watched : CaptureOutput {
@@ -72,7 +76,7 @@ struct Rig {
                     else raw.insert(raw.end(), b, b + size_t(n) * 2 * size_t(bytesPerSample(format)));
                     taken += n;
                 },
-                [this](int n) { return p && taken < stopAfter && p->readyFor(n); });
+                [this](int n) { return p && taken < stopAfter && inTime() && p->readyFor(n); });
         });
         PlayerEvents e;
         auto say = [this](std::string x) {
@@ -345,13 +349,14 @@ TEST("player", "a jump, a new setting or a pause while the song is still opening
         while (hold) std::this_thread::sleep_for(1ms);
         return openFile(f);
     };
+    g.realSpeed = true;  // or the song could be over before we look
     // Nothing plays yet.
     g.p->play(b, 0);
-    g.p->seek(2);
+    g.p->seek(1);
     std::this_thread::sleep_for(50ms);
     hold = false;
     CHECK(g.until([&] { return g.p->status().state == PlayState::Playing; }));
-    CHECK(g.p->status().positionSec >= 2);
+    CHECK(g.p->status().positionSec >= 1);
     // Another song plays.
     g.p->play(a, 0);
     CHECK(g.until([&] { return g.said("start 1"); }));
@@ -361,8 +366,8 @@ TEST("player", "a jump, a new setting or a pause while the song is still opening
         g.log.clear();
     }
     g.p->play(b, 0);
-    g.p->seek(1);
-    g.p->skip(1);
+    g.p->seek(.5);
+    g.p->skip(.5);
     auto n = g.p->settings();
     n.gain.preampDb = -3;
     g.p->setSettings(n);
@@ -370,7 +375,7 @@ TEST("player", "a jump, a new setting or a pause while the song is still opening
     hold = false;
     CHECK(g.until([&] { return g.said("start 2"); }));
     CHECK(!g.said("start 1"));
-    CHECK(g.p->status().positionSec >= 2);
+    CHECK(g.p->status().positionSec >= 1);
     // Pause and play again before the first sound.
     g.p->stop();
     hold = true;

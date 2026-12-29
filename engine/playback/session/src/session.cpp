@@ -554,17 +554,30 @@ void Session::sleep(int seconds, bool finishSong) {
     if (was) p_->player->nextTrackChanged();
     p_->say(Event::State);
 }
+void Session::addToPlaylist(int64_t list, std::vector<int64_t> songs) {
+    int place;
+    bool once;
+    {
+        std::lock_guard g(p_->m);
+        place = p_->whole("list.place");
+        once = p_->on("list.doubles");
+    }
+    p_->lib->addTo(list, songs, place == 1 ? Library::Place::Start : place == 2 ? Library::Place::Shuffled : Library::Place::End, seed(), once);
+    listsChanged();
+}
 void Session::enqueue(std::vector<int64_t> songs, bool playNext) {
     if (songs.empty()) return;
     int when;
-    bool mix;
+    bool mix, afresh;
     {
         std::lock_guard g(p_->m);
         when = p_->whole("queue.start");
         mix = p_->on("queue.mix");
+        afresh = p_->on("queue.fresh") && !playNext;
     }
     const auto place = playNext ? Library::Place::Start : mix ? Library::Place::Shuffled : Library::Place::End;
     const auto c = p_->order->current();
+    if (afresh) p_->lib->setItems(Library::kQueueId, {});
     if (playNext && c && c->fromQueue) {  // right behind the song that is playing now
         auto items = p_->lib->items(Library::kQueueId);
         const auto i = std::ranges::find(items, c->song);
@@ -574,7 +587,7 @@ void Session::enqueue(std::vector<int64_t> songs, bool playNext) {
     if (playNext) p_->order->queueAdded(library::QueueStart::AfterSong);
     else if (when) p_->order->queueAdded(library::QueueStart(when));
     listsChanged();
-    if (!playNext && !when && !(c && c->fromQueue)) playQueue(0);
+    if (!playNext && ((!when && !(c && c->fromQueue)) || (afresh && c && c->fromQueue))) playQueue(0);
 }
 void Session::listsChanged() {
     p_->order->listsChanged();

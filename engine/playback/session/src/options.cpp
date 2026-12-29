@@ -54,6 +54,7 @@ const std::vector<Option>& all() {
         {"play.fresh", "Playing", "Shuffle: songs you heard least come first", "", K::Choice, "0", {"No, a plain mix", "A little", "Strongly"}},
         {"queue.start", "Queue", "Start the queue", "", K::Choice, "1", {"Now", "After this song", "After this list"}},
         {"queue.end", "Queue", "When the queue ends", "", K::Choice, "0", {"Go back to the list", "Play the queue again"}},
+        {"queue.fresh", "Queue", "Adding songs empties the queue first", "Play next still adds to it", K::Switch, "0"},
         {"queue.mix", "Queue", "Add songs mixed up", "", K::Switch, "0"},
 
         {"phone.unplug", "Headphones and calls", "Pause when headphones come out", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
@@ -111,6 +112,7 @@ const std::vector<Option>& all() {
         {"lib.whole", "Library", "Names never to split", "One comma between names", K::Text, ""},
         {"lib.showWhole", "Library", "Also list names as written together", "", K::Switch, "0"},
         {"lib.articles", "Library", "Sort \"The Beat\" under T", "", K::Switch, "0"},
+        {"list.place", "Library", "New songs in a playlist go", "", K::Choice, "0", {"To the end", "To the start", "To the end, mixed up"}},
         {"list.doubles", "Library", "Do not add a song twice to a playlist", "", K::Switch, "0"},
 
         {"web.timeout", "Internet stations", "Give up after", "", K::Number, "30", {}, 1, 300, 1, "s"},

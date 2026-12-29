@@ -238,6 +238,32 @@ TEST("session", "settings are checked, kept, and reach the player") {
     const auto a = fresh.s->player().settings();
     CHECK(a.fade.crossfadeMs == 5000 && a.fade.shortMs == 400 && a.resampler.cutoff == .97 && a.decoder.moduleGainDb == 3 && a.stream.bufferBytes == 1 << 20);
 }
+TEST("session", "where added songs go, and a queue that starts over") {
+    Room r;
+    r.trio();
+    auto& l = r.s->library();
+    const int64_t one = r.id("One"), two = r.id("Two"), three = r.id("Three");
+    using V = std::vector<int64_t>;
+    const auto list = *l.makePlaylist("Mine");
+    r.s->addToPlaylist(list, {one, two});
+    CHECK(l.items(list) == (V{one, two}));
+    r.s->setOption("list.place", "1");
+    r.s->addToPlaylist(list, {three, one});
+    CHECK(l.items(list) == (V{three, one, one, two}));
+    r.s->setOption("list.doubles", "1");
+    r.s->addToPlaylist(list, {three});
+    CHECK(l.items(list).size() == 4);
+    r.hold = true;
+    r.s->playList(r.album());
+    r.s->setOption("queue.start", "0");
+    r.s->enqueue({one, two}, false);
+    CHECK(l.items(Library::kQueueId) == (V{one, two}) && r.until([&] { return r.s->now().queue; }));
+    r.s->setOption("queue.fresh", "1");
+    r.s->enqueue({three}, false);
+    CHECK(l.items(Library::kQueueId) == V{three} && r.until([&] { return r.s->now().song == three; }));
+    r.s->enqueue({two}, true);
+    CHECK(l.items(Library::kQueueId) == (V{three, two}));
+}
 TEST("session", "what a search looks through changes at once") {
     Room r;
     r.trio();

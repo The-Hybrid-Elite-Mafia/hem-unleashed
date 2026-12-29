@@ -456,7 +456,7 @@ void act(int what, In& in, Out& o) {
         case kNewPlaylist: { auto r = lib.makePlaylist(in.s()); need(r); o.l(*r); return; }
         case kRenamePlaylist: { const auto id = in.l(); need(lib.renamePlaylist(id, in.s())); return; }
         case kDropPlaylist: lib.removePlaylist(in.l()); return s.listsChanged();
-        case kAddTo: { const auto id = in.l(); const auto v = in.ls(); lib.addTo(id, v, Library::Place::End, 0, s.option("list.doubles") == "1"); return s.listsChanged(); }
+        case kAddTo: { const auto id = in.l(); const auto v = in.ls(); return s.addToPlaylist(id, v); }
         case kItems: { const auto v = lib.items(in.l()); o.i(int64_t(v.size())); for (const auto x : v) o.l(x); return; }
         case kMoveItems: { const auto id = in.l(); const auto v = in.is(); lib.moveItems(id, v, in.i()); return s.listsChanged(); }
         case kRemoveItems: { const auto id = in.l(); lib.removeItems(id, in.is()); return s.listsChanged(); }

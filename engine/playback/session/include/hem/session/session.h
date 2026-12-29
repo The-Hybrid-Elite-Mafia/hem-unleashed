@@ -90,6 +90,7 @@ public:
     void setRepeat(Repeat);
     void setShuffle(Shuffle);
     void sleep(int seconds, bool finishSong);  // 0 = off
+    void addToPlaylist(int64_t playlist, std::vector<int64_t> songs);  // where, and whether twice, is in the settings
     void enqueue(std::vector<int64_t> songs, bool playNext);  // the settings decide when the queue starts
     // Call after changing lists through library(): the play order reads them again.
     void listsChanged();
