@@ -51,10 +51,14 @@ class HemWidget : AppWidgetProvider() {
             val s = if (Core.num("widget.style") == 1 || (Core.num("widget.style") == 2 && !dark)) LightSkin else DarkSkin
             val words = if (layout == R.layout.widget_cover) DarkSkin else s // on the dark shade over the cover
             val n = Core.now
+            val corner = Core.num("widget.corner").coerceIn(0, 2)
+            setImageViewResource(R.id.w_back, intArrayOf(R.drawable.widget_back_square, R.drawable.widget_back, R.drawable.widget_back_round)[corner])
+            if (Build.VERSION.SDK_INT >= 31) setViewOutlinePreferredRadius(R.id.w_all, floatArrayOf(4f, 20f, 34f)[corner], android.util.TypedValue.COMPLEX_UNIT_DIP) // cuts the cover too
+            fun lettered(t: String): CharSequence = listOf(null, "sans-serif-condensed", "serif", "monospace")[Core.num("widget.letters").coerceIn(0, 3)]?.let { f -> android.text.SpannableString(t).apply { setSpan(android.text.style.TypefaceSpan(f), 0, length, 0) } } ?: t
             setInt(R.id.w_back, "setColorFilter", s.panel.toArgb())
             setInt(R.id.w_back, "setImageAlpha", 255 - Core.num("widget.clear") * 255 / 100)
-            setTextViewText(R.id.w_title, n.streamTitle.ifEmpty { Core.song?.title ?: "Nothing playing" })
-            setTextViewText(R.id.w_artist, Core.song?.artist ?: "")
+            setTextViewText(R.id.w_title, lettered(n.streamTitle.ifEmpty { Core.song?.title ?: "Nothing playing" }))
+            setTextViewText(R.id.w_artist, lettered(Core.song?.artist ?: ""))
             setTextColor(R.id.w_title, words.text.toArgb()); setTextColor(R.id.w_artist, words.soft.toArgb())
             if (layout != R.layout.widget_small) {
                 if (cover != null) { setImageViewBitmap(R.id.w_cover, cover); setInt(R.id.w_cover, "setColorFilter", 0) }

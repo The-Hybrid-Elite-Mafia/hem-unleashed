@@ -90,7 +90,7 @@ class Screens(val host: MainActivity) {
     fun searched(q: String) { if (q.isNotBlank()) keep("search.last", (listOf(q) + searched.filter { !it.equals(q, true) }).take(12).joinToString("\n")) }
     fun forgetSearches() = keep("search.last", "")
     /** After a backup came back. */
-    fun forgetKept() = kept.clear()
+    fun forgetKept() { kept.clear(); eq.forgetColors() }
     val eq = EqModel(host) { over = it }
     val here get() = trail.last()
 

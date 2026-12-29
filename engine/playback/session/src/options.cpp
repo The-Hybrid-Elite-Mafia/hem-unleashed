@@ -76,6 +76,8 @@ const std::vector<Option>& all() {
         {"widget.style", "Widgets", "Colors", "For the player on your home screen", K::Choice, "0", {"Dark", "Light", "Like the phone"}, 0, 0, 1, "", W::Phone},
         {"widget.clear", "Widgets", "See-through", "", K::Number, "10", {}, 0, 100, 5, "%", W::Phone},
         {"widget.text", "Widgets", "Size of the words", "", K::Choice, "1", {"Small", "Normal", "Large"}, 0, 0, 1, "", W::Phone},
+        {"widget.letters", "Widgets", "Letters", "", K::Choice, "0", {"Plain", "Narrow", "Book", "Typewriter"}, 0, 0, 1, "", W::Phone},
+        {"widget.corner", "Widgets", "Corners", "", K::Choice, "1", {"Square", "Round", "Very round"}, 0, 0, 1, "", W::Phone},
         {"widget.full", "Widgets", "Cover fills the big widget", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"widget.artist", "Widgets", "Show the artist", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
         {"widget.keys", "Widgets", "Buttons beside play", "", K::Choice, "0", {"Previous and next song", "Previous and next album or folder", "Back and forward 10 seconds", "None"}, 0, 0, 1, "", W::Phone},

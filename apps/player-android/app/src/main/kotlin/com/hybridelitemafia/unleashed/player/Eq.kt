@@ -5,6 +5,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hybridelitemafia.unleashed.player.ui.*
@@ -45,6 +47,13 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
     var compDb by mutableFloatStateOf(0f); private set
     private val locked = mutableStateListOf<Int>()
 
+    /** The listener's own band colors, by the band's place. Kept as "2:FF8800 5:00AAFF". */
+    private var colors by mutableStateOf<Map<Int, Color>?>(null)
+    private fun own() = colors ?: Core.get("band.colors").split(' ').mapNotNull { w -> val (i, c) = w.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null; (i.toIntOrNull() ?: return@mapNotNull null) to Color(0xFF000000 or (c.toLongOrNull(16) ?: return@mapNotNull null)) }.toMap().also { colors = it }
+    private fun keep(m: Map<Int, Color>) { colors = m; Core.set("band.colors", m.entries.joinToString(" ") { (i, c) -> "%d:%06X".format(java.util.Locale.US, i, c.toArgb() and 0xFFFFFF) }) }
+    fun forgetColors() { colors = null }
+    private fun color(i: Int) = own()[i] ?: BandColors[i % BandColors.size]
+
     fun read() {
         tone = Tone(Native.ask(Do.Knobs))
         curve = Native.ask(Do.Curve, Pack().i(200)).floats()
@@ -64,7 +73,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
     fun state(): EqState {
         val t = tone ?: return EqState()
         return EqState(t.on(K.Power), page, t.on(K.Parametric), t.sliders.map { it.first }, t.sliders.map { it.second.toFloat() },
-            t.bands.mapIndexed { i, b -> BandView(Shapes[b[0].toInt()], Sides[b[1].toInt()], b[3], b[4].toFloat(), b[5].toFloat(), BandColors[i % BandColors.size], b[2] != 0.0, i in locked, b[0].toInt() in 3..5) },
+            t.bands.mapIndexed { i, b -> BandView(Shapes[b[0].toInt()], Sides[b[1].toInt()], b[3], b[4].toFloat(), b[5].toFloat(), color(i), b[2] != 0.0, i in locked, b[0].toInt() in 3..5) },
             t[K.Preamp].toFloat(), t.preset.ifEmpty { "Presets" }, t.changed, curve, bars, t.on(K.Limiter), limiting, Core.device.name)
     }
 
@@ -85,7 +94,8 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
             Choice(if (on) "Turn off" else "Turn on") { turn(K.BandOn, if (on) 0.0 else 1.0, i) },
             Choice(if (i in locked) "Unlock" else "Lock", "A locked band can not be moved by accident") { if (!locked.remove(i)) locked += i },
             Choice("Type the frequency") { typeValue(i, "Freq") }, Choice("Type the gain") { typeValue(i, "Gain") }, Choice("Type the width (Q)") { typeValue(i, "Q") },
-            Choice("Remove", alarm = true) { Native.ask(Do.RemoveBand, Pack().i(i)); locked.clear(); read() })))
+            Choice("Color", "Its dot, line and knobs") { show(Over.Paint("Band ${i + 1} color", color(i), BandColors[i % BandColors.size]) { c -> keep(if (c == null) own() - i else own() + (i to c)) }) },
+            Choice("Remove", alarm = true) { Native.ask(Do.RemoveBand, Pack().i(i)); locked.clear(); keep(own().filterKeys { it != i }.mapKeys { (k, _) -> if (k > i) k - 1 else k }); read() })))
     }
     override fun typeValue(i: Int, what: String) {
         val t = tone!!

@@ -26,6 +26,8 @@ class Choice(val title: String, val detail: String = "", val on: Boolean? = null
 sealed class Over {
     class Menu(val title: String, val detail: String = "", val choices: List<Choice>) : Over()
     class Ask(val title: String, val start: String = "", val number: Boolean = false, val ok: String = "Save", val second: String? = null, val secondStart: String = "", val done: (String, String) -> Unit) : Over()
+    /** Pick any color. done(null) means back to our own. */
+    class Paint(val title: String, val start: Color, val standard: Color, val done: (Color?) -> Unit) : Over()
     class Facts(val title: String, val buttons: List<Pair<String, () -> Unit>> = emptyList(), val facts: () -> List<Pair<String, String>>) : Over()
 }
 
@@ -67,6 +69,26 @@ fun Overlay(o: Over, close: () -> Unit) {
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Push("Cancel", close, Modifier.weight(1f))
                         Push(o.ok, done, Modifier.weight(1f), Look.Filled)
+                    }
+                }
+                is Over.Paint -> {
+                    Head(o.title, "")
+                    fun parts(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
+                    var hsv by remember(o) { mutableStateOf(parts(o.start)) }
+                    fun set(i: Int, v: Float) { hsv = hsv.copyOf().also { it[i] = v } }
+                    val c = Color.hsv(hsv[0].coerceIn(0f, 360f), hsv[1], hsv[2])
+                    Glass(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Box(Modifier.fillMaxWidth().height(44.dp).background(c, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).semantics { contentDescription = "This color" })
+                        Txt("Color", body(13, s.soft), Modifier.padding(top = 10.dp))
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 85.u).height(8.dp).background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) })))
+                        Slide("Color", hsv[0] / 360, { set(0, it * 360) }, Modifier.fillMaxWidth(), tint = c)
+                        Txt("Strength", body(13, s.soft)); Slide("Strength", hsv[1], { set(1, it) }, Modifier.fillMaxWidth(), tint = c)
+                        // Not all the way down: a black band could not be seen.
+                        Txt("Brightness", body(13, s.soft)); Slide("Brightness", (hsv[2] - .35f) / .65f, { set(2, .35f + it * .65f) }, Modifier.fillMaxWidth(), tint = c)
+                    } }
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Push("Standard", { close(); o.done(null) }, Modifier.weight(1f))
+                        Push("Use it", { close(); o.done(c) }, Modifier.weight(1f), Look.Filled)
                     }
                 }
                 is Over.Facts -> {

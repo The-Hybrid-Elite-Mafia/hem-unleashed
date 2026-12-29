@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -74,7 +75,7 @@ class RealAppTest {
     @Before fun music() {
         until("the player to open") { Core.ready }
         if (Core.get("tips.seen").isEmpty() && Core.on("look.tips")) { // the very first start explains itself
-            sees("Your music: Menu, then Music folders."); shot("0-tip")
+            sees("Your music: Menu, then Music folders."); repeat(10) { rule.mainClock.advanceTimeBy(48); Thread.sleep(100) }; shot("0-tip")
             tap("Got it"); tap("Library"); sees("Sorting, big covers"); tap("No more tips"); until("no more tips") { Core.opt("look.tips") == "0" }
             tap("EQ"); repeat(20) { rule.mainClock.advanceTimeBy(48) }; assertTrue(rule.onAllNodesWithText("Got it").fetchSemanticsNodes().isEmpty())
             for (i in 1..4) { rule.runOnUiThread { if (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
@@ -347,7 +348,7 @@ class RealAppTest {
         CoverFinder.albums = "http://127.0.0.1:${server.localPort}/find"; CoverFinder.pictures = "http://127.0.0.1:${server.localPort}/art"; CoverFinder.restMs = 50
         rule.runOnUiThread { Core.playList(ListRef(), one.id) }
         until("the song to get a cover") { Core.song?.id == one.id }
-        tap("Library"); tap("All Songs"); tap("Menu for First 🎵 tone", true); tap("Change what is written in the file")
+        tap("Library"); tap("All Songs"); tap("Menu for First 🎵 tone", true); tap("Change the song's details")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Look for a cover on the web")); tap("Look for a cover on the web")
         assertTrue("asked before the button", asked.isEmpty()); tap("Look"); sees("Tester & Co, 1999"); sees("None"); shot("19-find-cover")
         assertTrue(asked[0].contains("Test+album") && asked[0].contains("Tester")); tap("Test album")
@@ -361,12 +362,14 @@ class RealAppTest {
         tap("Pause when headphones come out"); until("the found setting") { Core.opt("phone.unplug") != was }
         rule.runOnUiThread { Core.setSetting("phone.unplug", was) }
         // The widget's words and side buttons follow the settings.
-        rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0") }
-        until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" }
+        rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0"); Core.setSetting("widget.letters", "3"); Core.setSetting("widget.corner", "2") }
+        until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" && Core.opt("widget.corner") == "2" }
         rule.runOnUiThread {
             val v = HemWidget.view(app, R.layout.widget_row, null).apply(app, android.widget.FrameLayout(app))
             assertEquals("Forward 10 seconds", v.findViewById<android.view.View>(R.id.w_next).contentDescription)
             assertEquals(android.view.View.GONE, v.findViewById<android.view.View>(R.id.w_artist).visibility)
+            val words = v.findViewById<android.widget.TextView>(R.id.w_title).text as android.text.Spanned
+            assertEquals("monospace", words.getSpans(0, words.length, android.text.style.TypefaceSpan::class.java).single().family)
             Core.setSetting("widget.keys", "0"); Core.setSetting("widget.artist", "1")
             // Pictures of the shapes, drawn by the phone itself.
             val art = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { for (y in 0 until 300) for (x in 0 until 300) setPixel(x, y, android.graphics.Color.rgb(x * 255 / 300, 90, y * 255 / 300)) }
@@ -380,8 +383,19 @@ class RealAppTest {
                 val b = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888); shape.draw(android.graphics.Canvas(b))
                 File(app.getExternalFilesDir(null), "widget-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
-             Core.set("player.keys", ""); Core.pause()
+            Core.set("player.keys", ""); Core.setSetting("widget.letters", "0"); Core.setSetting("widget.corner", "1"); Core.pause()
         }
+        // A band gets its own color, and gives it back.
+        tap("EQ"); rule.runOnUiThread { Core.set("band.colors", "") }
+        val bands = Native.ask(Do.Knobs).let { Tone(it).on(K.Parametric) }
+        if (!bands) { rule.onAllNodesWithContentDescription("Equalizer menu").onFirst().performSemanticsAction(SemanticsActions.OnClick); tap("Use free bands") }
+        if (Tone(Native.ask(Do.Knobs)).bands.isEmpty()) tap("Add band")
+        tap("Menu for band 1", true); tap("Color"); sees("Brightness")
+        for ((name, v) in listOf("Color" to 1 / 3f, "Strength" to 1f, "Brightness" to 1f)) rule.onNode(hasContentDescription(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(v) }
+        rule.mainClock.advanceTimeBy(100); Thread.sleep(300); shot("20-band-color"); tap("Use it")
+        until("the color to be kept") { Core.get("band.colors") == "0:00FF00" }; shot("21-band-colored")
+        tap("Menu for band 1", true); tap("Color"); tap("Standard"); until("our color again") { Core.get("band.colors").isEmpty() }
+        if (!bands) { rule.onAllNodesWithContentDescription("Equalizer menu").onFirst().performSemanticsAction(SemanticsActions.OnClick); tap("Use sliders") }
     }
 
     @Test fun f_song_details_headphones_car_and_delete() {
