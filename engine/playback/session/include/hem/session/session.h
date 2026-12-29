@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "hem/dsp/headphones.h"
 #include "hem/dsp/meters.h"
 #include "hem/dsp/presets.h"
 #include "hem/library/play_order.h"
@@ -128,6 +129,16 @@ public:
     void assignPreset(With, const std::string& key, const std::string& preset);  // empty preset = none any more
     std::string assignedPreset(With, const std::string& key) const;              // Output: key is the kind's number
     void setDevice(const std::string& id, dsp::OutputKind);                      // the app says where the sound goes
+
+    // Headphone corrections, from the packed file that comes with the apps.
+    struct Headphone {
+        int index = 0;
+        std::string name, source, rig;
+    };
+    int loadHeadphones(std::span<const uint8_t> file);  // how many models, 0 = not a good file
+    std::vector<Headphone> searchHeadphones(const std::string& words) const;
+    std::vector<Headphone> suggestHeadphones(const std::string& deviceName) const;
+    std::string useHeadphone(int index, bool sliders, bool load = true);  // becomes one of the listener's presets. Its name, or empty
 
     std::vector<dsp::ReverbPreset> reverbs() const;
     bool loadReverb(const std::string& name);

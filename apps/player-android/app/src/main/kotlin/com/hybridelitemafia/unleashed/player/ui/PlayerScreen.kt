@@ -107,10 +107,10 @@ private fun Controls(p: PlayerState, act: PlayerActions, tight: Boolean) {
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Txt(p.song?.title ?: "Nothing playing", display(27, s.text))
             Txt(p.song?.artist ?: "Pick a song in the Library", body(15, s.soft))
-        }
-        if (p.rateStyle == 1) Row(Modifier.semantics { stateDescription = "${p.stars} of 5 stars" }) {
-            for (n in 1..5) Box(Modifier.size(28.dp, 48.dp).clickable(onClickLabel = "$n stars") { act.stars(if (n == p.stars) 0 else n) }, Alignment.Center) {
-                Txt(if (n <= p.stars) "★" else "☆", body(21, if (n <= p.stars) s.warm else s.soft), Modifier.semantics { contentDescription = "$n stars" })
+            if (p.rateStyle == 1) Row(Modifier.semantics { stateDescription = "${p.stars} of 5 stars" }) {
+                for (n in 1..5) Box(Modifier.size(34.dp, 40.dp).clickable(onClickLabel = "$n stars") { act.stars(if (n == p.stars) 0 else n) }, Alignment.Center) {
+                    Txt(if (n <= p.stars) "★" else "☆", body(21, if (n <= p.stars) s.warm else s.soft), Modifier.semantics { contentDescription = "$n stars" })
+                }
             }
         }
         if (p.rateStyle == 0) IconButton(if (p.rate == Rate.Dislike) Icons.dislike else Icons.dislikeOff, "Dislike", if (p.rate == Rate.Dislike) s.warm else s.soft,

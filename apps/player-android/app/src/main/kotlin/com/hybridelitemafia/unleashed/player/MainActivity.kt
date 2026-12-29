@@ -4,7 +4,11 @@ package com.hybridelitemafia.unleashed.player
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.ContentUris
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import kotlinx.coroutines.CompletableDeferred
 import android.os.*
 import androidx.activity.*
 import androidx.activity.compose.setContent
@@ -18,6 +22,11 @@ class MainActivity : ComponentActivity() {
     private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importList) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { put(it, listText) } }
     private val openPreset = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { readFile(it, ::importPresets) } }
+    private var answer: CompletableDeferred<Boolean>? = null
+    private val question = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { answer?.complete(it.resultCode == RESULT_OK) }
+    private val writing = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answer?.complete(it) }
+    private var pictureDone: ((ByteArray) -> Unit)? = null
+    private val openPicture = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { readFile(it) { _, b -> pictureDone?.invoke(b) } } }
     private var listText = ByteArray(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,9 +34,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Core.start(this)
         setContent { App(this) }
+        if (savedInstanceState == null) heard(intent)
         if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notices.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); heard(intent) }
+    private fun heard(i: Intent?) { if (i?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) Core.playWords(i.getStringExtra(android.app.SearchManager.QUERY) ?: "") }
     override fun onStop() { super.onStop(); if (Core.ready) Core.save() }
 
     fun pickFolder() = try { folder.launch(null) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no folder chooser" }
@@ -44,6 +56,65 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION") val all = Environment.getExternalStorageDirectory().path
         Core.go { val r = Core.io { Core.roots() }; if (all !in r) Core.setRoots(r + all) else Core.scan(false) }
     }
+
+    fun pickPicture(done: (ByteArray) -> Unit) { pictureDone = done; openPicture.launch("image/*") }
+
+    /** Where each song's file may be changed (or deleted), after asking the phone. Null when the listener said no. */
+    private suspend fun allowed(songs: List<Song>, delete: Boolean): Map<Long, String>? {
+        val out = HashMap<Long, String>()
+        val ask = ArrayList<Pair<Song, Uri>>()
+        for (s in songs) {
+            if (s.stream) continue
+            if (s.uri.startsWith("content:")) { out[s.id] = s.uri; continue }
+            if (Core.io { java.io.File(s.uri).canWrite() }) { out[s.id] = s.uri; continue }
+            if (Build.VERSION.SDK_INT < 30) {
+                if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    answer = CompletableDeferred(); writing.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    if (!answer!!.await()) return null
+                }
+                out[s.id] = s.uri
+                continue
+            }
+            val all = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val id = Core.io { @Suppress("DEPRECATION") contentResolver.query(all, arrayOf(MediaStore.Audio.Media._ID), MediaStore.Audio.Media.DATA + "=?", arrayOf(s.uri), null)?.use { if (it.moveToFirst()) it.getLong(0) else null } }
+                ?: throw PlayerProblem("${s.name}: the phone does not list this file, so it can not be changed. Add its folder with Add a folder.")
+            ask += s to ContentUris.withAppendedId(all, id)
+        }
+        if (ask.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
+            val u = ask.map { it.second }
+            answer = CompletableDeferred()
+            question.launch(androidx.activity.result.IntentSenderRequest.Builder(if (delete) MediaStore.createDeleteRequest(contentResolver, u) else MediaStore.createWriteRequest(contentResolver, u)).build())
+            if (!answer!!.await()) return null
+            ask.forEach { (s, m) -> out[s.id] = if (delete) "" else m.toString() } // deleted by the phone itself
+        }
+        return out
+    }
+    /** Field number (as in bridge.cpp) to its new value. */
+    fun writeTags(songs: List<Song>, fields: Map<Int, ByteArray>, done: () -> Unit) = Core.go {
+        val to = allowed(songs, false) ?: return@go
+        var bad = ""
+        for (s in songs) {
+            val p = Pack().s(to[s.id] ?: continue).s(s.name).i(fields.size)
+            fields.forEach { (k, v) -> p.i(k).b(v) }
+            try { Core.io { Native.ask(Do.WriteTags, p) } } catch (e: PlayerProblem) { bad = "${s.name}: ${e.message}" }
+        }
+        Core.message = bad.ifEmpty { "Saved in ${Core.songs(to.size)}" }
+        if (11 in fields) Core.newCovers()
+        done()
+        Core.scan(false, quiet = true)
+    }
+    fun deleteFiles(songs: List<Song>) = Core.go {
+        val to = allowed(songs, true) ?: return@go
+        var n = 0
+        for (s in songs) {
+            val u = to[s.id] ?: continue
+            val gone = Core.io { try { if (u.isEmpty()) true else if (u.startsWith("content:")) DocumentsContract.deleteDocument(contentResolver, Uri.parse(u)) else java.io.File(u).delete() } catch (_: Exception) { false } }
+            if (gone) { n++; Core.io { Native.ask(Do.Forget, Pack().l(s.id)) } }
+        }
+        Core.changed()
+        Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone refused the rest."
+    }
+    fun webSearch(words: String) = try { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, words)) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no search app" }
 
     fun exportList(name: String, id: Long) = Core.go {
         listText = Core.io { Native.ask(Do.Export, Pack().l(id)).raw() }

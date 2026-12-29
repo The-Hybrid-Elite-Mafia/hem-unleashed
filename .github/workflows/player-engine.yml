@@ -137,6 +137,13 @@ jobs:
       - run: |
           for t in android-arm64 android-arm android-x86_64; do engine/playback/deps/build.sh $t; done
           engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/player-android/app/src/main/assets/headphones.bin
+            apps/player-android/app/src/main/assets/licenses/autoeq-MIT.txt
+          key: "player-headphones-1-${{ hashFiles('engine/playback/deps/equalizer.sh', 'engine/playback/deps/headphones.sh') }}"
+      - run: test -s apps/player-android/app/src/main/assets/headphones.bin || CXX=g++-14 engine/playback/deps/headphones.sh apps/player-android/app/src/main/assets/headphones.bin
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - working-directory: apps/player-android

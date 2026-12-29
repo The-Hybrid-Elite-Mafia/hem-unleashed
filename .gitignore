@@ -28,3 +28,5 @@ local.properties
 *.dsf
 __pycache__/
 .cxx/
+apps/player-android/app/src/main/assets/headphones.bin
+apps/player-android/app/src/main/assets/licenses/autoeq-MIT.txt

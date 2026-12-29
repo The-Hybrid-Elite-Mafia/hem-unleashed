@@ -32,4 +32,5 @@ ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 |---|---|---|
 | [Saira and Saira Semi Condensed](https://github.com/Omnibus-Type/Saira), The Saira Project Authors | the lettering, cut down to the weights we use and renamed inside the Windows files | SIL Open Font License 1.1 |
 | Kotlin, AndroidX and Jetpack Compose | the Android screens | Apache 2.0 |
+| [AutoEq](https://github.com/jaakkopasanen/AutoEq), Jaakko Pasanen, fetched at build time by `engine/playback/deps/headphones.sh` | headphone corrections; its license text goes inside the app | MIT; the terms of the people who measured the headphones still have to be checked before a public release |
 | Robolectric and JUnit, tests only, not in the app | drawing and testing the Android screens on a computer | MIT and Apache 2.0; EPL 1.0 |

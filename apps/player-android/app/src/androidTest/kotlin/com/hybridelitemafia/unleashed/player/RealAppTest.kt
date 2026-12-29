@@ -3,6 +3,7 @@ package com.hybridelitemafia.unleashed.player
 
 import android.app.NotificationManager
 import android.graphics.Bitmap
+import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -164,6 +165,8 @@ class RealAppTest {
         rule.runOnUiThread { Core.enqueue(ids.take(2), false) }
         until("two in the queue") { Core.items(1).size == 2 }
         Native.ask(Do.DropPlaylist, Pack().l(list))
+        Native.ask(Do.RemoveItems, Pack().l(1).list(listOf(0, 1)))
+        until("an empty queue") { Core.items(1).isEmpty() }
         try { Native.ask(Do.NewPlaylist, Pack().s("")); fail("a playlist without a name") } catch (_: PlayerProblem) {}
     }
 
@@ -207,5 +210,40 @@ class RealAppTest {
         tap("Library"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("7-big-lines")
         for ((k, v) in listOf("look.rate" to "0", "look.count" to "0", "look.color" to "0", "list.size" to "1", "list.number" to "0", "look.size" to "100")) rule.runOnUiThread { Core.setSetting(k, v) }
         rule.runOnUiThread { Core.pause() }
+    }
+
+    @Test fun f_song_details_headphones_car_and_delete() {
+        fun songs() = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()) } }
+        val third = songs().first { it.name == "3.wav" }
+        Thread.sleep(1100) // the file's date counts in seconds
+        rule.runOnUiThread { rule.activity.writeTags(listOf(third), mapOf(0 to "Renamed é 🎧".toByteArray(), 6 to "1999".toByteArray())) {} }
+        until("the new title") { songs().any { it.id == third.id && it.title == "Renamed é 🎧" && it.year == 1999 && it.artist == "Someone" } }
+        tap("Library"); sees("Renamed é 🎧")
+        // The whole list of headphones is in the app.
+        assertTrue("headphones: ${Core.phones}", (Core.phones ?: 0) > 5000)
+        val hd = Core.phones(Do.PhonesFind, "hd 600")
+        assertTrue(hd.isNotEmpty() && hd[0].name.contains("600"))
+        tap("Menu"); tap("Headphone corrections")
+        rule.onNode(hasSetTextAction()).performTextInput("hd 600")
+        sees(hd[0].name); shot("8-headphones"); tap(hd[0].name); tap("Use it now")
+        until("the correction") { Tone(Native.ask(Do.Knobs)).preset.startsWith(hd[0].name) }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        // What a car sees: lists, songs, and a song that starts when picked.
+        lateinit var b: MediaBrowser
+        val got = java.util.concurrent.ConcurrentHashMap<String, List<MediaBrowser.MediaItem>>()
+        val seen = object : MediaBrowser.SubscriptionCallback() { override fun onChildrenLoaded(parent: String, kids: List<MediaBrowser.MediaItem>) { got[parent] = kids } }
+        rule.runOnUiThread { b = MediaBrowser(app, android.content.ComponentName(app, PlayerService::class.java), object : MediaBrowser.ConnectionCallback() { override fun onConnected() { b.subscribe(b.root, seen) } }, null); b.connect() }
+        until("the car's lists") { (got["root"]?.size ?: 0) >= 5 }
+        val all = got["root"]!!.first { it.description.title == "All songs" }.mediaId!!
+        rule.runOnUiThread { b.subscribe(all, seen) }
+        until("the car's songs") { got[all]?.size == 3 }
+        val pick = got[all]!!.first { it.description.title == "Second tone" }
+        MediaController(app, b.sessionToken).transportControls.playFromMediaId(pick.mediaId, null)
+        until("the car's pick") { Core.song?.title == "Second tone" && Core.now.play == Play.Playing }
+        rule.runOnUiThread { b.disconnect(); Core.pause() }
+        // Delete, last.
+        val gone = songs().first { it.name == "2.wav" }
+        rule.runOnUiThread { rule.activity.deleteFiles(listOf(gone)) }
+        until("the file to go") { !File(gone.uri).exists() && songs().size == 2 }
     }
 }

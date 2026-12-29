@@ -248,6 +248,7 @@ enum Do {
     kKnobs, kTurn, kAddBand, kRemoveBand, kPresets, kLoadPreset, kSavePreset, kDropPreset, kReverbs, kLoadReverb, kCurve, kMeters,
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
+    kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
 };
 
 void act(int what, In& in, Out& o) {
@@ -421,6 +422,42 @@ void act(int what, In& in, Out& o) {
         case kAssign: { const auto w = Session::With(std::clamp(in.i(), 0, 2)); const auto key = in.s(); return s.assignPreset(w, key, in.s()); }
         case kAssigned: { const auto w = Session::With(std::clamp(in.i(), 0, 2)); o.s(s.assignedPreset(w, in.s())); return; }
         case kDevice: { const auto id = in.s(); return s.setDevice(id, dsp::OutputKind(std::clamp(in.i(), 0, dsp::kOutputKinds - 1))); }
+        case kPhonesLoad: { const auto f = in.s(); o.i(s.loadHeadphones({reinterpret_cast<const uint8_t*>(f.data()), f.size()})); return; }
+        case kPhonesFind:
+        case kPhonesSuggest: {
+            const auto v = what == kPhonesFind ? s.searchHeadphones(in.s()) : s.suggestHeadphones(in.s());
+            o.i(int64_t(v.size()));
+            for (const auto& x : v) o.i(x.index).s(x.name).s(x.source).s(x.rig);
+            return;
+        }
+        case kPhonesUse: { const int i = in.i(); const bool sliders = in.i(); o.s(s.useHeadphone(i, sliders, in.i())); return; }
+        case kTags: {
+            const auto x = lib.song(in.l());
+            if (!x || x->stream) throw std::runtime_error("this song has no file");
+            auto t = PhoneTree().tags({x->uri, x->name});
+            need(t);
+            o.s(t->title).s(t->artist).s(t->album).s(t->albumArtist).s(t->composer).s(t->genre).i(t->year).i(t->track).i(t->disc).s(t->comment).s(t->lyrics);
+            return;
+        }
+        case kWriteTags: {  // where to write, the file's name, then only the fields to change: number and text
+            const auto uri = in.s(), name = in.s();
+            playback::TagEdit t;
+            for (int n = in.i(); n > 0; --n) {
+                const int field = in.i();
+                auto v = in.s();
+                std::optional<std::string>* texts[] = {&t.title, &t.artist, &t.album, &t.albumArtist, &t.composer, &t.genre, nullptr, nullptr, nullptr, &t.comment, &t.lyrics};
+                std::optional<int>* numbers[] = {&t.year, &t.track, &t.disc};
+                if (field == 11) t.picture = playback::Picture{v.starts_with("\x89PNG") ? "image/png" : "image/jpeg", v};
+                else if (field >= 6 && field <= 8) *numbers[field - 6] = std::max(0, std::atoi(v.c_str()));
+                else if (field >= 0 && field < 11) *texts[field] = std::move(v);
+            }
+            if (!document(uri)) return need(playback::writeTags(uri, t));
+            const int fd = descriptor(uri, "rw");
+            if (fd < 0) throw std::runtime_error("the phone does not allow changes to this file");
+            auto r = playback::writeTagsFd(fd, name, t);
+            ::close(fd);
+            return need(r);
+        }
         default: throw std::runtime_error("unknown request");
     }
 }

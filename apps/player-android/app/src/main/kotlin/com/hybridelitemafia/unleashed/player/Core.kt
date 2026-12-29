@@ -130,6 +130,8 @@ object Core {
                     Native.listener = { kind, text -> scope.launch { heard(kind, text) } }
                     Native.ask(Do.Open, Pack().s(app.getDatabasePath("hem.db").also { it.parentFile?.mkdirs() }.path))
                 }
+                // Read straight from the app. A build without the list simply has no such page.
+                phones = io { try { app.assets.open("headphones.bin").use { Native.ask(Do.PhonesLoad, Pack().b(it.readBytes())).i() } } catch (_: java.io.IOException) { null } }
                 io { settings() }.forEach { opts[it.id] = it.value }
                 ready = true
                 watchDevices()
@@ -195,7 +197,17 @@ object Core {
     fun previousList() = transport(7)
     fun seek(ms: Long) = tell(Do.Seek, Pack().l(ms))
     fun skip(ms: Long) = tell(Do.Skip, Pack().l(ms))
-    fun playList(l: ListRef, song: Long = 0) = go { if (!withContext(inOrder) { Native.ask(Do.PlayList, Pack().s(l.text()).l(song)).flag() }) message = "This list has no songs in it"; refresh() }
+    fun playList(l: ListRef, song: Long = 0) = playText(l.text(), song)
+    fun playText(list: String, song: Long) = go { if (!withContext(inOrder) { Native.ask(Do.PlayList, Pack().s(list).l(song)).flag() }) message = "This list has no songs in it"; refresh() }
+    /** "Play ..." by voice: the first list whose name fits, or else the songs that do, or else anything. */
+    fun playWords(q: String) {
+        whenReady {
+            playList(io {
+                if (q.isBlank()) ListRef()
+                else listOf(Kind.Playlist, Kind.Artist, Kind.Album, Kind.Genre).firstNotNullOfOrNull { k -> groups(k, q).firstOrNull()?.let { ListRef(k, it.key) } } ?: ListRef(search = q)
+            })
+        }
+    }
     fun playQueue(place: Int) = tell(Do.PlayQueue, Pack().i(place))
     fun repeat(m: RepeatMode) = tell(Do.Repeat, Pack().i(m.ordinal))
     /** One of the extra buttons on the lock screen, by its place in the setting's list. */
@@ -246,7 +258,7 @@ object Core {
     fun roots(): List<String> = Native.ask(Do.Roots).list { s() }
     fun setRoots(v: List<String>) = go { io { Native.ask(Do.SetRoots, Pack().i(v.size).also { p -> v.forEach(p::s) }) }; lists++; scan(false) }
     private var job: Job? = null
-    fun scan(everything: Boolean) {
+    fun scan(everything: Boolean, quiet: Boolean = false) {
         if (job?.isActive == true) return
         job = go {
             val watch = scope.launch {
@@ -259,7 +271,7 @@ object Core {
             }
             try {
                 val r = io { ScanResult(Native.ask(Do.Scan, Pack().i(everything))) }
-                if (r.added + r.gone > 0 || everything) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "")
+                if ((r.added + r.gone > 0 || everything) && !quiet) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "")
                 if (r.closed > 0) message = "A music folder could not be opened. Its songs were kept in the list."
             } finally { watch.cancel(); scanning = null }
         }
@@ -268,6 +280,11 @@ object Core {
 
     // ---- settings
     fun settings(): List<Setting> = Native.ask(Do.Options).list { Setting(s(), s(), s(), s(), i(), s(), s(), list { s() }, d(), d(), d(), s()) }
+    /** How many headphone models the app knows, or null when this build came without the list. */
+    var phones by mutableStateOf<Int?>(null); private set
+    class Phone(val index: Int, val name: String, val source: String, val rig: String)
+    fun phones(what: Do, words: String) = Native.ask(what, Pack().s(words)).list { Phone(i(), s(), s(), s()) }
+
     private val opts = mutableStateMapOf<String, String>()
     /** A setting's value right now. Screens that read it redraw when it changes. */
     fun opt(id: String): String = opts[id] ?: ""
@@ -317,6 +334,9 @@ object Core {
     }
     fun get(name: String): String = Native.ask(Do.Get, Pack().s(name)).s()
     fun set(name: String, value: String) = go { io { Native.ask(Do.Set, Pack().s(name).s(value)) } }
+
+    /** After a cover changed. */
+    fun newCovers() { covers.evictAll(); synchronized(noCover) { noCover.clear() } }
 
     // ---- pictures
     /** Background thread. The picture of a song, no bigger than needed, or null. */

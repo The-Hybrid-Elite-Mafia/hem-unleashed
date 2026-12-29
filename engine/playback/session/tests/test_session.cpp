@@ -339,3 +339,35 @@ TEST("session", "a preset can go with a song, a device or a kind of output") {
     CHECK(!r.s->importPresets("x", "just some words"));
     CHECK(r.s->removePreset("Louder") && r.s->assignedPreset(Session::With::Song, uri("Two")).empty());
 }
+TEST("session", "headphone corrections are found and used") {
+    Room r;
+    r.open();
+    std::vector<dsp::HeadphoneRecord> all(2);
+    all[0].name = "Maker One 500";
+    all[0].source = "Lab";
+    all[0].rig = "over-ear";
+    all[0].bands.mode = dsp::EqMode::Parametric;
+    all[0].bands.preampDb = -5;
+    all[0].bands.parametricCount = 1;
+    all[0].bands.parametric[0].freq = 100;
+    all[0].bands.parametric[0].gain = 4;
+    all[0].sliders.preampDb = -3;
+    all[1] = all[0];
+    all[1].name = "Maker Two";
+    CHECK(r.s->loadHeadphones({}) == 0 && r.s->searchHeadphones("one").empty());
+    CHECK(r.s->loadHeadphones(dsp::packHeadphones(all, "test")) == 2);
+    const auto v = r.s->searchHeadphones("one maker");
+    CHECK(v.size() == 1 && v[0].name == "Maker One 500" && v[0].source == "Lab");
+    const auto n = r.s->useHeadphone(v.at(0).index, false);
+    CHECK(n == "Maker One 500 (Lab)" && r.s->preset() == n && r.s->knob(Knob::Preamp) == -5 && r.s->sound().parametricCount == 1);
+    CHECK(r.s->useHeadphone(v.at(0).index, false) == n && int(r.s->presets().size()) == r.s->builtIns() + 1);  // not twice
+    CHECK(r.s->useHeadphone(v.at(0).index, true) != n && r.s->knob(Knob::Preamp) == -3);
+    CHECK(r.s->useHeadphone(99, false).empty());
+    // Tied to a pair of headphones: on while they are connected, and gone after that.
+    r.s->turn(Knob::Preamp, -1);
+    r.s->setDevice("mine", dsp::OutputKind::Bluetooth);
+    r.s->assignPreset(Session::With::Device, "mine", r.s->useHeadphone(v.at(0).index, false, false));
+    CHECK(r.s->knob(Knob::Preamp) == -5);
+    r.s->setDevice("speaker", dsp::OutputKind::Speaker);
+    CHECK(r.s->knob(Knob::Preamp) == -1);
+}

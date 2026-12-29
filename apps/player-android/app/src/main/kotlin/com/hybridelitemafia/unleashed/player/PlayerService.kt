@@ -3,7 +3,11 @@ package com.hybridelitemafia.unleashed.player
 
 import android.app.*
 import android.content.*
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.MediaDescription
+import android.media.browse.MediaBrowser
+import android.service.media.MediaBrowserService
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
@@ -17,7 +21,7 @@ import android.view.KeyEvent
 import kotlinx.coroutines.launch
 
 /** Keeps the music going when the screen is off, and answers the lock screen, headphone buttons and other apps. */
-class PlayerService : Service() {
+class PlayerService : MediaBrowserService() {
     private lateinit var session: MediaSession
     private lateinit var audio: AudioManager
     private lateinit var focus: AudioFocusRequest
@@ -55,18 +59,22 @@ class PlayerService : Service() {
                 override fun onSeekTo(pos: Long) = run { Core.seek(pos); Unit }
                 override fun onFastForward() = run { Core.skip(10_000); Unit }
                 override fun onRewind() = run { Core.skip(-10_000); Unit }
+                override fun onPlayFromMediaId(id: String, extras: Bundle?) = chosen(id)
+                override fun onPlayFromSearch(query: String?, extras: Bundle?) = Core.playWords(query ?: "")
                 override fun onCustomAction(action: String, extras: Bundle?) = extra(action.toInt())
                 override fun onMediaButtonEvent(i: Intent) = pressed(i) || super.onMediaButtonEvent(i)
             })
             setSessionActivity(PendingIntent.getActivity(this@PlayerService, 0, Core.open(this@PlayerService), PendingIntent.FLAG_IMMUTABLE))
             isActive = true
         }
+        sessionToken = session.sessionToken
         registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         Core.watchers += ::update
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         front() // the system wants this at once, whatever the button says
+        started = true
         when (i?.action) {
             "toggle" -> Core.playPause()
             "next" -> Core.next()
@@ -78,7 +86,7 @@ class PlayerService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+    private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); started = false; stopSelf() }
     private fun extra(n: Int) { if (n == 1) close() else Core.extra(n) }
 
     // One button on a headphone wire does three things: count the presses, then act.
@@ -183,7 +191,7 @@ class PlayerService : Service() {
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
     }
 
-    override fun onTaskRemoved(i: Intent?) { if (!Core.now.sounding) stopSelf() }
+    override fun onTaskRemoved(i: Intent?) { if (!Core.now.sounding) { started = false; stopSelf() } }
     override fun onDestroy() {
         Core.watchers -= ::update
         running = null
@@ -194,17 +202,49 @@ class PlayerService : Service() {
         getSystemService(NotificationManager::class.java).cancel(1)
         super.onDestroy()
     }
-    override fun onBind(i: Intent?): IBinder? = null
+
+    // ---- the lists, for the car and other screens that ask the phone what there is to play
+    private var started = false
+    override fun onGetRoot(client: String, uid: Int, hints: Bundle?): BrowserRoot? {
+        // Song names are private: only this app, the phone itself, and what the phone trusts to control music.
+        val trusted = uid == Process.myUid() || uid == Process.SYSTEM_UID || client in Cars && packageManager.getPackagesForUid(uid)?.contains(client) == true ||
+            checkPermission(android.Manifest.permission.MEDIA_CONTENT_CONTROL, -1, uid) == PackageManager.PERMISSION_GRANTED
+        return if (trusted) BrowserRoot("root", null) else null
+    }
+    private fun entry(id: String, title: String, detail: String, folder: Boolean) = MediaBrowser.MediaItem(
+        MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(detail).build(), if (folder) MediaBrowser.MediaItem.FLAG_BROWSABLE else MediaBrowser.MediaItem.FLAG_PLAYABLE)
+    override fun onLoadChildren(parent: String, result: Result<List<MediaBrowser.MediaItem>>) {
+        result.detach()
+        Core.whenReady {
+            result.sendResult(Core.io {
+                try {
+                    val k = parent.drop(1).substringBefore('|').toIntOrNull()?.let { Kind.entries.getOrNull(it) }
+                    when {
+                        parent == "root" -> listOf(Kind.Playlist, Kind.Album, Kind.Artist, Kind.Folder, Kind.RecentlyAdded, Kind.MostPlayed, Kind.AllSongs).map { entry("k${it.ordinal}", it.title, "", true) }
+                        k == null -> emptyList()
+                        k.group && parent[0] == 'k' -> Core.groups(k).take(MOST).map { entry("g${k.ordinal}|${it.key}", it.title, Core.songs(it.songs), true) }
+                        else -> ListRef(k, parent.substringAfter('|', "")).let { l -> Core.songs(Core.ids(l).take(MOST)).map { s -> entry("s${s.id}|${l.text()}", s.title, s.artist, false) } }
+                    }
+                } catch (_: PlayerProblem) { emptyList() }
+            })
+        }
+    }
+    private fun chosen(id: String) {
+        val song = id.drop(1).substringBefore('|').toLongOrNull() ?: return
+        Core.whenReady { Core.playText(id.substringAfter('|'), song) }
+    }
 
     companion object {
         private const val CHANNEL = "player"
+        private const val MOST = 500 // as many as a car screen takes
+        private val Cars = setOf("com.google.android.projection.gearhead", "com.google.android.googlequicksearchbox", "com.google.android.carassistant")
         private var running: PlayerService? = null
         /** What a button outside the app does. */
         fun press(c: Context, what: String, n: Int = 0): PendingIntent = PendingIntent.getForegroundService(c, n,
             Intent(c, PlayerService::class.java).setAction(what).putExtra("n", n), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         /** Makes sure the service is there while music plays. */
         fun wake(c: Context) {
-            if (running != null) return
+            if (running?.started == true) return
             try { c.startForegroundService(Intent(c, PlayerService::class.java)) }
             catch (_: IllegalStateException) { Core.pause() } // the phone does not allow a start from the background
         }

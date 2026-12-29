@@ -90,26 +90,27 @@ private fun Head(title: String, detail: String) = Column(Modifier.padding(start 
 }
 
 @Composable
-fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier.padding(horizontal = 20.dp)) {
+fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier.padding(horizontal = 20.dp), lines: Int = 1) {
     val s = LocalSkin.current
     val f = remember { FocusRequester() }
-    BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = true, cursorBrush = SolidColor(s.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (done != null) ImeAction.Done else ImeAction.Next),
+    BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(s.accent),
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (lines > 1) ImeAction.Default else if (done != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (done != null) KeyboardActions(onDone = { done() }) else KeyboardActions.Default,
-        decorationBox = { inner -> Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(10.dp)).background(s.well).border(1.dp, s.edge, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.CenterStart) { inner() } })
+        decorationBox = { inner -> Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(10.dp)).background(s.well).border(1.dp, s.edge, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { inner() } })
     if (focus) LaunchedEffect(Unit) { f.requestFocus() }
 }
 
 /** A plain page with a title and a way back, used by the menu, settings and lyrics. */
 @Composable
-fun Page(title: String, back: (() -> Unit)?, tab: Tab, p: PlayerState, player: PlayerActions, open: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Page(title: String, back: (() -> Unit)?, tab: Tab, p: PlayerState, player: PlayerActions, open: () -> Unit, extra: Pair<String, () -> Unit>? = null, content: @Composable ColumnScope.() -> Unit) {
     val s = LocalSkin.current
     Column(Modifier.fillMaxSize().background(s.page).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = if (back != null) 8.dp else 20.dp, end = 12.dp, top = 8.dp, bottom = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) IconButton(Icons.back, "Back", s.text, back)
             Txt(title, display(if (back != null) 24 else 32, s.text), Modifier.weight(1f))
+            if (extra != null) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = extra.second).padding(horizontal = 8.dp), Alignment.Center) { Txt(extra.first, body(14, s.accent, FontWeight.SemiBold)) }
         }
-        Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+        Column(Modifier.weight(1f).fillMaxWidth().imePadding(), content = content)
         MiniPlayer(p, player, open)
         Column(Modifier.background(s.bar).navigationBarsPadding()) { BottomBar(tab, player::tab) }
     }

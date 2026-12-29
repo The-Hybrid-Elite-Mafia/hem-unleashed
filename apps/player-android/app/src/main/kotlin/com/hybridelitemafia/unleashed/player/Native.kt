@@ -24,6 +24,7 @@ enum class Do {
     Knobs, Turn, AddBand, RemoveBand, Presets, LoadPreset, SavePreset, DropPreset, Reverbs, LoadReverb, Curve, Meters,
     Shape, Cover, Lyrics, Duck, Backup, Restore,
     RenamePreset, ExportPresets, ImportPresets, Assign, Assigned, Device,
+    PhonesLoad, PhonesFind, PhonesSuggest, PhonesUse, Tags, WriteTags,
 }
 
 class PlayerProblem(message: String) : Exception(message)

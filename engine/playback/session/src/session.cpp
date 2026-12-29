@@ -83,6 +83,12 @@ struct Session::Impl {
     dsp::Library eq;       // the listener's own presets
     dsp::Settings tone;
     std::string presetName;
+    dsp::HeadphoneList phones;
+    std::vector<Headphone> listed(const std::vector<size_t>& v) const {
+        std::vector<Headphone> o;
+        for (const auto i : v) o.push_back({int(i), std::string(phones.item(i).name), std::string(phones.item(i).source), std::string(phones.item(i).rig)});
+        return o;
+    }
     // What is assigned to what, and the sound to return to when a song's own preset is done.
     std::string device;
     dsp::OutputKind kind = dsp::OutputKind::Other;
@@ -836,6 +842,35 @@ Result<std::vector<std::string>> Session::importPresets(const std::string& name,
     }
     p_->say(Event::Sound);
     return names;
+}
+int Session::loadHeadphones(std::span<const uint8_t> file) {
+    std::lock_guard g(p_->m);
+    return p_->phones.load(file) ? int(p_->phones.models()) : 0;
+}
+std::vector<Session::Headphone> Session::searchHeadphones(const std::string& words) const {
+    std::lock_guard g(p_->m);
+    return p_->listed(p_->phones.search(words));
+}
+std::vector<Session::Headphone> Session::suggestHeadphones(const std::string& name) const {
+    std::lock_guard g(p_->m);
+    return p_->listed(p_->phones.suggest(name));
+}
+std::string Session::useHeadphone(int index, bool sliders, bool load) {
+    std::string name;
+    {
+        std::lock_guard g(p_->m);
+        if (index < 0 || size_t(index) >= p_->phones.size()) return {};
+        auto x = sliders ? p_->phones.sliders(size_t(index)) : p_->phones.bands(size_t(index));
+        name = std::string(p_->phones.item(size_t(index)).name) + " (" + std::string(p_->phones.item(size_t(index)).source) + (sliders ? ", sliders)" : ")");
+        x.name = name;
+        const auto i = std::ranges::find(p_->eq.presets, name, &dsp::Preset::name);
+        if (i == p_->eq.presets.end()) p_->eq.presets.push_back(std::move(x));
+        else *i = std::move(x);
+        p_->soundDirty = true;
+    }
+    if (load) loadPreset(name);
+    else p_->say(Event::Sound);
+    return name;
 }
 void Session::assignPreset(With w, const std::string& key, const std::string& preset) {
     {
