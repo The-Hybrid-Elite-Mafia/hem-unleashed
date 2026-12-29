@@ -1,0 +1,21 @@
+# What the player builds on
+
+No outside code is copied into `engine/playback`. These parts are fetched at build time from their own projects,
+with the exact version, address and checksum in `engine/playback/deps/versions.sh`.
+
+| What | Used for | License |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) 8.1.2, audio parts only, kept as separate shared libraries | reading and decoding song files | LGPL 2.1 or later |
+| [TagLib](https://taglib.org) 2.1.1 | song names, covers, lyrics, ratings | LGPL 2.1 or MPL 1.1 |
+| [The SoX Resampler library](https://sourceforge.net/projects/soxr/) 0.1.3 | the second sample rate converter | LGPL 2.1 or later |
+| [libopenmpt](https://lib.openmpt.org) 0.8.11 | tracker music (MOD, XM, IT, S3M and others) | BSD 3-clause |
+| [ASIO SDK](https://www.steinberg.net/developers/) 2.3.5, Windows only | sound through ASIO drivers | its GPLv3 option |
+| MinGW-w64 runtime and winpthreads, GCC runtime, Windows only | what the compiler needs to run | ZPL 2.1, MIT and BSD; GPLv3 with the runtime exception |
+| LLVM libc++, Android only | what the compiler needs to run | Apache 2.0 with the LLVM exception |
+
+FFmpeg is built with no GPL-only and no non-free parts; `engine/playback/deps/build.sh` is the exact recipe.
+Each app must ship these notices and say where the matching source is.
+
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
+
+**Other projects read while building this:** none so far, only the public headers and documents of the parts above.
