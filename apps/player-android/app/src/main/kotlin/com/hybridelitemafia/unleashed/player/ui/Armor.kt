@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -165,6 +167,9 @@ private val Plate = Color(0xFF02070A)
 private fun load(r: Resources, f: Fit, unit: Float) = Loaded(f, Armor(unit) { id, k -> Armor.part(r, id, k, unit) }, Armor.frame(r, f))
 
 // ---- drawing
+/** Keeps the finished picture of a part, so a frame only copies it. Drawn again when the part itself changes. Nothing may stick out of its box. */
+fun Modifier.kept() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+
 fun DrawScope.whole(p: Part, to: Rect, filter: ColorFilter? = null, alpha: Float = 1f) =
     drawImage(p.image, dstOffset = IntOffset(to.left.roundToInt(), to.top.roundToInt()), dstSize = IntSize(to.width.roundToInt(), to.height.roundToInt()), alpha = alpha, colorFilter = filter)
 
@@ -210,7 +215,7 @@ fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow
             Box(Modifier.padding(m).clip(RoundedCornerShape(round.u)), content = content)
         }
         val shine = remember { Path() }
-        Canvas(Modifier.matchParentSize()) {
+        Canvas(Modifier.matchParentSize().kept()) {
             val e = rim.margin * unit
             val w = size.width - 2 * e; val h = size.height - 2 * e
             shine.rewind(); shine.moveTo(e, e + 30 * unit); shine.lineTo(e + 30 * unit, e); shine.lineTo(e + w * .5f, e); shine.lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); shine.lineTo(e + 30 * unit, e + h); shine.lineTo(e, e + h - 30 * unit); shine.close()
@@ -224,11 +229,14 @@ fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow
 @Composable
 fun Panel(modifier: Modifier = Modifier, plain: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val a = LocalArmor.current; val unit = LocalUnit.current
-    Box(modifier.drawBehind {
+    Box(modifier) {
+        Canvas(Modifier.matchParentSize().kept()) {
         val p = a.panel
         if (plain || size.width < 900 * unit || size.height < 360 * unit) { drawRect(Plate, Offset(16 * unit, 16 * unit), Size(size.width - 32 * unit, size.height - 32 * unit)); rim(a.rimScreen, Rect(Offset.Zero, size), unit) }
         else nine(p, Rect(Offset.Zero, size), 365 * p.k, 145 * p.k, 365 * unit, 145 * unit, sLow = 200 * p.k, dLow = 200 * unit)
-    }, content = content)
+        }
+        content()
+    }
 }
 
 /** The metal switch. It swings over in a moment. */
@@ -236,7 +244,7 @@ fun Panel(modifier: Modifier = Modifier, plain: Boolean = false, content: @Compo
 fun SwitchArt(on: Boolean, modifier: Modifier = Modifier) {
     val a = LocalArmor.current; val unit = LocalUnit.current
     val t by animateFloatAsState(if (on) 1f else 0f, tween(90), label = "switch")
-    Canvas(modifier.size(258.u, 186.u)) {
+    Canvas(modifier.size(258.u, 186.u).kept()) {
         rim(a.rimSwitch, Rect(0f, size.height - 143 * unit, 255 * unit, size.height - 4 * unit).translate(1 * unit, 0f), unit)
         val k = .723f * unit
         fun at(p: Part, slide: Float, alpha: Float) = whole(p, Rect(Offset(5 * unit + slide * 10 * unit, size.height - 2 * unit - 249 * k), Size(p.image.width / p.k * k, 249 * k)), alpha = alpha)

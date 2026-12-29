@@ -536,11 +536,13 @@ private fun PhonesPlace(x: Screens, open: () -> Unit) {
 
 @Composable
 private fun ColumnScope.PhonesList(x: Screens, q: String) {
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val s = LocalSkin.current
     val found by produceState<List<Core.Phone>?>(null, q) { value = null; delay(100); value = if (q.isEmpty()) emptyList() else Core.io { Core.phones(Do.PhonesFind, q) } }
     LazyColumn(Modifier.weight(1f)) {
         if (q.isEmpty()) item { BasicTextBlock("Type the maker and model of your headphones. The correction evens out their sound, and becomes one of your own presets, so you can change it.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         items(found ?: emptyList(), key = { it.index }) { p -> MenuRow(p.name, "Measured by ${p.source}, ${p.rig}") {
+            keys?.hide() // so that the buttons at the bottom are back
             val d = Core.device
             x.menu(p.name, "Measured by ${p.source}, ${p.rig}", if (d.kind == 0 || d.kind == 2 || d.kind == 3) Choice("Use it whenever ${d.name} is connected") { x.usePhone(p, true) } else null, Choice("Use it now") { x.usePhone(p, false) })
         } }

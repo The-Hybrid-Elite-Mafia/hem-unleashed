@@ -54,19 +54,22 @@ class MeasureTest {
             Native.ask(Do.SetOption, Pack().s("lib.shortest").s("0"))
             s.onActivity { Core.setRoots(listOf(dir.path)) }
             until("the songs") { runBlocking { Core.io { Core.ids(ListRef()).size } } == 200 && Core.scanning == null }
+            val parts = java.util.concurrent.ConcurrentLinkedQueue<LongArray>()
+            val kinds = listOf("screen" to FrameMetrics.LAYOUT_MEASURE_DURATION, "record" to FrameMetrics.DRAW_DURATION, "draw" to FrameMetrics.COMMAND_ISSUE_DURATION, "hand over" to FrameMetrics.SWAP_BUFFERS_DURATION)
             val times = java.util.Collections.synchronizedList(ArrayList<Long>())
-            val listen = Window.OnFrameMetricsAvailableListener { _, m, _ -> times += m.getMetric(FrameMetrics.TOTAL_DURATION) - 0 }
+            val listen = Window.OnFrameMetricsAvailableListener { _, m, _ -> times += m.getMetric(FrameMetrics.TOTAL_DURATION); parts += LongArray(kinds.size) { m.getMetric(kinds[it].second) } }
             var w = 0; var h = 0
             s.onActivity { it.window.addOnFrameMetricsAvailableListener(listen, Handler(Looper.getMainLooper())); w = it.window.decorView.width; h = it.window.decorView.height; Core.playList(ListRef()) }
             until("sound") { Core.now.play == Play.Playing }
             fun report(name: String, act: () -> Unit) {
-                Thread.sleep(1500); times.clear(); act()
+                Thread.sleep(1500); times.clear(); parts.clear(); act()
                 val t = times.toList().sorted()
                 Runtime.getRuntime().gc(); Thread.sleep(300)
                 val m = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
                 fun mb(k: String) = "%.0f".format((m.getMemoryStat(k)?.toDoubleOrNull() ?: 0.0) / 1024)
                 fun at(q: Double) = if (t.isEmpty()) 0.0 else t[((t.size - 1) * q).toInt()] / 1e6
-                println("MEASURE $name ${w}x$h: ${t.size} frames, middle %.1f ms, slow 5%% %.1f ms, slowest %.1f ms; memory MB total ${mb("summary.total-pss")}, pictures ${mb("summary.graphics")}, native ${mb("summary.native-heap")}, java ${mb("summary.java-heap")}".format(at(.5), at(.95), at(1.0)))
+                val split = parts.toList(); val each = kinds.indices.joinToString { i -> kinds[i].first + " %.1f".format((split.map { it[i] }.sorted().getOrElse(split.size / 2) { 0 }) / 1e6) }
+                println("MEASURE $name ${w}x$h: ${t.size} frames, middle %.1f ms, slow 5%% %.1f ms, slowest %.1f ms; middle of each step: $each; memory MB total ${mb("summary.total-pss")}, pictures ${mb("summary.graphics")}, native ${mb("summary.native-heap")}, java ${mb("summary.java-heap")}".format(at(.5), at(.95), at(1.0)))
             }
             report("player playing") { Thread.sleep(5000) }
             tap("Library"); until("the list") { find(ins.uiAutomation.rootInActiveWindow, "Song 001") != null }

@@ -232,6 +232,7 @@ class RealAppTest {
         rule.onNode(hasSetTextAction()).performTextInput("hd 600")
         sees(hd[0].name); shot("8-headphones"); tap(hd[0].name); tap("Use it now")
         until("the correction") { Tone(Native.ask(Do.Knobs)).preset.startsWith(hd[0].name) }
+        until("the pop-up to close") { rule.onAllNodes(hasText("Use it now")).fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         // What a car sees: lists, songs, and a song that starts when picked.
         lateinit var b: MediaBrowser
