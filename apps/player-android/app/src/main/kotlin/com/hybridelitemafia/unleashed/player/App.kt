@@ -136,7 +136,7 @@ class Screens(val host: MainActivity) {
         val lost = u.list { i() to s() }; val busy = u.list { i() to s() }
         (if (n.song > 0) listOf("Quality" to "$quality of 100") + lost.map { (p, w) -> "-$p" to w } + listOf("Work" to if (work == 0) "None" else "$work, ${if (work < 10) "light" else if (work < 25) "medium" else "heavy"}") + busy.map { (p, w) -> "+$p" to w } else emptyList()) + listOf("File" to n.format, "Decoder" to n.codec, "Sound engine" to (if (n.engineRate > 0) "${n.engineRate / 1000.0} kHz, 64 bit" else ""), "Rate conversion" to (if (n.resampling) "${n.fileRate / 1000.0} to ${n.engineRate / 1000.0} kHz" else "None"),
             "Equalizer" to (if (n.untouched) "Passed by, untouched sound is on" else if (eq.tone?.on(K.Power) == true) "On" else "Off"), "Loudness change" to (if (n.gainDb != 0.0) "%+.1f dB".format(n.gainDb) else "None"),
-            "Driver" to n.driver, "Device" to n.device, "Sent to the phone as" to (if (n.deviceRate > 0) "${n.deviceRate / 1000.0} kHz, ${n.deviceFormat}" else ""), "Buffer" to (if (n.bufferFrames > 0) "${n.bufferFrames} frames" else ""),
+            "Driver" to n.driver, "Device" to n.device, "USB" to n.outputNote, "Sent to the phone as" to (if (n.deviceRate > 0) "${n.deviceRate / 1000.0} kHz, ${n.deviceFormat}" else ""), "Buffer" to (if (n.bufferFrames > 0) "${n.bufferFrames} frames" else ""),
             "Delay" to (if (n.latencySec > 0) "${(n.latencySec * 1000).toInt()} ms" else ""), "Times the sound ran dry" to "${n.gaps}").filter { it.second.isNotEmpty() }
     } }
     /** Loads a correction, and ties it to the headphones that are connected now. */
@@ -450,10 +450,20 @@ private fun FoldersPlace(x: Screens, open: () -> Unit) = Page("Music folders", {
 
 @Composable
 private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(page, { x.back() }, Tab.Menu, playerState(), x.player, open) {
+    var output by remember { mutableIntStateOf(-1) } // below 0: every output
     var all by remember { mutableStateOf(Core.settings().filter { it.page == page }) }
     val s = LocalSkin.current
-    fun put(o: Setting, v: String) = Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings() }.filter { it.page == page } }
+    fun put(o: Setting, v: String) = Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings(output) }.filter { it.page == page } }
+    fun pick(k: Int) = Core.go { all = Core.io { Core.settings(k) }.filter { it.page == page }; output = k }
     LazyColumn(Modifier.weight(1f)) {
+        if (page == "Sound output") {
+            fun name(k: Int) = if (k < 0) "Every output" else Core.kindNames[k].replaceFirstChar { it.uppercase() }
+            item("which") { MenuRow("These are for", "Connected now: ${Core.device.name}", { Txt(name(output), body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
+                x.menu("Which output?", "One kind of output can have its own. What you leave alone there follows Every output", *listOf(-1, 0, 1, 2, 3, 5).map { k -> Choice(name(k), on = k == output) { pick(k) } }.toTypedArray()) } }
+            if (output >= 0) item("reset") { MenuRow("Use the same as every output", "Clears what you chose for ${Core.kindNames[output]}") {
+                val k = output
+                Core.go { for (o in all) Core.setSetting(o.id, "").join(); pick(k); Core.message = "Cleared" } } }
+        }
         items(all, key = { it.id }) { o ->
             when (o.kind) {
                 0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(o, if (it) "1" else "0") }) }) { put(o, if (o.value == "1") "0" else "1") }

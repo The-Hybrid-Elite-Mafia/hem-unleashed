@@ -20,7 +20,7 @@ using library::Sort;
 namespace {
 JavaVM* vm;
 jclass host;  // Native.kt
-jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose;
+jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose, straight;
 
 // Java for threads that were started here. Lets go when the thread ends.
 JNIEnv* env() {
@@ -219,6 +219,45 @@ playback::Result<playback::SourcePtr> openWeb(const playback::WebRequest& q) {
     return std::make_shared<Web>(e->NewGlobalRef(o));
 }
 
+// Asks the phone for its unmixed way to a USB device first, when the listener wants that.
+class PhoneOutput : public playback::Output {
+public:
+    explicit PhoneOutput(std::unique_ptr<Output> o) : o_(std::move(o)) {}
+    playback::Result<playback::OutputInfo> open(const playback::OutputRequest& q) override {
+        static std::atomic<bool> asked{false};
+        int bits = 0;
+        if (q.straight || asked) {
+            asked = q.straight;
+            if (JNIEnv* e = env()) {
+                bits = e->CallStaticIntMethod(host, straight, jint(q.straight ? q.sampleRate : 0));
+                if (threw(e)) bits = 0;
+            }
+        }
+        if (!q.straight) return o_->open(q);
+        if (bits) {
+            auto x = q;
+            x.format = bits == 16 ? playback::SampleFormat::S16 : bits == 24 ? playback::SampleFormat::S24 : playback::SampleFormat::S32;
+            x.exactRate = true;
+            auto r = o_->open(x);
+            if (r && r->format == x.format) {
+                r->note = "Exact USB sound";
+                return r;
+            }
+        }
+        auto r = o_->open(q);
+        if (r) r->note = "The phone has no exact way for this device and song";
+        return r;
+    }
+    bool start(playback::RenderFn f, void* u) override { return o_->start(f, u); }
+    void stop() override { o_->stop(); }
+    void close() override { o_->close(); }
+    double latencySec() const override { return o_->latencySec(); }
+    bool lost() const override { return o_->lost(); }
+
+private:
+    std::unique_ptr<Output> o_;
+};
+
 std::mutex openM;
 std::unique_ptr<Session> live;
 std::atomic<bool> cancelScan{false}, cancelAnalysis{false};
@@ -261,6 +300,10 @@ void act(int what, In& in, Out& o) {
         Host h;
         h.open = openSource;
         h.web = openWeb;
+        h.makeOutput = [](playback::Driver d) -> std::unique_ptr<playback::Output> {
+            auto o = playback::makeOutput(d);
+            return o ? std::make_unique<PhoneOutput>(std::move(o)) : nullptr;
+        };
         auto r = Session::open(in.s(), std::move(h));
         need(r);
         live = std::move(*r);
@@ -283,7 +326,7 @@ void act(int what, In& in, Out& o) {
             o.l(n.song).i(int(t.state)).l(int64_t(t.positionSec * 1000)).l(t.durationSec < 0 ? -1 : int64_t(t.durationSec * 1000)).s(n.format())
                 .s(n.list.text()).i(n.place).i(n.count).i(n.queue).i(int(n.repeat)).i(int(n.shuffle)).i(n.sleepSec).i(n.sleepAfterSong)
                 .s(t.streamTitle).s(t.stationName).l(int64_t(t.trackSerial))
-                .s(playback::name(t.output.driver)).s(t.output.deviceName).i(t.output.sampleRate).s(playback::name(t.output.format)).i(t.engineRate)
+                .s(playback::name(t.output.driver)).s(t.output.deviceName).s(t.output.note).i(t.output.sampleRate).s(playback::name(t.output.format)).i(t.engineRate)
                 .i(t.resampling).i(t.untouched).d(t.gainDb).d(t.latencySec).l(t.underruns).i(t.source.sampleRate).i(t.source.bits).i(t.source.channels)
                 .s(t.source.codec).l(t.source.bitRate).i(t.output.bufferFrames).i(t.output.lowLatency).i(t.output.exclusive);
             return;
@@ -352,15 +395,19 @@ void act(int what, In& in, Out& o) {
         case kAddStream: { const auto url = in.s(); auto r = lib.addStream(url, in.s()); need(r); o.l(*r); return; }
         case kEditStream: { const auto id = in.l(); const auto url = in.s(); lib.editStream(id, url, in.s()); return; }
 
-        case kOptions:
-            o.i(std::ranges::count_if(options(), [](const auto& x) { return x.who != Option::For::Pc; }));
+        case kOptions: {
+            const int kind = in.i();  // below 0: all of them. Else only what one kind of output can have for itself
+            const auto shown = [&](const auto& x) { return x.who != Option::For::Pc && (kind < 0 || std::string_view(x.id).starts_with("out.")); };
+            o.i(std::ranges::count_if(options(), shown));
             for (const auto& x : options()) {
-                if (x.who == Option::For::Pc) continue;
-                o.s(x.id).s(x.page).s(x.title).s(x.help).i(int(x.kind)).s(x.standard).s(s.option(x.id)).i(int64_t(x.choices.size()));
+                if (!shown(x)) continue;
+                const auto id = kind < 0 ? std::string(x.id) : x.id + std::string("@") + char('0' + kind);
+                o.s(id).s(x.page).s(x.title).s(x.help).i(int(x.kind)).s(x.standard).s(s.option(id)).i(int64_t(x.choices.size()));
                 for (const auto* c : x.choices) o.s(c);
                 o.d(x.least).d(x.most).d(x.step).s(x.unit);
             }
             return;
+        }
         case kOption: o.s(s.option(in.s())); return;
         case kSetOption: { const auto id = in.s(); o.i(s.setOption(id, in.s())); return; }
         case kGet: o.s(lib.get("ui." + in.s()).value_or("")); return;
@@ -522,5 +569,6 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* v, void*) {
     webRead = e->GetStaticMethodID(c, "webRead", "(Ljava/lang/Object;[BI)I");
     webHeader = e->GetStaticMethodID(c, "webHeader", "(Ljava/lang/Object;[B)[B");
     webClose = e->GetStaticMethodID(c, "webClose", "(Ljava/lang/Object;)V");
+    straight = e->GetStaticMethodID(c, "straight", "(I)I");
     return e->ExceptionCheck() ? JNI_ERR : JNI_VERSION_1_6;
 }

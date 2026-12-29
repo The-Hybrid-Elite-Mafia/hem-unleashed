@@ -29,6 +29,8 @@ const std::vector<Option>& all() {
         {"gain.preamp", "Even loudness", "Songs with a value", "", K::Number, "0", {}, -16, 16, .5, "dB"},
         {"gain.untagged", "Even loudness", "Songs without a value", "", K::Number, "0", {}, -16, 16, .5, "dB"},
 
+        {"out.driver", "Sound output", "Driver", "The way into the phone's sound. Try the other one if something sounds wrong", K::Choice, "0", {"Automatic", "AAudio", "OpenSL ES"}, 0, 0, 1, "", W::Phone},
+        {"out.usbExact", "Sound output", "Exact USB sound", "Asks the phone to send a USB DAC each song at its own rate with nothing mixed in. Needs Android 14. The phone's volume may stop working, so start with the DAC turned down", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"out.rate", "Sound output", "Sample rate", "", K::Choice, "0",
          {"Automatic", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz", "192 kHz", "352.8 kHz", "384 kHz"}},
         {"out.follow", "Sound output", "Match each song's sample rate", "Can leave a short gap when the rate changes", K::Switch, "0"},
@@ -105,7 +107,11 @@ const std::vector<Option>& all() {
 
 std::span<const Option> options() { return all(); }
 const Option* findOption(const std::string& id) {
-    const auto i = std::ranges::find_if(all(), [&](const Option& o) { return id == o.id; });
+    // "out.rate@3" is the same setting, for one kind of output only.
+    const size_t at = id.find('@');
+    const auto name = std::string_view(id).substr(0, at);
+    if (at != std::string::npos && (!name.starts_with("out.") || id.size() != at + 2 || id[at + 1] < '0' || id[at + 1] > '5')) return nullptr;
+    const auto i = std::ranges::find_if(all(), [&](const Option& o) { return name == o.id; });
     return i == all().end() ? nullptr : &*i;
 }
 std::string Option::clean(const std::string& v) const {

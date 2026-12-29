@@ -119,12 +119,16 @@ struct Session::Impl {
     // ---- settings
     std::string value(const std::string& id) const {  // m held
         if (const auto i = values.find(id); i != values.end()) return i->second;
+        if (const size_t a = id.find('@'); a != std::string::npos) return value(id.substr(0, a));  // no value of its own
         const auto* o = findOption(id);
         return o ? o->standard : "";
     }
-    double num(const char* id) const { return std::atof(value(id).c_str()); }
+    double num(const char* id) const {
+        const std::string s(id);
+        return std::atof(value(s.starts_with("out.") ? s + "@" + char('0' + int(kind)) : s).c_str());
+    }
     int whole(const char* id) const { return int(std::lround(num(id))); }
-    bool on(const char* id) const { return value(id) == "1"; }
+    bool on(const char* id) const { return num(id) == 1; }
 
     PlayerSettings settings() const {  // m held
         PlayerSettings s;
@@ -144,7 +148,10 @@ struct Session::Impl {
         s.gain.untaggedPreampDb = num("gain.untagged");
         constexpr int rates[] = {0, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
         s.output.sampleRate = rates[whole("out.rate")];
-        s.output.followTrackRate = on("out.follow");
+        constexpr Driver drivers[] = {Driver::Auto, Driver::AAudio, Driver::OpenSLES};
+        s.output.driver = drivers[whole("out.driver")];
+        s.output.exactUsb = kind == dsp::OutputKind::Usb && on("out.usbExact");
+        s.output.followTrackRate = on("out.follow") || s.output.exactUsb;
         constexpr SampleFormat formats[] = {SampleFormat::F32, SampleFormat::S16, SampleFormat::S24, SampleFormat::S32};
         s.output.format = formats[whole("out.format")];
         s.output.bufferMs = whole("out.buffer");
@@ -432,7 +439,7 @@ Result<std::unique_ptr<Session>> Session::open(const std::string& path, Host h) 
         if (!p->host.now) p->host.now = [] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); };
         p->lib = std::move(*lib);
         for (auto& [k, v] : p->lib->settings("o."))
-            if (const auto* o = findOption(k.substr(2))) p->values[k.substr(2)] = o->clean(v);
+            if (const auto* o = findOption(k.substr(2)); o && !(v.empty() && k.contains('@'))) p->values[k.substr(2)] = o->clean(v);
         p->order = std::make_unique<library::PlayOrder>(*p->lib);
         p->applyLibrary();
         if (const auto t = p->lib->get("sound")) {
@@ -685,12 +692,14 @@ std::string Session::option(const std::string& id) const {
 bool Session::setOption(const std::string& id, const std::string& value) {
     const auto* o = findOption(id);
     if (!o) return false;
-    const auto v = o->clean(value);
+    const bool drop = value.empty() && id.find('@') != std::string::npos;  // back to what every output uses
+    const auto v = drop ? value : o->clean(value);
     p_->lib->set("o." + id, v);
     PlayerSettings s;
     {
         std::lock_guard g(p_->m);
-        p_->values[id] = v;
+        if (drop) p_->values.erase(id);
+        else p_->values[id] = v;
         s = p_->settings();
     }
     if (id == "play.tempo") p_->player->setTempo(std::atof(v.c_str()) / 100);
@@ -971,11 +980,14 @@ std::string Session::assignedPreset(With w, const std::string& key) const {
     return i == from.end() ? "" : i->second;
 }
 void Session::setDevice(const std::string& id, dsp::OutputKind k) {
+    PlayerSettings s;
     {
         std::lock_guard g(p_->m);
         p_->device = id;
         p_->kind = k;
+        s = p_->settings();
     }
+    p_->player->setSettings(std::move(s));  // each kind of output can have its own
     p_->follow();
 }
 std::vector<dsp::ReverbPreset> Session::reverbs() const {

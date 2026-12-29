@@ -3,7 +3,9 @@ package com.hybridelitemafia.unleashed.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.*
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.annotation.Keep
 import java.io.ByteArrayOutputStream
@@ -103,6 +105,20 @@ object Native {
 
     @Keep @JvmStatic fun openFile(uri: ByteArray, mode: ByteArray): Int =
         app.contentResolver.openFileDescriptor(Uri.parse(String(uri)), String(mode))?.detachFd() ?: -1
+
+    /** Android 14 can hand a USB device each song's own samples with nothing mixed in. Gives the bits it takes, or 0. Rate 0 turns it off. */
+    @Keep @JvmStatic fun straight(rate: Int): Int {
+        if (Build.VERSION.SDK_INT < 34) return 0
+        val audio = app.getSystemService(AudioManager::class.java)
+        val music = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        val usb = audio.getAudioDevicesForAttributes(music).firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET } ?: return 0
+        if (rate == 0) { audio.clearPreferredMixerAttributes(music, usb); return 0 }
+        val bits = mapOf(AudioFormat.ENCODING_PCM_32BIT to 32, AudioFormat.ENCODING_PCM_24BIT_PACKED to 24, AudioFormat.ENCODING_PCM_16BIT to 16)
+        val best = audio.getSupportedMixerAttributes(usb).filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT && it.format.sampleRate == rate && it.format.channelCount == 2 && it.format.encoding in bits }
+            .maxByOrNull { bits.getValue(it.format.encoding) }
+        if (best == null || !audio.setPreferredMixerAttributes(music, usb, best)) { audio.clearPreferredMixerAttributes(music, usb); return 0 }
+        return bits.getValue(best.format.encoding)
+    }
 
     // ---- internet stations
     private class Line(val c: HttpURLConnection, val stream: InputStream)

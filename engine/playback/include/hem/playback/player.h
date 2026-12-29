@@ -54,6 +54,7 @@ struct OutputSettings {
     Dither dither = Dither::None;
     bool followTrackRate = false;         // device runs at each file's own rate
     bool precision64 = true;
+    bool exactUsb = false;                // ask the system for its straight way to a USB device
     bool perfect = false;                 // untouched sound: no equalizer, gain, volume, fades or tempo
     bool dsdDirect = false;               // send DSD files to the device as DSD (format must be a DSD one)
     int remasterDsdRate = 0;              // above 0: everything becomes DSD at this rate

@@ -250,6 +250,18 @@ class RealAppTest {
         tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Whole song"); rule.mainClock.advanceTimeBy(500); shot("9-more")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         val score = Native.ask(Do.Score); assertTrue(score.i() in 1..100)
+        // One kind of output with its own settings, and the other driver, still playing.
+        val kind = Core.device.kind
+        fun own(id: String) = Core.settings(kind).first { it.id == "$id@$kind" }.value
+        assertEquals("0", own("out.driver"))
+        rule.runOnUiThread { Core.setSetting("out.driver@$kind", "2"); Core.play() }
+        until("the other driver") { Core.now.driver.contains("OpenSL") && Core.now.play == Play.Playing }
+        assertEquals("2", own("out.driver")); assertEquals("0", Core.settings().first { it.id == "out.driver" }.value)
+        rule.runOnUiThread { Core.setSetting("out.driver@$kind", "") }
+        until("the first driver again") { Core.now.driver.contains("AAudio") && Core.now.play == Play.Playing }
+        assertEquals(0, Native.straight(48000)) // no USB device on this phone
+        rule.runOnUiThread { Core.pause() }
+        tap("Menu"); tap("Sound output"); sees("These are for"); rule.mainClock.advanceTimeBy(500); shot("10-output")
         // Delete, last.
         val gone = songs().first { it.name == "2.wav" }
         rule.runOnUiThread { rule.activity.deleteFiles(listOf(gone)) }

@@ -71,6 +71,7 @@ class Now(u: Unpack = Unpack(ByteArray(0)), real: Boolean = false) {
     val serial = if (real) u.l() else 0
     val driver = if (real) u.s() else ""
     val device = if (real) u.s() else ""
+    val outputNote = if (real) u.s() else ""
     val deviceRate = if (real) u.i() else 0
     val deviceFormat = if (real) u.s() else ""
     val engineRate = if (real) u.i() else 0
@@ -279,7 +280,8 @@ object Core {
     fun stopScan() = go { io { Native.ask(Do.ScanStop) } }
 
     // ---- settings
-    fun settings(): List<Setting> = Native.ask(Do.Options).list { Setting(s(), s(), s(), s(), i(), s(), s(), list { s() }, d(), d(), d(), s()) }
+    /** All of them, or with a kind of output (as in kindNames) what that kind can have for itself. */
+    fun settings(output: Int = -1): List<Setting> = Native.ask(Do.Options, Pack().i(output)).list { Setting(s(), s(), s(), s(), i(), s(), s(), list { s() }, d(), d(), d(), s()) }
     /** How many headphone models the app knows, or null when this build came without the list. */
     var phones by mutableStateOf<Int?>(null); private set
     class Phone(val index: Int, val name: String, val source: String, val rig: String)

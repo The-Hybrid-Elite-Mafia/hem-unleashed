@@ -26,6 +26,7 @@ struct OutputRequest {
     std::string deviceId;       // empty = system default
     int sampleRate = 48000;     // DSD: the DSD rate
     SampleFormat format = SampleFormat::F32;
+    bool straight = false;      // ask the system for its straight way to a USB device, when it has one
     bool exactRate = false;     // fail instead of picking the nearest the device allows
     int bufferMs = 0;           // 0 = the driver's normal size
     int bufferCount = 2;
@@ -51,7 +52,7 @@ public:
     virtual void stop() = 0;        // the callback never runs again after this returns
     virtual void close() = 0;
     virtual double latencySec() const = 0;  // from render() to the ear, as far as the system tells
-    bool lost() const { return lost_.load(); }  // unplugged or taken away
+    virtual bool lost() const { return lost_.load(); }  // unplugged or taken away
 
 protected:
     std::atomic<bool> lost_{false};

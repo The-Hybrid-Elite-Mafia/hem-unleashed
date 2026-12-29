@@ -235,7 +235,7 @@ struct Shape {  // what the device has to be opened with
     int rate = 0, engineRate = 0, bufferMs = 0, bufferCount = 2, remaster = 0;
     SampleFormat format = SampleFormat::F32;
     Dither dither = Dither::None;
-    bool words = false, untouched = false, precision64 = true, exact = false;
+    bool words = false, untouched = false, precision64 = true, exact = false, straight = false;
     void* window = nullptr;
     bool operator==(const Shape&) const = default;
 };
@@ -383,6 +383,7 @@ struct Player::Impl {
         s.bufferCount = o.bufferCount;
         s.dither = o.dither;
         s.untouched = o.perfect;
+        s.straight = o.exactUsb;
         s.precision64 = o.precision64;
         s.window = o.window;
         s.format = o.format;
@@ -429,6 +430,7 @@ struct Player::Impl {
         q.sampleRate = s.rate;
         q.format = s.format;
         q.exactRate = s.exact;
+        q.straight = s.straight;
         q.bufferMs = s.bufferMs;
         q.bufferCount = s.bufferCount;
         q.window = s.window;
@@ -989,7 +991,7 @@ struct Player::Impl {
         const auto& b = settings.output;
         const bool device = a.driver != b.driver || a.deviceId != b.deviceId || a.sampleRate != b.sampleRate || a.format != b.format ||
                             a.bufferMs != b.bufferMs || a.bufferCount != b.bufferCount || a.dither != b.dither ||
-                            a.followTrackRate != b.followTrackRate || a.precision64 != b.precision64 || a.perfect != b.perfect ||
+                            a.followTrackRate != b.followTrackRate || a.precision64 != b.precision64 || a.perfect != b.perfect || a.exactUsb != b.exactUsb ||
                             a.dsdDirect != b.dsdDirect || a.remasterDsdRate != b.remasterDsdRate || a.window != b.window;
         const auto &c = old.gain, &d = settings.gain;
         const auto &e = old.resampler, &h = settings.resampler;

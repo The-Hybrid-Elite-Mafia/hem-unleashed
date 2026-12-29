@@ -371,6 +371,28 @@ TEST("session", "headphone corrections are found and used") {
     r.s->setDevice("speaker", dsp::OutputKind::Speaker);
     CHECK(r.s->knob(Knob::Preamp) == -1);
 }
+TEST("session", "each kind of output can have its own settings") {
+    Room r;
+    r.trio();
+    using O = dsp::OutputKind;
+    const auto out = [&] { return r.s->player().settings().output; };
+    const auto settle = [&](auto f) { return r.until(f); };
+    CHECK(r.s->setOption("out.rate", "2") && r.s->setOption("out.rate@3", "6") && r.s->setOption("out.usbExact", "1"));
+    r.s->setDevice("a", O::Wired);
+    CHECK(settle([&] { return out().sampleRate == 48000 && !out().exactUsb && !out().followTrackRate; }));
+    r.s->setDevice("b", O::Usb);
+    CHECK(settle([&] { return out().sampleRate == 192000 && out().exactUsb && out().followTrackRate; }));
+    CHECK(r.s->option("out.rate") == "2" && r.s->option("out.rate@3") == "6" && r.s->option("out.rate@0") == "2");
+    CHECK(r.s->setOption("out.perfect@3", "1") && settle([&] { return out().perfect; }));
+    r.s->setDevice("a", O::Wired);
+    CHECK(settle([&] { return !out().perfect; }));
+    r.s->setDevice("b", O::Usb);
+    CHECK(r.s->setOption("out.rate@3", "") && settle([&] { return out().sampleRate == 48000; }));
+    CHECK(!r.s->setOption("fade.auto@3", "1") && !r.s->setOption("out.rate@9", "1") && !r.s->setOption("out.rate@33", "1"));
+    r.close();
+    r.open();
+    CHECK(r.s->option("out.rate@3") == "2" && r.s->option("out.perfect@3") == "1" && r.s->option("out.perfect") == "0");
+}
 TEST("session", "songs are measured, and the score gives its reasons") {
     Room r;
     r.trio();
