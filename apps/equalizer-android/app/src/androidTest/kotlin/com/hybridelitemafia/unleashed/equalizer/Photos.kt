@@ -46,7 +46,7 @@ class Photos {
             play()
             val end = System.currentTimeMillis() + 40_000
             while (!(Store.now.playing && Store.now.taken && app.bars.levels.isNotEmpty())) { check(System.currentTimeMillis() < end) { "never started: ${Store.now}" }; Thread.sleep(200) }
-            Thread.sleep(8000)
+            Thread.sleep(15000)
             shot("01-eq")
             ui { page(EqPage.Tone) }; shot("02-tone")
             ui { page(EqPage.Comp); Store.change { it.copy(squeeze = Squeeze(on = true, gain = 6.0)) } }; shot("03-compressor")
