@@ -43,6 +43,7 @@ class RealAppTest {
     private fun tap(label: String, description: Boolean = false) {
         val m = if (description) hasContentDescription(label) else hasText(label)
         until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        repeat(4) { rule.mainClock.advanceTimeBy(48); Thread.sleep(20) } // let it settle into its place first
         rule.onAllNodes(m and hasClickAction()).onFirst().performClick()
     }
     private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -247,7 +248,7 @@ class RealAppTest {
         val a = Measured(Native.ask(Do.Analyze, Pack().l(tone.id)))
         assertEquals(20 * log10(9000 / 32768.0), a.peak.first, .02)
         assertTrue(a.seconds > 19.9 && a.picture != null && a.verdict().isNotEmpty())
-        tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Whole song"); rule.mainClock.advanceTimeBy(500); shot("9-more")
+        tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Whole song"); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("9-more")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         val score = Native.ask(Do.Score); assertTrue(score.i() in 1..100)
         // One kind of output with its own settings, and the other driver, still playing.

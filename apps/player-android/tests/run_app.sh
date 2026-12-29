@@ -6,9 +6,17 @@ adb install -g "$2/app-debug.apk" > /dev/null; adb install "$2/app-debug-android
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 P=com.hybridelitemafia.unleashed.player
 adb logcat -c || true
-timeout 600 adb shell am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt || true
+T=$P.test/androidx.test.runner.AndroidJUnitRunner
+timeout 600 adb shell am instrument -w -e class $P.RealAppTest $T | tee result.txt || true
 mkdir -p shots; adb pull /sdcard/Android/data/$P/files/. shots/ > /dev/null 2>&1 || true
 adb logcat -d > shots/log.txt || true
 grep -E "driver .* Hz" shots/log.txt || true
+# Frame times and memory, on a fresh start and with 200 songs. Virtual phones have no graphics chip, so compare, do not trust the size.
+adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE; do adb shell pm grant $P android.permission.$x 2> /dev/null || true; done
+adb logcat -c || true
+timeout 300 adb shell am instrument -w -e class $P.MeasureTest $T | tee measure.txt || true
+adb logcat -d | grep -o "MEASURE .*" || true
+echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
+grep -q "^OK (" measure.txt || { echo "measuring failed"; exit 1; }
 if ! grep -q "^OK (" result.txt; then grep -E "FATAL|AndroidRuntime|F DEBUG|F libc|hemplayer" shots/log.txt | tail -60; exit 1; fi
