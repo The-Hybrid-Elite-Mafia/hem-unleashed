@@ -911,6 +911,10 @@ struct Player::Impl {
 
     // Everything the listener hears starts over from the spot being heard, with current settings.
     void restartHere(int fadeMs, std::optional<double> toSec = {}) {
+        if (coming) {  // the asked for song is still opening: open that one again, not the old one
+            Coming c = std::move(*coming);
+            return play(std::move(c.track), toSec.value_or(c.from), wantPlay);
+        }
         SongPtr s = heardSong;
         double sec = heardSec;
         if (parked) {
@@ -939,6 +943,11 @@ struct Player::Impl {
         });
     }
     uint64_t playToken = 0;
+    struct Coming {
+        Track track;
+        double from;
+    };
+    std::optional<Coming> coming;  // asked for by play(), still opening
 
     // ---- commands
     void play(Track t, double from, bool start) {
@@ -946,8 +955,10 @@ struct Player::Impl {
         parked.reset();
         const auto mine = playToken = ++token;
         if (state == PlayState::Stopped) setState(PlayState::Loading);
+        coming = Coming{t, from};
         load(std::move(t), from, [this, mine](Loaded l) {
             if (mine != playToken) return;
+            coming.reset();
             if (!l.decoder) {
                 if (ev.trackFailed) ev.trackFailed(l.track, l.error);
                 if (++failures <= 50 && ask)
@@ -973,6 +984,10 @@ struct Player::Impl {
     }
     void resume() {
         if (wantPlay) return;
+        if (coming && !cur) {  // paused before the first sound
+            wantPlay = true;
+            return setState(PlayState::Loading);
+        }
         if (parked || (out && out->lost())) {
             wantPlay = true;
             return restartHere(0);
@@ -985,6 +1000,7 @@ struct Player::Impl {
     void stop() {
         ++token;
         playToken = nextToken = token;
+        coming.reset();
         next.reset();
         nextState = Next::Unasked;
         switchPending = false;
@@ -1010,16 +1026,18 @@ struct Player::Impl {
     void seek(double sec) {
         if (state == PlayState::Stopped) return;
         const auto& f = settings.fade;
+        const bool other = coming.has_value();
         restartHere(declick(f.fadeSeek ? f.seekMs : 0), sec);
-        heardSec = std::max(0.0, sec);
+        if (!other) heardSec = std::max(0.0, sec);
     }
+    void skip(double by) { seek(std::max(0.0, (coming ? coming->from : parked ? parked->sec : heardSec) + by)); }
     void apply(PlayerSettings n) {
         const auto old = settings;
         {
             std::lock_guard g(m);
             settings = std::move(n);
         }
-        if (state == PlayState::Stopped || !out || !cur) return;
+        if (state == PlayState::Stopped || ((!out || !cur) && !coming)) return;
         const auto& a = old.output;
         const auto& b = settings.output;
         const bool device = a.driver != b.driver || a.deviceId != b.deviceId || a.sampleRate != b.sampleRate || a.format != b.format ||
@@ -1162,6 +1180,9 @@ void Player::stop() {
 }
 void Player::seek(double s) {
     p_->post([p = p_.get(), s] { p->seek(s); });
+}
+void Player::skip(double s) {
+    p_->post([p = p_.get(), s] { p->skip(s); });
 }
 void Player::setTempo(double t) {
     p_->post([p = p_.get(), t] {

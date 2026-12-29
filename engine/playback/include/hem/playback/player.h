@@ -117,6 +117,7 @@ public:
     void pause();
     void stop();
     void seek(double sec);
+    void skip(double sec);                      // from the place being heard; less than 0 = back
     void setTempo(double);
     void setVolume(float linear);
     void rest();                          // paused: let go of the device until play. Waits until it is free

@@ -228,13 +228,13 @@ class RealAppTest {
         Native.ask(Do.Bookmark, Pack().l(s.id).l(7000).s("The good part").l(1_700_000_000))
         rule.runOnUiThread { Core.changed() }
         // The list of bookmarks plays from the marked place.
-        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Bookmarks"); sees("The good part"); shot("11-bookmarks")
+        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Bookmarks"); sees("The good part"); rule.mainClock.advanceTimeBy(500); shot("11-bookmarks")
         tap("The good part")
         until("the marked place") { Core.now.song == s.id && Core.now.play == Play.Playing && Core.now.positionMs in 7000..12_000 }
         rule.runOnUiThread { Core.pause() }
         // Which lists have a button.
         tap("Library"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Choose the buttons"); tap("Genres"); tap("Streams"); shot("12-buttons")
+        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Choose the buttons"); tap("Genres"); tap("Streams"); rule.mainClock.advanceTimeBy(500); shot("12-buttons")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         // Albums as big covers.
         tap("Albums"); tap("Folders and list options", true); tap("Big covers"); sees("Test album"); rule.mainClock.advanceTimeBy(500); shot("13-covers")
@@ -266,7 +266,12 @@ class RealAppTest {
         tap("Sleep"); tap("Shuffle"); tap("Lyrics"); tap("Queue")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Speed")); tap("Speed")
         until("four buttons") { Core.get("player.keys") == "repeat,lyrics,queue,speed" }
-        rule.runOnUiThread { while (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }
+        for (i in 1..9) { // back to the player, one screen at a time
+            var more = false
+            rule.runOnUiThread { more = rule.activity.onBackPressedDispatcher.hasEnabledCallbacks(); if (more) rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            if (!more) break
+        }
         tap("Speed"); tap("1.25 times")
         until("the speed") { Core.opt("play.tempo") == "125" }
         sees("1.25 x"); rule.mainClock.advanceTimeBy(500); shot("16-buttons")

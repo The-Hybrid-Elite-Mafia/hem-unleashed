@@ -529,7 +529,7 @@ void Session::previous() {
 void Session::nextList() { p_->start(p_->order->nextList(seed())); }
 void Session::previousList() { p_->start(p_->order->previousList(seed())); }
 void Session::seek(int64_t ms) { p_->player->seek(double(std::max<int64_t>(0, ms)) / 1000); }
-void Session::skip(int64_t ms) { p_->player->seek(std::max(0.0, p_->player->status().positionSec + double(ms) / 1000)); }
+void Session::skip(int64_t ms) { p_->player->skip(double(ms) / 1000); }
 void Session::setRepeat(Repeat r) {
     p_->order->setRepeat(r);
     p_->player->nextTrackChanged();

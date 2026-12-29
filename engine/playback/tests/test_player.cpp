@@ -336,6 +336,51 @@ TEST("player", "seek is exact, quick and click-free") {
     h.finish();
 }
 
+TEST("player", "a jump, a new setting or a pause while the song is still opening") {
+    Rig g;
+    Track a = track("a.flac", 1), b = track("ref.wav", 2);
+    std::atomic<bool> hold{true};
+    b.nameHint = "ref.wav";
+    b.open = [&, f = b.location] {
+        while (hold) std::this_thread::sleep_for(1ms);
+        return openFile(f);
+    };
+    // Nothing plays yet.
+    g.p->play(b, 0);
+    g.p->seek(2);
+    std::this_thread::sleep_for(50ms);
+    hold = false;
+    CHECK(g.until([&] { return g.p->status().state == PlayState::Playing; }));
+    CHECK(g.p->status().positionSec >= 2);
+    // Another song plays.
+    g.p->play(a, 0);
+    CHECK(g.until([&] { return g.said("start 1"); }));
+    hold = true;
+    {
+        std::lock_guard l(g.m);
+        g.log.clear();
+    }
+    g.p->play(b, 0);
+    g.p->seek(1);
+    g.p->skip(1);
+    auto n = g.p->settings();
+    n.gain.preampDb = -3;
+    g.p->setSettings(n);
+    std::this_thread::sleep_for(50ms);
+    hold = false;
+    CHECK(g.until([&] { return g.said("start 2"); }));
+    CHECK(!g.said("start 1"));
+    CHECK(g.p->status().positionSec >= 2);
+    // Pause and play again before the first sound.
+    g.p->stop();
+    hold = true;
+    g.p->play(b, 0);
+    g.p->pause();
+    g.p->resume();
+    std::this_thread::sleep_for(50ms);
+    hold = false;
+    CHECK(g.until([&] { return g.p->status().state == PlayState::Playing; }));
+}
 TEST("player", "pause and resume lose nothing") {
     PlayerSettings s;
     s.fade.playPauseMs = 50;
