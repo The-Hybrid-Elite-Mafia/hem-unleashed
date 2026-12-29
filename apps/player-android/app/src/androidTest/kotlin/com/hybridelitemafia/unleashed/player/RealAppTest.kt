@@ -75,7 +75,7 @@ class RealAppTest {
     @Before fun music() {
         until("the player to open") { Core.ready }
         if (Core.get("tips.seen").isEmpty() && Core.on("look.tips")) { // the very first start explains itself
-            sees("Your music: Menu, then Music folders."); repeat(10) { rule.mainClock.advanceTimeBy(48); Thread.sleep(100) }; shot("0-tip")
+            sees("Your music: Menu, then Music folders.")
             tap("Got it"); tap("Library"); sees("Sorting, big covers"); tap("No more tips"); until("no more tips") { Core.opt("look.tips") == "0" }
             tap("EQ"); repeat(20) { rule.mainClock.advanceTimeBy(48) }; assertTrue(rule.onAllNodesWithText("Got it").fetchSemanticsNodes().isEmpty())
             for (i in 1..4) { rule.runOnUiThread { if (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
@@ -351,7 +351,7 @@ class RealAppTest {
         tap("Library"); tap("All Songs"); tap("Menu for First 🎵 tone", true); tap("Change the song's details")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Look for a cover on the web")); tap("Look for a cover on the web")
         assertTrue("asked before the button", asked.isEmpty()); tap("Look"); sees("Tester & Co, 1999"); sees("None"); shot("19-find-cover")
-        assertTrue(asked[0].contains("Test+album") && asked[0].contains("Tester")); tap("Test album")
+        assertTrue(asked[0].contains("Test+album") && asked[0].contains("Tester")); tap("Tester & Co, 1999")
         until("the picture to be taken") { rule.onAllNodesWithContentDescription("New cover").fetchSemanticsNodes().isNotEmpty() }
         tap("Save"); until("the cover in the file") { File(one.uri).readBytes().let { f -> f.size > art.size && String(f, Charsets.ISO_8859_1).contains(String(art, Charsets.ISO_8859_1)) } }
         server.close(); CoverFinder.albums = real.first; CoverFinder.pictures = real.second
