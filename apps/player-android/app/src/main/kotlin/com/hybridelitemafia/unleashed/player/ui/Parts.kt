@@ -330,7 +330,7 @@ fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modi
     val a = LocalArmor.current; val unit = LocalUnit.current
     val change by rememberUpdatedState(onChange)
     Canvas(
-        modifier.height(48.dp).semantics {
+        modifier.height(48.dp).semantics(mergeDescendants = true) { // a control of its own, also inside something that can be tapped
             contentDescription = label
             progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f)
             setProgress { change(it.coerceIn(0f, 1f)); true }

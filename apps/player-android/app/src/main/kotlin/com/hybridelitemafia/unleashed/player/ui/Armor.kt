@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hybridelitemafia.unleashed.player.R
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import java.util.concurrent.Callable
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -178,7 +181,11 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
     }
 }
 private val Plate = Color(0xFF02070A)
-private fun load(r: Resources, f: Fit, unit: Float) = Armor(unit) { id, k -> Armor.part(r, id, k, unit) }.let { parts -> val frame = Armor.frame(r, f); Loaded(f, parts.ready(), frame) }
+private fun load(r: Resources, f: Fit, unit: Float) = Armor(unit) { id, k -> Armor.part(r, id, k, unit) }.let { parts ->
+    val from = SystemClock.elapsedRealtime(); val born = Process.getStartElapsedRealtime()
+    val frame = Armor.frame(r, f); val framed = SystemClock.elapsedRealtime()
+    Loaded(f, parts.ready(), frame).also { Log.i("HEM", "start: art begun ${from - born} ms after the app, frame took ${framed - from} ms, all of it ${SystemClock.elapsedRealtime() - from} ms") }
+}
 
 // ---- drawing
 /** Keeps the finished picture of a part, so a frame only copies it. Drawn again when the part itself changes. Nothing may stick out of its box. */
