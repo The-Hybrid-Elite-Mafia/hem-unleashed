@@ -143,8 +143,10 @@ class SoundService : Service() {
 
     private fun mute(sessions: Set<Int>) {
         val way = Live.way
-        val held = if (way != MuteWay.SWAP) muter.muteSessions(sessions) else false.also { muter.muteSessions(emptySet()) }
-        val wantSwap = way == MuteWay.SWAP || (way == MuteWay.AUTO && !held && ticks > 4 && Live.heardAnySound)
+        // Never mute an app before its sound has reached us, or a blocked app would just go silent.
+        val ready = Live.heardAnySound
+        val held = muter.muteSessions(if (ready && way != MuteWay.SWAP) sessions else emptySet())
+        val wantSwap = ready && (way == MuteWay.SWAP || (way == MuteWay.AUTO && !held && ticks > 4))
         if (held && swap) {
             swap = false
             muter.release()
@@ -204,6 +206,8 @@ class SoundService : Service() {
             var preset = -1
             var gapsBefore = 0
             var shortest = Double.MAX_VALUE
+            val recent = DoubleArray(9)
+            var recentAt = 0
             while (alive) {
                 if (Live.eqOn != eq || Live.preset != preset) {
                     eq = Live.eqOn
@@ -217,6 +221,7 @@ class SoundService : Service() {
                     track = makeTrack(onAlarm)
                     written = 0
                     settled = 0
+                    recentAt = 0
                     shortest = Double.MAX_VALUE
                 }
                 bytes.clear()
@@ -242,6 +247,7 @@ class SoundService : Service() {
                     track = makeTrack(onAlarm)
                     written = 0
                     settled = 0
+                    recentAt = 0
                     shortest = Double.MAX_VALUE
                     continue
                 }
@@ -260,13 +266,17 @@ class SoundService : Service() {
                 if (inOk && outOk && ++settled > 4) {
                     val taken = inTime.nanoTime + (read - inTime.framePosition) * 1e9 / RATE
                     val heard = outTime.nanoTime + (written + engineFrames - outTime.framePosition) * 1e9 / RATE
-                    Live.delayMs = (heard - taken) / 1e6
-                    Live.worstDelayMs = maxOf(Live.worstDelayMs, Live.delayMs)
+                    // Single readings jump about, so show the middle one of the last nine.
+                    recent[recentAt++ % recent.size] = (heard - taken) / 1e6
+                    if (recentAt >= recent.size) {
+                        Live.delayMs = recent.sorted()[recent.size / 2]
+                        Live.worstDelayMs = maxOf(Live.worstDelayMs, Live.delayMs)
+                    }
                 }
                 val m = Native.meters(engine, if (outOk) written - outTime.framePosition else 0)
                 synchronized(meterLock) { meter = m }
                 // The two clocks can drift apart. If the delay creeps up, jump over the surplus.
-                if (settled > 10) {
+                if (recentAt >= recent.size) {
                     shortest = minOf(shortest, Live.delayMs)
                     val surplus = ((Live.delayMs - shortest) * RATE / 1000 / BLOCK).toInt()
                     if (surplus >= 4) {
@@ -275,7 +285,7 @@ class SoundService : Service() {
                             read += maxOf(record.read(bytes, BLOCK * 8, AudioRecord.READ_BLOCKING), 0) / 8
                         }
                         ++Live.skips
-                        settled = 5
+                        recentAt = 0
                     }
                 }
             }

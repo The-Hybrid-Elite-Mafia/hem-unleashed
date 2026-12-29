@@ -8,6 +8,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -28,6 +29,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -198,12 +201,13 @@ class MainActivity : Activity() {
     @SuppressLint("SetTextI18n")
     private fun refresh() {
         val (words, color) = verdict()
-        status.text = words
+        status.show(words)
         status.setTextColor(color)
-        delay.text = if (Live.running && !Live.delayMs.isNaN()) String.format(Locale.US, "Delay: %.0f ms", Live.delayMs) else "Delay: not measured"
-        start.text = if (Live.running) "Stop" else "Start"
-        preset.text = "Sound: ${presets[Live.preset]}"
-        way.text = "Mute: ${ways[Live.way.ordinal]}"
+        val delayText = if (Live.running && !Live.delayMs.isNaN()) String.format(Locale.US, "Delay: %.0f ms", Live.delayMs) else "Delay: not measured"
+        delay.show(delayText)
+        start.show(if (Live.running) "Stop" else "Start")
+        preset.show("Sound: ${presets[Live.preset]}")
+        way.show("Mute: ${ways[Live.way.ordinal]}")
         volumeControlStream = if (Live.mutedBy == "volume swap") AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val m = if (Live.running) SoundService.meters() else floatArrayOf(-120f, -120f, 0f, 0f)
         inBar.db = if (Live.running) Live.inDb else -120f
@@ -212,8 +216,10 @@ class MainActivity : Activity() {
         val lit = m[3] > 0
         limit.setTextColor(if (lit) RED else GREY)
         limit.background = box(PANEL, if (lit) RED else LINE)
-        details.text = report()
+        details.show(report())
     }
+
+    private fun TextView.show(s: String) { if (text.toString() != s) text = s }
 
     private fun report(): String = String.format(
         Locale.US,
@@ -229,10 +235,23 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report()), "Send the results"))
     }
 
+    /** Plain-text readings for the automatic test: adb shell dumpsys activity <this screen>. With "picture", also a picture. */
+    override fun dump(prefix: String, fd: FileDescriptor?, out: PrintWriter, args: Array<String>?) {
+        if (args?.contains("picture") == true) window.decorView.let { v ->
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(b))
+            openFileOutput("screen.png", MODE_PRIVATE).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val at = IntArray(2).also(start::getLocationOnScreen)
+        out.println("START-BUTTON ${at[0] + start.width / 2} ${at[1] + start.height / 2}")
+        out.println("STATUS ${status.text}\n${delay.text}\nIn level ${inBar.db.toInt()} dB\nOut level ${outBar.db.toInt()} dB\n${report()}")
+    }
+
     /** A level bar from -60 to 0 dB in solid blocks. */
     private class Bar(c: Context, val name: String) : View(c) {
+        init { contentDescription = "$name level" }
         var db = -120f
-            set(v) { field = v; contentDescription = "$name level ${v.toInt()} dB"; invalidate() }
+            set(v) { if (field != v) { field = v; invalidate() } }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(c: Canvas) {
             val d = resources.displayMetrics.density
