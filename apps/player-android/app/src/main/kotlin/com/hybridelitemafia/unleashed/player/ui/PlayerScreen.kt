@@ -23,12 +23,16 @@ data class SongRow(
 
 enum class Rate { None, Like, Dislike }
 
+/** One of the buttons under the play button. */
+class PlayerKey(val text: String, val on: Boolean = false, val act: () -> Unit)
+
 @Immutable
 data class PlayerState(
     val song: SongRow? = null, val playing: Boolean = false, val positionMs: Long = 0, val lengthMs: Long = 0,
     val format: String = "", val shape: FloatArray? = null, val rate: Rate = Rate.None,
     val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
+    val keys: List<PlayerKey>? = null, // null: sleep, repeat and shuffle
     val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", // rate: 0 thumbs, 1 five stars, 2 nothing
 )
 
@@ -139,9 +143,12 @@ private fun Controls(p: PlayerState, act: PlayerActions) {
         val m = Modifier.weight(1f).height(maxOf(177.u, 48.dp))
         fun on(b: Boolean) = if (b) Look.Chosen else Look.Plain
         if (p.hasVisuals) Push("Visuals", act::visuals, m, on(p.visuals))
+        if (p.keys != null) p.keys.take(if (p.hasVisuals) 3 else 4).forEach { k -> Push(k.text, k.act, m, on(k.on)) }
+        else {
         Push(p.sleep ?: "Sleep", act::sleep, m, on(p.sleep != null))
         Push(p.repeat, act::repeat, m, on(p.repeatOn))
         Push(p.shuffle, act::shuffle, m, on(p.shuffleOn))
+        }
     }
 }
 

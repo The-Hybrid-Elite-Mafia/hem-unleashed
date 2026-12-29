@@ -465,6 +465,44 @@ TEST("order", "goes on to the next list, round and round") {
     CHECK(x.t(x.o.nextList(1)) == "Alpha");
     CHECK(x.t(x.o.previousList(1)) == "Delta");
 }
+TEST("order", "a mix that favors songs heard least") {
+    Order x;
+    const auto a = x.b.id("Alpha");
+    for (int i = 0; i < 20; ++i) x.b.lib->countPlay(a, 5 + i);
+    CHECK(x.b.lib->playCounts(std::vector{a, x.b.id("Bravo")}) == (std::vector{20, 0}));
+    x.o.setShuffle(Shuffle::Songs, 1);
+    const int n = x.o.start({}, x.b.id("Bravo"), 1) ? x.o.count() : 0;
+    const auto place = [&](double k) {
+        x.o.favorUnheard(k);
+        double sum = 0;
+        for (uint64_t seed = 1; seed <= 200; ++seed) {
+            x.o.start({}, x.b.id("Bravo"), seed);
+            int at = 0;
+            while (x.o.peek(at)->song != a) ++at;
+            sum += at;
+        }
+        return sum / 200;
+    };
+    NEAR(place(0), n / 2.0, .5);  // anywhere
+    CHECK(place(1) > n - 2.0 && place(2) >= n - 1.1);  // nearly always last, and never left out
+}
+TEST("library", "the albums of an artist") {
+    Box b;
+    fill(b);
+    b.scan();
+    size_t all = 0;
+    for (const auto& g : b.lib->groups(Kind::Artist)) {
+        std::set<int64_t> own;
+        for (const auto x : b.lib->songIds({Kind::Artist, g.key})) own.insert(x);
+        int n = 0;
+        for (const auto& al : b.lib->albumsOf(Kind::Artist, g.key)) {
+            n += al.songs, ++all;
+            CHECK(own.contains(al.coverSong) && !al.title.empty());
+        }
+        CHECK(n > 0 && n <= int(own.size()));
+    }
+    CHECK(all > 0 && b.lib->albumsOf(Kind::Album, "x").empty() && b.lib->albumsOf(Kind::Artist, "nobody").empty());
+}
 TEST("order", "each repeat mode") {
     Order x;
     x.o.setRepeat(Repeat::ListThenStop);

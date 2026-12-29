@@ -15,6 +15,7 @@ val sharedParts = tasks.register<Sync>("sharedParts") {
 }
 tasks.named("preBuild") { dependsOn(sharedParts) }
 
+val draws = System.getenv("HEM_ROBOLECTRIC") != null
 android {
     namespace = "com.hybridelitemafia.unleashed.player"
     compileSdk = 36
@@ -50,8 +51,11 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.12.2")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Only for drawing the screens on a computer. Big, so machines that do not draw leave it out.
+    if (draws) {
+        testImplementation("org.robolectric:robolectric:4.16")
+        testImplementation("androidx.compose.ui:ui-test-junit4")
+    }
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
@@ -67,3 +71,6 @@ tasks.withType<Test>().configureEach {
     System.getenv("HEM_ROBOLECTRIC")?.let { systemProperty("robolectric.offline", "true"); systemProperty("robolectric.dependency.dir", it) }
     maxHeapSize = "2g"
 }
+
+// Without the drawing parts, the file that draws is left out too.
+if (!draws) tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach { exclude("**/Pictures.kt") }

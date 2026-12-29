@@ -192,6 +192,7 @@ struct Session::Impl {
         library::NameRules n;
         int64_t skip;
         bool again;
+        double fresh;
         {
             std::lock_guard g(m);
             l.listSize = whole("lib.listSize");
@@ -210,11 +211,13 @@ struct Session::Impl {
             }
             skip = int64_t(whole("play.skipShort")) * 1000;
             again = whole("queue.end") == 1;
+            fresh = whole("play.fresh");
         }
         lib->setLimits(l);
         lib->setNameRules(n);
         order->skipShorterThan(skip);
         order->repeatQueue(again);
+        order->favorUnheard(fresh);
     }
 
     // ---- songs

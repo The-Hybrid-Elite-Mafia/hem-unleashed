@@ -254,6 +254,34 @@ class RealAppTest {
         rule.runOnUiThread { Core.set("lists.shown", ""); Core.pause() }
     }
 
+    @Test fun e3_player_buttons_artists_and_widgets() {
+        rule.runOnUiThread { Core.playList(ListRef()) }
+        until("sound") { Core.now.play == Play.Playing }
+        // An artist's albums stand above the songs.
+        val artist = Core.groups(Kind.Artist, "Tester").single()
+        assertEquals(listOf("Test album"), Core.albumsOf(Kind.Artist, artist.key).map { it.title })
+        tap("Library"); tap("Artists"); tap("Tester"); sees("Test album"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("15-artist")
+        // Other buttons on the player, and they work.
+        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Buttons on the player")); tap("Buttons on the player")
+        tap("Sleep"); tap("Shuffle"); tap("Lyrics"); tap("Queue")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Speed")); tap("Speed")
+        until("four buttons") { Core.get("player.keys") == "repeat,lyrics,queue,speed" }
+        rule.runOnUiThread { while (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }
+        tap("Speed"); tap("1.25 times")
+        until("the speed") { Core.opt("play.tempo") == "125" }
+        sees("1.25 x"); rule.mainClock.advanceTimeBy(500); shot("16-buttons")
+        rule.runOnUiThread { Core.setSetting("play.tempo", "100") }
+        // The widget's words and side buttons follow the settings.
+        rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0") }
+        until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" }
+        rule.runOnUiThread {
+            val v = HemWidget.view(app, R.layout.widget_row, null).apply(app, android.widget.FrameLayout(app))
+            assertEquals("Forward 10 seconds", v.findViewById<android.view.View>(R.id.w_next).contentDescription)
+            assertEquals(android.view.View.GONE, v.findViewById<android.view.View>(R.id.w_artist).visibility)
+            Core.setSetting("widget.keys", "0"); Core.setSetting("widget.artist", "1"); Core.set("player.keys", ""); Core.pause()
+        }
+    }
+
     @Test fun f_song_details_headphones_car_and_delete() {
         fun songs() = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()) } }
         val third = songs().first { it.name == "3.wav" }

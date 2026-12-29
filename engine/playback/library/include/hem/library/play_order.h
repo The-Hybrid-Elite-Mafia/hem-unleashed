@@ -59,6 +59,7 @@ public:
     void setRepeat(Repeat);
     void setShuffle(Shuffle, uint64_t seed);
     void skipShorterThan(int64_t ms);
+    void favorUnheard(double strength);             // 0 = a plain mix; 1 or more = songs heard less often come earlier
     void listsChanged();                            // songs were added, removed or reordered: read again, keep the place
     Repeat repeat() const;
     Shuffle shuffle() const;
@@ -94,6 +95,7 @@ private:
     Shuffle shuffle_ = Shuffle::Off;
     int64_t shortest_ = 0;
     bool repeatQueue_ = false;
+    double unheard_ = 0;
 };
 
 }  // namespace hem::library

@@ -80,6 +80,8 @@ class PlayerService : MediaBrowserService() {
             "next" -> Core.next()
             "extra" -> extra(i.getIntExtra("n", 0))
             "previous" -> Core.previous()
+            "nextList" -> Core.nextList()
+            "previousList" -> Core.previousList()
             "close" -> { close(); return START_NOT_STICKY }
         }
         update()
@@ -150,7 +152,7 @@ class PlayerService : MediaBrowserService() {
             }
         }
         val title = n.streamTitle.ifEmpty { s?.title ?: "" }
-        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear").map { Core.opt("widget.$it") }}"
+        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear", "text", "artist", "keys").map { Core.opt("widget.$it") }}"
         if (key == shown) return
         shown = key
         HemWidget.draw(this, picture.second)

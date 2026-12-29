@@ -62,11 +62,19 @@ class HemWidget : AppWidgetProvider() {
             setContentDescription(R.id.w_play, if (n.sounding) "Pause" else "Play")
             setInt(R.id.w_play, "setColorFilter", DarkSkin.text.toArgb()) // on metal, which is dark in every style
             setInt(R.id.w_prev, "setColorFilter", DarkSkin.text.toArgb()); setInt(R.id.w_next, "setColorFilter", DarkSkin.text.toArgb())
-            setOnClickPendingIntent(R.id.w_prev, PlayerService.press(c, "previous"))
+            // What the buttons beside play do.
+            val keys = Core.num("widget.keys")
+            setViewVisibility(R.id.w_prev, if (keys == 3) View.GONE else View.VISIBLE); setViewVisibility(R.id.w_next, if (keys == 3) View.GONE else View.VISIBLE)
+            setImageViewResource(R.id.w_prev, if (keys == 2) R.drawable.ic_back10 else R.drawable.ic_previous); setImageViewResource(R.id.w_next, if (keys == 2) R.drawable.ic_forward10 else R.drawable.ic_next)
+            val names = listOf("Previous song" to "Next song", "Previous album or folder" to "Next album or folder", "Back 10 seconds" to "Forward 10 seconds")[keys.coerceIn(0, 2)]
+            setContentDescription(R.id.w_prev, names.first); setContentDescription(R.id.w_next, names.second)
+            setOnClickPendingIntent(R.id.w_prev, when (keys) { 1 -> PlayerService.press(c, "previousList"); 2 -> PlayerService.press(c, "extra", 6); else -> PlayerService.press(c, "previous") })
             setOnClickPendingIntent(R.id.w_play, PlayerService.press(c, "toggle"))
-            setOnClickPendingIntent(R.id.w_next, PlayerService.press(c, "next"))
+            setOnClickPendingIntent(R.id.w_next, when (keys) { 1 -> PlayerService.press(c, "nextList"); 2 -> PlayerService.press(c, "extra", 7); else -> PlayerService.press(c, "next") })
             setOnClickPendingIntent(R.id.w_all, PendingIntent.getActivity(c, 0, Core.open(c), PendingIntent.FLAG_IMMUTABLE))
-            setViewVisibility(R.id.w_artist, if (Core.song?.artist.isNullOrEmpty()) View.GONE else View.VISIBLE)
+            val size = Core.num("widget.text").coerceIn(0, 2)
+            setTextViewTextSize(R.id.w_title, android.util.TypedValue.COMPLEX_UNIT_SP, floatArrayOf(14f, 16f, 19f)[size]); setTextViewTextSize(R.id.w_artist, android.util.TypedValue.COMPLEX_UNIT_SP, floatArrayOf(12f, 13f, 15f)[size])
+            setViewVisibility(R.id.w_artist, if (Core.song?.artist.isNullOrEmpty() || !Core.on("widget.artist")) View.GONE else View.VISIBLE)
         }
     }
 }

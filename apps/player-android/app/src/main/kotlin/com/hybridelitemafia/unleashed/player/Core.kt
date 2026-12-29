@@ -243,6 +243,7 @@ object Core {
     private fun Unpack.group() = Group(s(), s(), s(), i(), i(), l(), i(), l())
     fun groups(k: Kind, search: String = "", sort: Int = 0, down: Boolean = false): List<Group> = Native.ask(Do.Groups, Pack().i(k.ordinal).s(search).i(sort).i(down)).list { group() }
     fun foldersIn(uri: String): List<Group> = Native.ask(Do.Folders, Pack().s(uri)).list { group() }
+    fun albumsOf(k: Kind, key: String): List<Group> = Native.ask(Do.AlbumsOf, Pack().i(k.ordinal).s(key)).list { group() }
     fun counts(): List<Int> = Native.ask(Do.Counts).list { i() }
     fun items(playlist: Long): LongArray = Native.ask(Do.Items, Pack().l(playlist)).longs()
     fun lyrics(id: Long): LyricsText = Native.ask(Do.Lyrics, Pack().l(id)).let { u -> LyricsText(u.flag(), u.list { l() to s() }) }
@@ -339,6 +340,7 @@ object Core {
                 look()
                 val was = first
                 first = false
+                if (!was && now.sounding && !Dac.ours() && on("phone.usb") && added.any { it.isSink && kind(it) == 3 }) return pause()
                 if (was || now.sounding || song == null || Dac.ours()) return
                 if (added.any { it.isSink && (kind(it) == 0 || kind(it) == 3) } && on("phone.plug") || added.any { it.isSink && kind(it) == 2 } && on("phone.bt")) play()
             }

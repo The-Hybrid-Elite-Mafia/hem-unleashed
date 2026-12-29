@@ -469,6 +469,27 @@ std::vector<GroupRow> Library::groups(Kind k, const std::string& search, GroupSo
     while (q.next()) out.push_back({q.text(0), q.text(1), q.text(2), q.small(3), 0, q.num(4), q.small(5), q.num(6)});
     return out;
 }
+std::vector<GroupRow> Library::albumsOf(Kind k, const std::string& key) const {
+    std::lock_guard l(p_->m);
+    if (k != Kind::Artist && k != Kind::AlbumArtist && k != Kind::Genre && k != Kind::Composer && k != Kind::Year) return {};
+    const GroupBy g = groupBy(Kind::Album, p_->limits.joinAlbums);
+    auto q = p_->db(std::string("SELECT ") + g.key + " AS k," + g.title + "," + g.sub + " AS sub,count(*),sum(s.lengthMs),max(s.year) AS y,min(s.id) FROM " + songsOf(Kind::Album) +
+                    " LEFT JOIN folders f ON f.uri=s.folder WHERE " + kThere + " AND s.albumKey<>'' AND s.id IN (SELECT s.id FROM " + (byName(k) ? songsOf(k) : "songs s") + " WHERE " +
+                    groupBy(k, p_->limits.joinAlbums).key + "=?) GROUP BY k ORDER BY y," + g.sort + ",k");
+    q.with(key);
+    std::vector<GroupRow> out;
+    while (q.next()) out.push_back({q.text(0), q.text(1), q.text(2), q.small(3), 0, q.num(4), q.small(5), q.num(6)});
+    return out;
+}
+std::vector<int> Library::playCounts(std::span<const int64_t> songs) const {
+    std::lock_guard l(p_->m);
+    std::unordered_map<int64_t, int> heard;
+    for (auto q = p_->db("SELECT id,plays FROM songs WHERE plays>0"); q.next();) heard[q.num(0)] = q.small(1);
+    std::vector<int> out(songs.size());
+    for (size_t i = 0; i < songs.size(); ++i)
+        if (const auto f = heard.find(songs[i]); f != heard.end()) out[i] = f->second;
+    return out;
+}
 std::vector<GroupRow> Library::foldersIn(const std::string& at) const {
     std::lock_guard l(p_->m);
     std::vector<std::string> start;

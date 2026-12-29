@@ -158,6 +158,8 @@ public:
     std::optional<Song> song(int64_t id) const;
     std::optional<Song> songByUri(const std::string& uri) const;
     std::vector<GroupRow> groups(Kind, const std::string& search = {}, GroupSort = GroupSort::Title, bool down = false) const;
+    std::vector<GroupRow> albumsOf(Kind, const std::string& key) const;  // the albums of an artist, genre, composer or year, oldest first
+    std::vector<int> playCounts(std::span<const int64_t> songs) const;
     std::vector<GroupRow> foldersIn(const std::string& folderUri) const;  // empty = the top
     std::map<Kind, int> counts() const;  // songs in plain lists, groups in the others
 

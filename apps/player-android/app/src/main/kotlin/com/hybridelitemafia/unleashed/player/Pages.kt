@@ -68,3 +68,40 @@ fun BackupPlace(x: Screens, open: () -> Unit) = Page("Backup", { x.back() }, Tab
         } }
     }
 }
+
+/** What the buttons under the play button can be. */
+val PlayerKeys = linkedMapOf("sleep" to "Sleep", "repeat" to "Repeat", "shuffle" to "Shuffle", "lyrics" to "Lyrics", "queue" to "Queue", "playlist" to "Add to a playlist",
+    "mark" to "Bookmark this place", "speed" to "Speed", "back" to "Back 10 seconds", "forward" to "Forward 10 seconds", "details" to "Song details", "share" to "Share", "check" to "Check the sound")
+
+fun Screens.speedMenu() = menu("Speed", "The pitch stays the same", *listOf(50, 75, 90, 100, 110, 125, 150, 175, 200).map { v -> Choice(if (v == 100) "Normal" else "%.2f times".format(v / 100f), on = v == Core.num("play.tempo")) { Core.setSetting("play.tempo", "$v") } }.toTypedArray())
+
+fun Screens.playerKeys(): List<PlayerKey> {
+    val p = playerState(); val s = Core.song; val tempo = Core.num("play.tempo")
+    return keys.map { k -> when (k) {
+        "sleep" -> PlayerKey(p.sleep ?: "Sleep", p.sleep != null) { player.sleep() }
+        "repeat" -> PlayerKey(p.repeat, p.repeatOn) { player.repeat() }
+        "shuffle" -> PlayerKey(p.shuffle, p.shuffleOn) { player.shuffle() }
+        "lyrics" -> PlayerKey("Lyrics") { player.lyrics() }
+        "queue" -> PlayerKey("Queue", Core.now.queue) { go(Place.Library(Kind.Queue)) }
+        "playlist" -> PlayerKey("Add to") { if (s != null) addTo(listOf(s.id)) }
+        "mark" -> PlayerKey("Bookmark") { if (s != null) Core.change(Do.Bookmark, Pack().l(s.id).l(Core.now.positionMs).s("").l(System.currentTimeMillis() / 1000), "Bookmark made") }
+        "speed" -> PlayerKey(if (tempo == 100) "Speed" else "%.2f x".format(tempo / 100f), tempo != 100) { speedMenu() }
+        "back" -> PlayerKey("- 10 s") { Core.skip(-10_000) }
+        "forward" -> PlayerKey("+ 10 s") { Core.skip(10_000) }
+        "details" -> PlayerKey("Details") { if (s != null && !s.stream) go(Place.Tags(listOf(s))) }
+        "share" -> PlayerKey("Share") { if (s != null) host.share(listOf(s)) }
+        else -> PlayerKey("Check") { if (s != null && !s.stream) go(Place.Check(s)) }
+    } }
+}
+
+/** Up to four of them, in the order they were turned on. */
+@Composable
+fun KeysPlace(x: Screens, open: () -> Unit) = Page("Buttons on the player", { x.back() }, Tab.Menu, playerState(), x.player, open) {
+    val on = x.keys
+    LazyColumn(Modifier.weight(1f)) {
+        items(PlayerKeys.entries.toList(), key = { it.key }) { (k, name) ->
+            fun turn() { if (k in on) { if (on.size > 1) x.keys(on - k) else Core.message = "Leave at least one" } else if (on.size < 4) x.keys(on + k) else Core.message = "Four fit. Turn one off first" }
+            MenuRow(name, if (k in on) "Button ${on.indexOf(k) + 1}" else "", trailing = { Toggle(k in on, name, { turn() }) }) { turn() }
+        }
+    }
+}

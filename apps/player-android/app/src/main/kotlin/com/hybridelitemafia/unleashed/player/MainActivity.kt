@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) wholePhone() else Core.message = "Without that permission, add a folder yourself" }
     private val notices = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private val saveList = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri -> uri?.let { put(it, listText) } }
-    private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importList) }
+    private val openList = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { all -> all.forEach(::importList) }
     private val saveText = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let { put(it, listText) } }
     private val openPreset = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { readFile(it, ::importPresets) } }
     private var answer: CompletableDeferred<Boolean>? = null
@@ -143,6 +143,22 @@ class MainActivity : ComponentActivity() {
     fun exportList(name: String, id: Long) = Core.go {
         listText = Core.io { Native.ask(Do.Export, Pack().l(id)).raw() }
         saveList.launch("$name.m3u8")
+    }
+    private val saveAll = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(::exportInto) }
+    fun exportAll() = try { saveAll.launch(null) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no folder chooser" }
+    private fun exportInto(tree: Uri) = Core.go {
+        Core.message = Core.io {
+            val at = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            var n = 0
+            try {
+                for (g in Core.groups(Kind.Playlist)) {
+                    val f = DocumentsContract.createDocument(contentResolver, at, "audio/x-mpegurl", "${g.title.replace('/', ' ')}.m3u8") ?: continue
+                    contentResolver.openOutputStream(f, "wt")!!.use { it.write(Native.ask(Do.Export, Pack().l(g.key.toLong())).raw()) }
+                    n++
+                }
+                if (n == 1) "1 playlist saved" else "$n playlists saved"
+            } catch (e: Exception) { "Stopped after $n: ${e.message}" }
+        }
     }
     private fun put(uri: Uri, b: ByteArray) = Core.go {
         Core.message = Core.io { try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b) }; "Saved" } catch (e: java.io.IOException) { "Could not save: ${e.message}" } }

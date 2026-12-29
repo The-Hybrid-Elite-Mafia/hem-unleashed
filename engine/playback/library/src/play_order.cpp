@@ -2,6 +2,7 @@
 #include "hem/library/play_order.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 
 namespace hem::library {
@@ -34,7 +35,16 @@ bool PlayOrder::tooShort(int64_t id) const {
 void PlayOrder::fill(State& s, int64_t first) const {
     s.order = lib_.songIds(shuffle_ == Shuffle::Everything ? ListRef{} : s.list);
     if (songsMixed(shuffle_)) {
-        std::ranges::stable_sort(s.order, {}, [&](int64_t id) { return id == first ? 0 : std::max<uint64_t>(1, mix(s.seed, uint64_t(id))); });
+        // Every song draws a number and the lowest goes first. Having been heard often pushes the number up.
+        const auto plays = unheard_ > 0 ? lib_.playCounts(s.order) : std::vector<int>(s.order.size());
+        std::vector<std::pair<double, int64_t>> draw(s.order.size());
+        for (size_t i = 0; i < draw.size(); ++i) {
+            const int64_t id = s.order[i];
+            const double u = (double(mix(s.seed, uint64_t(id)) >> 11) + 1) / 9007199254740993.0;
+            draw[i] = {id == first ? -1 : -std::log(u) * std::pow(1.0 + plays[i], unheard_), id};
+        }
+        std::ranges::stable_sort(draw, {}, &std::pair<double, int64_t>::first);
+        std::ranges::transform(draw, s.order.begin(), &std::pair<double, int64_t>::second);
         s.at = s.order.empty() ? -1 : 0;
     } else {
         const auto i = std::ranges::find(s.order, first);
@@ -269,6 +279,7 @@ void PlayOrder::setShuffle(Shuffle sh, uint64_t seed) {
     if (changed && !s_.order.empty()) fill(s_, now);
 }
 void PlayOrder::skipShorterThan(int64_t ms) { std::lock_guard l(m_); shortest_ = ms; }
+void PlayOrder::favorUnheard(double k) { std::lock_guard l(m_); unheard_ = std::clamp(k, 0.0, 4.0); }  // from the next mix on
 void PlayOrder::listsChanged() {
     std::lock_guard l(m_);
     if (s_.at < 0) return;

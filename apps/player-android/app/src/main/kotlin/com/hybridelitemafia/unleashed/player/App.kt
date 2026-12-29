@@ -36,6 +36,7 @@ sealed class Place {
     object Phones : Place()
     object Lists : Place()
     object Backup : Place()
+    object Keys : Place()
     data class Check(val song: Song) : Place()
     data class Tags(val songs: List<Song>) : Place()
     data class Settings(val page: String) : Place()
@@ -79,6 +80,8 @@ class Screens(val host: MainActivity) {
     fun covers(k: Kind, on: Boolean) = keep("covers.${k.name}", if (on) "1" else "0")
     val chips: List<Kind> get() = keptText("lists.shown").split(',').mapNotNull { n -> AllLists.firstOrNull { it.name == n } }.ifEmpty { AllLists.take(8) }
     fun chips(v: List<Kind>) = keep("lists.shown", AllLists.filter { it in v }.joinToString(",") { it.name })
+    val keys: List<String> get() = keptText("player.keys").split(',').filter { it in PlayerKeys }.ifEmpty { listOf("sleep", "repeat", "shuffle") }
+    fun keys(v: List<String>) = keep("player.keys", v.joinToString(","))
     val searched: List<String> get() = keptText("search.last").split('\n').filter { it.isNotEmpty() }
     fun searched(q: String) { if (q.isNotBlank()) keep("search.last", (listOf(q) + searched.filter { !it.equals(q, true) }).take(12).joinToString("\n")) }
     fun forgetSearches() = keep("search.last", "")
@@ -284,7 +287,7 @@ fun App(host: MainActivity) {
             val broken = Core.broken
             if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp))
             else if (Core.ready) when (val at = x.here) {
-                Place.Player -> PlayerScreen(playerState(), x.player)
+                Place.Player -> PlayerScreen(playerState().copy(keys = x.playerKeys()), x.player)
                 Place.Eq -> EqPlace(x, open)
                 Place.Search -> SearchPlace(x, open)
                 Place.Menu -> MenuPlace(x, open)
@@ -293,6 +296,7 @@ fun App(host: MainActivity) {
                 Place.Phones -> PhonesPlace(x, open)
                 Place.Lists -> ListsPlace(x, open)
                 Place.Backup -> BackupPlace(x, open)
+                Place.Keys -> KeysPlace(x, open)
                 is Place.Check -> key(at) { AnalysisPlace(x, at.song, open) }
                 is Place.Tags -> key(at) { TagsPlace(x, at.songs, open) }
                 is Place.Settings -> SettingsPlace(x, at.page, open)
@@ -326,6 +330,8 @@ private fun line(k: Kind, g: Group) = GroupLine(g.key, g.title.ifEmpty { if (k =
 private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     val k = at.kind
     val listing = k.group && at.key == null
+    val albums = at.key != null && k in listOf(Kind.Artist, Kind.AlbumArtist, Kind.Genre, Kind.Composer, Kind.Year) && Core.on("list.albums")
+    val lineKind = if (albums) Kind.Album else k
     val (sort, down) = x.sort(k)
     val (by, byDown) = x.groupSort(k)
     val chips = x.chips
@@ -333,10 +339,10 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     var rows by remember { mutableStateOf<Rows?>(null) }
     var lines by remember { mutableStateOf<List<Group>?>(null) }
     var roots by remember { mutableIntStateOf(1) }
-    LaunchedEffect(Core.lists, ref, by, byDown) {
+    LaunchedEffect(Core.lists, ref, by, byDown, albums) {
         Core.go {
             roots = Core.io { Core.roots().size }
-            lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k, "", by.ordinal, byDown) else emptyList() }
+            lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k, "", by.ordinal, byDown) else if (albums) Core.albumsOf(k, at.key ?: "") else emptyList() }
             // A folder in the tree shows only its own songs; the ones below are behind their folders.
             rows = if (listing) Rows(LongArray(0)) else Rows(Core.io { Core.ids(if (k == Kind.FolderTree) ref.copy(kind = Kind.Folder) else ref) })
         }
@@ -347,18 +353,18 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     val lettersFor = if (listing && k != Kind.FolderTree) by == GroupSort.Title && !byDown && k != Kind.Year else !listing && !down && (sort == Sort.Title || sort == Sort.Natural && k == Kind.AllSongs)
     val state = LibraryState(
         title = if (!top) at.title else if (k in chips) "Library" else k.title, back = !top || k !in chips,
-        detail = if (r == null || (top && k in chips)) "" else listOf(if (r.ids.isNotEmpty()) Core.songs(r.ids.size) else "", if (!g.isNullOrEmpty()) "${g.size} folders" else "").filter { it.isNotEmpty() }.joinToString(", "),
-        groups = if (top && k in chips) chips.map(::chip) else emptyList(), group = chips.indexOf(k), covers = x.covers(k), letters = lettersFor,
-        lines = g?.map { line(k, it) } ?: emptyList(), count = r?.ids?.size ?: 0, row = { i -> r?.song(i)?.line() }, playingId = Core.now.song.takeIf { it > 0 }, picked = x.picked, picking = x.picking,
+        detail = if (r == null || (top && k in chips)) "" else listOf(if (r.ids.isNotEmpty()) Core.songs(r.ids.size) else "", if (!g.isNullOrEmpty()) if (albums) (if (g.size == 1) "1 album" else "${g.size} albums") else "${g.size} folders" else "").filter { it.isNotEmpty() }.joinToString(", "),
+        groups = if (top && k in chips) chips.map(::chip) else emptyList(), group = chips.indexOf(k), covers = x.covers(k), letters = lettersFor && (listing || g.isNullOrEmpty()),
+        lines = g?.map { line(lineKind, it) } ?: emptyList(), count = r?.ids?.size ?: 0, row = { i -> r?.song(i)?.line() }, playingId = Core.now.song.takeIf { it > 0 }, picked = x.picked, picking = x.picking,
         empty = if (r == null || g == null) "" else if (roots == 0 && k != Kind.Streams && k != Kind.Playlist) "No music here yet. Tap \"Folders and list options\", then \"Music folders\", and show the app where your songs are."
             else when (k) { Kind.Queue -> "The queue is empty. Add songs from the menu next to any song."; Kind.Playlist -> "No playlists yet. Make one under \"Folders and list options\"."; Kind.Streams -> "No stations yet. Add one under \"Folders and list options\"."; else -> "Nothing here yet." },
         note = Core.scanning)
     val act = object : LibraryActions {
         override fun back() { x.back() }
         override fun group(i: Int) { x.trail.removeAll { it is Place.Library }; x.go(Place.Library(chips[i])) }
-        override fun open(line: GroupLine) = x.go(Place.Library(k, line.key, line.title))
+        override fun open(line: GroupLine) = x.go(Place.Library(lineKind, line.key, line.title))
         override fun lineMenu(line: GroupLine) {
-            val list = ListRef(k, line.key)
+            val list = ListRef(lineKind, line.key)
             fun songs(f: (List<Long>) -> Unit) = Core.go { f(Core.io { Core.ids(list).toList() }) }
             val id = if (k == Kind.Playlist) line.key.toLongOrNull() else null
             x.menu(line.title, line.detail, Choice("Play") { Core.playList(list) }, Choice("Play next") { songs { Core.enqueue(it, true) } }, Choice("Add to the queue") { songs { Core.enqueue(it, false) } }, Choice("Add to a playlist") { songs { x.addTo(it) } },
@@ -395,11 +401,13 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
         override fun options() = x.menu(if (top) "Library" else at.title, "",
             if (top) Choice("Music folders", "Where your songs are") { x.go(Place.Folders) } else null,
             if (!listing) Choice("Sort by", sort.title + if (down) ", backwards" else "") { x.menu("Sort by", "", *Sort.entries.map { s -> Choice(s.title, on = s == sort) { x.sort(k, s, false) } }.toTypedArray(), Choice("Backwards", on = down) { x.sort(k, sort, !down) }) } else null,
+            if (k == Kind.Playlist && !top && sort != Sort.Natural) Choice("Keep this order for good", "You can still move songs by hand after") { at.key?.toLongOrNull()?.let { id -> Core.change(Do.SortItems, Pack().l(id).i(sort.ordinal).i(down), "The playlist is in this order now"); x.sort(k, Sort.Natural, false) } } else null,
             if (listing && k != Kind.FolderTree) Choice("Sort by", by.title + if (byDown) ", backwards" else "") { x.menu("Sort by", "", *GroupSort.entries.map { s -> Choice(s.title, on = s == by) { x.groupSort(k, s, false) } }.toTypedArray(), Choice("Backwards", on = byDown) { x.groupSort(k, by, !byDown) }) } else null,
             if (listing && k != Kind.FolderTree && k != Kind.Folder) Choice("Big covers", if (x.covers(k)) "On" else "Off") { x.covers(k, !x.covers(k)) } else null,
             if (top) Choice("More lists") { x.menu("More lists", "", *AllLists.filter { it !in chips }.map { m -> Choice(m.title) { x.go(Place.Library(m)) } }.toTypedArray(), Choice("Choose the buttons", "Which lists get a button at the top") { x.go(Place.Lists) }) } else null,
             if (k == Kind.Playlist && top) Choice("New playlist") { x.newPlaylist(emptyList()) } else null,
-            if (k == Kind.Playlist && top) Choice("Open a playlist file") { x.host.pickList() } else null,
+            if (k == Kind.Playlist && top) Choice("Open playlist files", "One or more") { x.host.pickList() } else null,
+            if (k == Kind.Playlist && top) Choice("Save every playlist as a file", "Into a folder you pick") { x.host.exportAll() } else null,
             if (k == Kind.Streams) Choice("Add a station") { x.station() } else null,
             if (k == Kind.Queue && state.count > 0) Choice("Empty the queue", alarm = true) { Core.change(Do.RemoveItems, Pack().l(QUEUE).list(List(state.count) { it })) } else null,
             if (top) Choice("Look for new songs") { Core.scan(false) } else null)
@@ -464,6 +472,7 @@ private fun MenuPlace(x: Screens, open: () -> Unit) = Page("Menu", null, Tab.Men
             val now = Core.get("skin").ifEmpty { "dark" }
             x.menu("Look", "The metal stays. The glass behind the lists changes", *listOf("dark" to "Dark glass", "light" to "Light glass", "phone" to "Like the phone").map { (id, t) -> Choice(t, on = id == now) { Core.set("skin", id) } }.toTypedArray()) } }
         Core.phones?.let { n -> item { MenuRow("Headphone corrections", "$n models. Makes them sound even") { x.go(Place.Phones) } } }
+        item { MenuRow("Buttons on the player", "Pick up to four") { x.go(Place.Keys) } }
         items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
         item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
         item { MenuRow("Backup", "Save your lists, likes, sound and settings in one file, or bring them back") { x.go(Place.Backup) } }
