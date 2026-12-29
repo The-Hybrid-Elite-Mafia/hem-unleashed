@@ -1,0 +1,261 @@
+// HEM Unleashed. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.soundtest
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private class App(val label: String, val pkg: String, val uid: Int)
+
+    private var apps: List<App> = emptyList()
+    private var picked: App? = null
+    private lateinit var pick: Button
+    private lateinit var start: Button
+    private lateinit var status: TextView
+    private lateinit var delay: TextView
+    private lateinit var details: TextView
+    private lateinit var limit: TextView
+    private lateinit var preset: Button
+    private lateinit var way: Button
+    private lateinit var inBar: Bar
+    private lateinit var outBar: Bar
+    private var ears = "not answered"
+    private val main = Handler(Looper.getMainLooper())
+    private val presets by lazy { Native.presetNames() }
+    private val ways = arrayOf("Automatic", "By sound session", "By volume swap")
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (!Live.running) Muter(this).release()  // puts the volumes back if the phone stopped us halfway
+        setContentView(build())
+        findApps()
+        intent.getStringExtra("app")?.let { wanted -> apps.firstOrNull { it.pkg == wanted }?.let(::choose) }
+    }
+
+    // ---- Look ----
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun box(fill: Int, line: Int) = GradientDrawable().apply {
+        setColor(fill); setStroke(dp(1), line); cornerRadius = dp(12).toFloat()
+    }
+    private fun text(size: Float, color: Int = WHITE, bold: Boolean = false) = TextView(this).apply {
+        textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, dp(4), 0, dp(4))
+    }
+    private fun button(label: String, go: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 16f; setTextColor(WHITE); background = box(PANEL, LINE); stateListAnimator = null
+        setOnClickListener { go() }
+    }
+    private fun LinearLayout.put(v: View, top: Int = 12, height: Int = LinearLayout.LayoutParams.WRAP_CONTENT) =
+        addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height).apply { topMargin = dp(top) })
+
+    private fun build(): View {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(24)) }
+        page.put(text(22f, bold = true).apply { text = "HEM SOUND TEST" }, 0)
+        page.put(text(15f, GREY).apply { text = "Play a song in the app you pick, then come back here and press Start." }, 0)
+        pick = button("Pick an app") { askApp() }
+        page.put(pick, height = dp(52))
+        start = button("Start") { if (Live.running) stopTest() else begin() }.apply { id = R.id.start }
+        page.put(start, height = dp(56))
+        status = text(18f, bold = true)
+        page.put(status, 16)
+        delay = text(18f, ORANGE, true)
+        page.put(delay, 0)
+        inBar = Bar(this, "In"); outBar = Bar(this, "Out")
+        page.put(inBar, height = dp(26)); page.put(outBar, 6, dp(26))
+        limit = text(15f, GREY, true).apply { text = "Limit"; gravity = Gravity.CENTER; background = box(PANEL, LINE); setPadding(0, dp(10), 0, dp(10)) }
+        page.put(limit)
+        page.put(Switch(this).apply {
+            text = "Our EQ"; textSize = 17f; setTextColor(WHITE); isChecked = Live.eqOn
+            setOnCheckedChangeListener { _, on -> Live.eqOn = on }
+        }, height = dp(52))
+        preset = button("") { choice("Sound", presets, Live.preset) { Live.preset = it } }
+        page.put(preset, height = dp(52))
+        way = button("") { choice("How to mute the original", ways, Live.way.ordinal) { Live.way = MuteWay.entries[it] } }
+        page.put(way, height = dp(52))
+        page.put(text(17f, bold = true).apply { text = "Do you hear the song once, not doubled?" }, 20)
+        page.put(LinearLayout(this).apply {
+            val each = { LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) } }
+            addView(button("Yes, once") { ears = "yes, once"; refresh() }, each())
+            addView(button("No, doubled") { ears = "no, doubled"; refresh() }, each())
+        })
+        details = text(13f, GREY)
+        page.put(details)
+        page.put(button("Send the results") { share() }.apply { setTextColor(ORANGE) }, height = dp(52))
+        return ScrollView(this).apply {
+            addView(page)
+            setOnApplyWindowInsetsListener { v, i ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    v.setPadding(b.left, b.top, b.right, b.bottom)
+                }
+                i
+            }
+        }
+    }
+
+    private fun choice(title: String, names: Array<String>, now: Int, done: (Int) -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names, now) { d, i -> done(i); d.dismiss(); refresh() }.show()
+    }
+
+    // ---- Picking and starting ----
+    private fun findApps() {
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        apps = packageManager.queryIntentActivities(launch, 0).map { it.activityInfo.applicationInfo }
+            .filter { it.packageName != packageName }.distinctBy { it.packageName }
+            .map { App(it.loadLabel(packageManager).toString(), it.packageName, it.uid) }.sortedBy { it.label.lowercase() }
+        apps.firstOrNull { it.label.equals("Suno", true) }?.let(::choose)
+    }
+    private fun choose(a: App) { picked = a; pick.text = "App: ${a.label}" }
+    private fun askApp() {
+        AlertDialog.Builder(this).setTitle("Which app is playing?")
+            .setItems(apps.map { it.label }.toTypedArray()) { _, i -> choose(apps[i]) }.show()
+    }
+
+    private fun begin() {
+        if (picked == null) return askApp()
+        val need = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (need.isNotEmpty() && !asked) {
+            asked = true
+            return requestPermissions(need.toTypedArray(), 1)
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            asked = false
+            Live.problem = "The phone needs your OK to record sound. Press Start and allow it."
+            return
+        }
+        val m = getSystemService(MediaProjectionManager::class.java)
+        val ask = if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        else m.createScreenCaptureIntent()
+        @Suppress("DEPRECATION") startActivityForResult(ask, 2)
+    }
+    private var asked = false
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, names, results)
+        begin()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code != 2) return
+        val a = picked ?: return
+        if (result != RESULT_OK || data == null) {
+            Live.problem = "Capture was not allowed. Press Start and choose Start now."
+            return
+        }
+        startForegroundService(Intent(this, SoundService::class.java).putExtra("consent", data)
+            .putExtra("uid", a.uid).putExtra("package", a.pkg).putExtra("label", a.label))
+    }
+    private fun stopTest() { stopService(Intent(this, SoundService::class.java)) }
+
+    // ---- Live readings ----
+    private val tick = object : Runnable {
+        override fun run() { refresh(); main.postDelayed(this, 100) }
+    }
+    override fun onResume() { super.onResume(); main.post(tick) }
+    override fun onPause() { main.removeCallbacks(tick); super.onPause() }
+
+    private fun soundNow() = Live.lastSoundAt > 0 && SystemClock.uptimeMillis() - Live.lastSoundAt < 1500
+
+    private fun verdict(): Pair<String, Int> = when {
+        Live.problem.isNotEmpty() -> Live.problem to RED
+        !Live.running -> "Not running" to GREY
+        soundNow() && Live.mutedBy.isEmpty() -> "Getting sound from ${Live.target}. Original not muted yet." to ORANGE
+        soundNow() -> "Getting sound from ${Live.target}, playing it through our EQ." to GREEN
+        Live.heardAnySound -> "${Live.target} went quiet." to GREY
+        Live.othersPlaying -> "Something is playing, but no sound comes through. ${Live.target} may block capture." to RED
+        else -> "Waiting for ${Live.target} to play." to GREY
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun refresh() {
+        val (words, color) = verdict()
+        status.text = words
+        status.setTextColor(color)
+        delay.text = if (Live.running && !Live.delayMs.isNaN()) String.format(Locale.US, "Delay: %.0f ms", Live.delayMs) else "Delay: not measured"
+        start.text = if (Live.running) "Stop" else "Start"
+        preset.text = "Sound: ${presets[Live.preset]}"
+        way.text = "Mute: ${ways[Live.way.ordinal]}"
+        volumeControlStream = if (Live.mutedBy == "volume swap") AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+        val m = if (Live.running) SoundService.meters() else floatArrayOf(-120f, -120f, 0f, 0f)
+        inBar.db = if (Live.running) Live.inDb else -120f
+        Live.inDb = -120f
+        outBar.db = maxOf(m[0], m[1])
+        val lit = m[3] > 0
+        limit.setTextColor(if (lit) RED else GREY)
+        limit.background = box(PANEL, if (lit) RED else LINE)
+        details.text = report()
+    }
+
+    private fun report(): String = String.format(
+        Locale.US,
+        "App: %s\nSound came through: %s\nOriginal muted by: %s\nHeard once: %s\nDelay now %s, longest %.0f ms, our engine's part %.1f ms\n" +
+            "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s",
+        Live.target.ifEmpty { "-" }, if (Live.heardAnySound) "yes" else "no", Live.mutedBy.ifEmpty { "nothing" }, ears,
+        if (Live.delayMs.isNaN()) "not measured" else String.format(Locale.US, "%.0f ms", Live.delayMs), Live.worstDelayMs, Live.engineMs,
+        Live.gaps, Live.skips, Live.device.ifEmpty { "-" }, if (Live.specialPermission) "given" else "not given",
+        Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE,
+    )
+
+    private fun share() {
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report()), "Send the results"))
+    }
+
+    /** A level bar from -60 to 0 dB in solid blocks. */
+    private class Bar(c: Context, val name: String) : View(c) {
+        var db = -120f
+            set(v) { field = v; contentDescription = "$name level ${v.toInt()} dB"; invalidate() }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val d = resources.displayMetrics.density
+            paint.color = GREY; paint.textSize = 13 * d
+            c.drawText(name, 0f, height / 2f + 5 * d, paint)
+            val left = 34 * d
+            val step = (width - left) / 30
+            for (i in 0 until 30) {
+                val at = -60f + 2 * i
+                paint.color = if (db < at || db < -60) LINE else if (at >= -4) RED else if (at >= -12) YELLOW else GREEN
+                c.drawRect(left + i * step, 3 * d, left + (i + 1) * step - 2 * d, height - 3 * d, paint)
+            }
+        }
+    }
+
+    companion object {
+        const val WHITE = 0xFFEEF2F6.toInt()
+        const val GREY = 0xFFAEB8C4.toInt()
+        const val PANEL = 0xFF161A20.toInt()
+        const val LINE = 0xFF2A303C.toInt()
+        const val ORANGE = 0xFFFF9A2E.toInt()
+        const val GREEN = 0xFF3BE07A.toInt()
+        const val YELLOW = 0xFFFFD23F.toInt()
+        const val RED = 0xFFFF5A4F.toInt()
+    }
+}

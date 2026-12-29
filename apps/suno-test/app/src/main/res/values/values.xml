@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HEM Sound Test</string>
+    <style name="Look" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF9A2E</item>
+        <item name="android:windowBackground">#0B0D10</item>
+        <item name="android:statusBarColor">#0B0D10</item>
+        <item name="android:navigationBarColor">#0B0D10</item>
+    </style>
+</resources>

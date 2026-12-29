@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(soundtest LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../engine/dsp dsp)
+add_library(soundtest SHARED bridge.cpp)
+target_link_libraries(soundtest PRIVATE hem::dsp)
+target_link_options(soundtest PRIVATE -Wl,-z,max-page-size=16384)
