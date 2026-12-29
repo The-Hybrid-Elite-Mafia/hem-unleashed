@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.semantics.getOrNull
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -35,11 +36,13 @@ class RealAppTest {
     private fun until(what: String, ms: Long = 20_000, f: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!f()) {
-            if (System.currentTimeMillis() > end) { shot("failed"); fail("Waited too long: $what. Now: ${Core.now.play} ${Core.now.positionMs} ${Core.song?.title} message=${Core.message} broken=${Core.broken}") }
+            if (System.currentTimeMillis() > end) { shot("failed"); fail("Waited too long: $what. Now: ${Core.now.play} ${Core.now.positionMs} ${Core.song?.title} message=${Core.message} broken=${Core.broken} on the screen: ${words()}") }
             Thread.sleep(30)
             rule.mainClock.advanceTimeBy(48)  // the test holds the screen's clock, so move it along with the real one
         }
     }
+    /** Everything the app says it shows, for when a test fails. */
+    private fun words() = runCatching { rule.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().flatMap { n -> (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text) ?: emptyList()).map { it.text } }.distinct().joinToString(" | ").take(900) }.getOrElse { "$it" }
     private fun tap(label: String, description: Boolean = false) {
         val m = if (description) hasContentDescription(label) else hasText(label)
         until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -248,7 +251,7 @@ class RealAppTest {
         val a = Measured(Native.ask(Do.Analyze, Pack().l(tone.id)))
         assertEquals(20 * log10(9000 / 32768.0), a.peak.first, .02)
         assertTrue(a.seconds > 19.9 && a.picture != null && a.verdict().isNotEmpty())
-        tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Whole song"); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("9-more")
+        tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Loudness through the song"); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("9-more")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         val score = Native.ask(Do.Score); assertTrue(score.i() in 1..100)
         // One kind of output with its own settings, and the other driver, still playing.
