@@ -60,8 +60,8 @@ class HemWidget : AppWidgetProvider() {
             }
             setImageViewResource(R.id.w_play, if (n.sounding) R.drawable.ic_pause else R.drawable.ic_play)
             setContentDescription(R.id.w_play, if (n.sounding) "Pause" else "Play")
-            setInt(R.id.w_play, "setColorFilter", s.accent.toArgb())
-            setInt(R.id.w_prev, "setColorFilter", s.text.toArgb()); setInt(R.id.w_next, "setColorFilter", s.text.toArgb())
+            setInt(R.id.w_play, "setColorFilter", DarkSkin.text.toArgb()) // on metal, which is dark in every style
+            setInt(R.id.w_prev, "setColorFilter", DarkSkin.text.toArgb()); setInt(R.id.w_next, "setColorFilter", DarkSkin.text.toArgb())
             setOnClickPendingIntent(R.id.w_prev, PlayerService.press(c, "previous"))
             setOnClickPendingIntent(R.id.w_play, PlayerService.press(c, "toggle"))
             setOnClickPendingIntent(R.id.w_next, PlayerService.press(c, "next"))

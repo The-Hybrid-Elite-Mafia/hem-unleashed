@@ -29,7 +29,7 @@ data class PlayerState(
     val format: String = "", val shape: FloatArray? = null, val rate: Rate = Rate.None,
     val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
-    val rateStyle: Int = 0, val stars: Int = 0, // 0 thumbs, 1 five stars, 2 nothing
+    val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", // rate: 0 thumbs, 1 five stars, 2 nothing
 )
 
 /** What the player screen can ask for. */
@@ -55,117 +55,109 @@ interface PlayerActions {
 
 @Composable
 fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)? = null) {
-    val s = LocalSkin.current
-    BoxWithConstraints(Modifier.fillMaxSize().background(s.page)) {
-        val wide = maxWidth > maxHeight
-        val screen = maxHeight
-        if (wide) Row(Modifier.fillMaxSize()) {
-            Stage(p, act, visual, Modifier.weight(1f).fillMaxHeight())
-            Column(Modifier.width(400.dp).fillMaxHeight().background(s.panel).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.systemBars)) {
-                Controls(p, act, tight = true)
-                BottomBar(null, act::tab)
-            }
-        } else Column(Modifier.fillMaxSize()) {
-            // The picture gets all the room that is left, and runs on under the rounded top edge of the sheet.
-            Stage(p, act, visual, Modifier.weight(1f).fillMaxWidth().layout { m, c ->
-                val under = 24.dp.roundToPx()
-                val got = m.measure(c.copy(minHeight = c.maxHeight + under, maxHeight = c.maxHeight + under))
-                layout(got.width, c.maxHeight) { got.place(0, 0) }
-            })
-            Column(Modifier.fillMaxWidth()) {
-                val round = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                Column(Modifier.fillMaxWidth().clip(round).background(s.edge).padding(top = 1.dp).clip(round).background(s.panel)) {
-                    Controls(p, act, tight = screen < 740.dp)
-                }
-                Column(Modifier.background(s.bar).navigationBarsPadding()) { BottomBar(null, act::tab) }
-            }
+    if (LocalWide.current) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.u)) {
+        Column(Modifier.weight(1f).fillMaxHeight()) { Header(act); Stage(p, visual, Modifier.weight(1f).fillMaxWidth()); if (!p.visuals) Quote(p.quote) }
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            Controls(p, act)
+            BottomBar(null, act::tab, Modifier.padding(top = 2.u))
+        }
+    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Very short screens and very big words: everything scrolls, and the picture keeps a sensible size.
+        val short = maxHeight < 1430.u + 60.dp
+        Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+            Header(act)
+            Stage(p, visual, if (short) Modifier.fillMaxWidth().height(700.u) else Modifier.weight(1f).fillMaxWidth())
+            Controls(p, act)
+            if (!p.visuals) Quote(p.quote)
+            BottomBar(null, act::tab)
         }
     }
 }
 
 @Composable
-private fun Stage(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) {
-    val s = DarkSkin  // words here lie on a picture, so they stay light on dark in every skin
-    Box(modifier.background(s.well)) {
-        if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
-        else Cover(p.song?.art, Modifier.fillMaxSize(), small = false, corner = 0.dp)
-        // Keeps the words on top readable over any picture.
-        Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(s.page.copy(alpha = .8f), Color.Transparent))))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("HEM UNLEASHED", display(17, s.text, FontWeight.ExtraBold), Modifier.weight(1f))
-            IconButton(Icons.lyrics, "Lyrics", s.text, act::lyrics, size = 22.dp)
-            IconButton(Icons.more, "Song menu", s.text, act::songMenu, size = 22.dp)
-        }
+private fun Header(act: PlayerActions) = Row(Modifier.fillMaxWidth().padding(start = 24.u, bottom = 24.u), verticalAlignment = Alignment.CenterVertically) {
+    Txt("UNLEASHED", body(17, LocalSkin.current.text, FontWeight.Bold), Modifier.weight(1f))
+    RoundKey(Icons.lyrics, "Lyrics", act::lyrics)
+    Spacer(Modifier.width(9.u))
+    RoundKey(Icons.more, "Song menu", act::songMenu)
+}
+
+@Composable
+private fun Stage(p: PlayerState, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier) {
+    if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
+    else Cover(p.song?.art, Modifier.fillMaxSize(), small = false, line = false)
+}
+
+/** The line of the day. */
+@Composable
+private fun Quote(words: String) {
+    if (words.isEmpty()) return
+    Box(Modifier.fillMaxWidth().heightIn(min = 118.u).padding(horizontal = 40.u, vertical = 6.u), Alignment.Center) {
+        Txt(words, body(13, LocalSkin.current.soft, FontWeight.Medium, 17.sp).merge(centered), lines = 2)
     }
 }
 
 @Composable
-private fun Controls(p: PlayerState, act: PlayerActions, tight: Boolean) {
+private fun Controls(p: PlayerState, act: PlayerActions) {
     val s = LocalSkin.current
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = if (tight) 12.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(p.song?.art, Modifier.size(64.dp))
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Txt(p.song?.title ?: "Nothing playing", display(27, s.text))
-            Txt(p.song?.artist ?: "Pick a song in the Library", body(15, s.soft))
+    Row(Modifier.fillMaxWidth().padding(start = 8.u, top = if (LocalWide.current) 0.dp else 22.u), verticalAlignment = Alignment.CenterVertically) {
+        Cover(p.song?.art, Modifier.size(157.u), rim = true)
+        Column(Modifier.weight(1f).padding(start = 14.u, end = 6.u)) {
+            Txt(p.song?.title ?: "Nothing playing", body(16, s.text, FontWeight.Bold))
+            Txt(p.song?.artist ?: "Pick a song in the Library", body(13, s.soft, FontWeight.Medium))
             if (p.rateStyle == 1) Row(Modifier.offset(x = (-8).dp).semantics { stateDescription = "${p.stars} of 5 stars" }) {
                 for (n in 1..5) Box(Modifier.size(34.dp, 40.dp).clickable(onClickLabel = "$n stars") { act.stars(if (n == p.stars) 0 else n) }, Alignment.Center) {
                     Txt(if (n <= p.stars) "★" else "☆", body(21, if (n <= p.stars) s.warm else s.soft), Modifier.semantics { contentDescription = "$n stars" })
                 }
             }
         }
-        if (p.rateStyle == 0) IconButton(if (p.rate == Rate.Dislike) Icons.dislike else Icons.dislikeOff, "Dislike", if (p.rate == Rate.Dislike) s.warm else s.soft,
-            { act.rate(if (p.rate == Rate.Dislike) Rate.None else Rate.Dislike) })
-        if (p.rateStyle == 0) IconButton(if (p.rate == Rate.Like) Icons.like else Icons.likeOff, "Like", if (p.rate == Rate.Like) s.accent else s.soft,
-            { act.rate(if (p.rate == Rate.Like) Rate.None else Rate.Like) })
-    }
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (tight) 8.dp else 16.dp)) {
-        SongShape(p.shape, if (p.lengthMs > 0) p.positionMs.toFloat() / p.lengthMs else 0f, act::seek,
-            Modifier.fillMaxWidth().height(if (tight) 48.dp else 62.dp), enabled = p.lengthMs > 0)
-        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(clock(p.positionMs), body(13, s.warm, FontWeight.SemiBold), Modifier.width(60.dp))
-            Box(Modifier.weight(1f).clickable(onClickLabel = "Audio info", onClick = act::audioInfo).padding(vertical = 6.dp), Alignment.Center) {
-                Txt(listOf(p.count, p.format).filter { it.isNotEmpty() }.joinToString("  ·  "), body(13, s.soft))
-            }
-            Box(Modifier.width(60.dp), Alignment.CenterEnd) { Txt(if (p.lengthMs > 0) clock(p.lengthMs) else "Live", body(13, s.soft)) }
+        if (p.rateStyle == 0) {
+            RoundKey(Icons.dislike, "Dislike", { act.rate(if (p.rate == Rate.Dislike) Rate.None else Rate.Dislike) }, lit = p.rate == Rate.Dislike, tint = s.warm)
+            Spacer(Modifier.width(9.u))
+            RoundKey(Icons.like, "Like", { act.rate(if (p.rate == Rate.Like) Rate.None else Rate.Like) }, lit = p.rate == Rate.Like)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = if (tight) 0.dp else 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        IconButton(Icons.previousGroup, "Previous album or folder", s.soft, act::previousGroup)
-        IconButton(Icons.previous, "Previous song", s.text, act::previous, box = 56.dp, size = 30.dp)
-        Box(
-            Modifier.size(84.dp).border(1.dp, s.idle, CircleShape).padding(5.dp).clip(CircleShape).background(s.accent)
-                .clickable(role = Role.Button, onClick = act::playPause).semantics { contentDescription = if (p.playing) "Pause" else "Play" },
-            Alignment.Center,
-        ) { Icon(if (p.playing) Icons.pause else Icons.play, s.onAccent, 34.dp, if (p.playing) Modifier else Modifier.padding(start = 4.dp)) }
-        IconButton(Icons.next, "Next song", s.text, act::next, box = 56.dp, size = 30.dp)
-        IconButton(Icons.nextGroup, "Next album or folder", s.soft, act::nextGroup)
+    val a = LocalArmor.current
+    Glass(Modifier.fillMaxWidth().padding(top = 16.u).height(if (LocalWide.current) 156.u else 171.u), a.rimScreen, 40) {
+        SongShape(p.shape, if (p.lengthMs > 0) p.positionMs.toFloat() / p.lengthMs else 0f, act::seek, Modifier.fillMaxSize().padding(horizontal = 6.u), enabled = p.lengthMs > 0)
     }
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = if (tight) 4.dp else 12.dp).height(48.dp)) {
-        fun c(on: Boolean) = body(13, if (on) s.accent else s.soft, FontWeight.Medium)
-        if (p.hasVisuals) Cell(act::visuals) { Txt("Visuals", c(p.visuals)) }
-        Cell(act::sleep) { Txt(p.sleep ?: "Sleep", c(p.sleep != null)) }
-        Cell(act::repeat) { Txt(p.repeat, c(p.repeatOn)) }
-        Cell(act::shuffle) { Txt(p.shuffle, c(p.shuffleOn)) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 30.u), verticalAlignment = Alignment.CenterVertically) {
+        Txt(clock(p.positionMs), body(13, s.warm, FontWeight.Bold), Modifier.widthIn(min = 44.dp))
+        Box(Modifier.weight(1f).clickable(onClickLabel = "Audio info", onClick = act::audioInfo).padding(vertical = 5.dp), Alignment.Center) {
+            Txt(listOf(p.count, p.format).filter { it.isNotEmpty() }.joinToString("  ·  "), body(12, s.soft, FontWeight.Medium))
+        }
+        Box(Modifier.widthIn(min = 44.dp), Alignment.CenterEnd) { Txt(if (p.lengthMs > 0) clock(p.lengthMs) else "Live", body(13, s.text, FontWeight.Bold)) }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.u), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        RoundKey(Icons.previousGroup, "Previous album or folder", act::previousGroup)
+        RoundKey(Icons.previous, "Previous song", act::previous, hole = 162)
+        RoundKey(if (p.playing) Icons.pause else Icons.play, if (p.playing) "Pause" else "Play", act::playPause, hole = if (LocalWide.current) 205 else 245, lit = true, shift = if (p.playing) 0 else 8)
+        RoundKey(Icons.next, "Next song", act::next, hole = 162)
+        RoundKey(Icons.nextGroup, "Next album or folder", act::nextGroup)
+    }
+    Row(Modifier.fillMaxWidth().padding(top = if (LocalWide.current) 2.u else 12.u), Arrangement.spacedBy(10.u)) {
+        val m = Modifier.weight(1f).height(maxOf(177.u, 48.dp))
+        fun on(b: Boolean) = if (b) Look.Chosen else Look.Plain
+        if (p.hasVisuals) Push("Visuals", act::visuals, m, on(p.visuals))
+        Push(p.sleep ?: "Sleep", act::sleep, m, on(p.sleep != null))
+        Push(p.repeat, act::repeat, m, on(p.repeatOn))
+        Push(p.shuffle, act::shuffle, m, on(p.shuffleOn))
     }
 }
 
-/** The small player that sits above the bottom bar on every other screen. */
+/** The small player that sits above the four places on every other screen. */
 @Composable
 fun MiniPlayer(p: PlayerState, act: PlayerActions, onOpen: () -> Unit) {
     val s = LocalSkin.current
     if (p.song == null) return
-    Column(Modifier.fillMaxWidth().background(s.panel).clickable(onClickLabel = "Open the player", onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(s.line)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(if (p.lengthMs > 0) (p.positionMs.toFloat() / p.lengthMs).coerceIn(0f, 1f) else 0f).background(s.accent))
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the player", onClick = onOpen).padding(start = 8.u, top = 14.u, bottom = 14.u), verticalAlignment = Alignment.CenterVertically) {
+        Cover(p.song.art, Modifier.size(155.u), rim = true)
+        Column(Modifier.weight(1f).padding(start = 14.u, end = 6.u)) {
+            Txt(p.song.title, body(15, s.text, FontWeight.Bold))
+            Txt(if (p.lengthMs > 0) "${clock(p.positionMs)} of ${clock(p.lengthMs)}" else p.song.artist, body(13, s.soft, FontWeight.Medium))
         }
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(p.song.art, Modifier.size(46.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Txt(p.song.title, body(16, s.text, FontWeight.SemiBold))
-                Txt(if (p.lengthMs > 0) "${clock(p.positionMs)} of ${clock(p.lengthMs)}" else p.song.artist, body(13, s.soft))
-            }
-            IconButton(if (p.playing) Icons.pause else Icons.play, if (p.playing) "Pause" else "Play", s.accent, act::playPause, size = 26.dp)
-            IconButton(Icons.next, "Next song", s.text, act::next, size = 24.dp)
-        }
+        RoundKey(if (p.playing) Icons.pause else Icons.play, if (p.playing) "Pause" else "Play", act::playPause, lit = p.playing, shift = if (p.playing) 0 else 4)
+        Spacer(Modifier.width(9.u))
+        RoundKey(Icons.next, "Next song", act::next)
     }
 }

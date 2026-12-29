@@ -41,12 +41,13 @@ class Pictures {
         val part = when (i * 70 / 400) { in 0..7 -> .35f; in 8..21 -> .6f; in 22..35 -> .95f; in 36..47 -> .62f; in 48..61 -> 1f; else -> .45f }
         val n = abs(sin(i * 12.9898) * 43758.5453 % 1).toFloat()
         part * (.55f + .45f * n)
-    }, Rate.Like, hasVisuals = true, shuffleOn = true)
+    }, Rate.Like, shuffleOn = true, quote = Quotes.all[0])
 
     private fun shot(name: String, skin: Skin = DarkSkin, content: @Composable () -> Unit) {
         assumeTrue(out != null)
+        Armor.chip = false
         rule.setContent {
-            CompositionLocalProvider(LocalSkin provides skin, LocalArt provides { k, _ -> androidx.compose.runtime.remember(k) { art(k) } }, content = content)
+            CompositionLocalProvider(LocalArt provides { k, _ -> androidx.compose.runtime.remember(k) { art(k) } }) { ArmorFrame(glass = skin, now = true) { content() } }
         }
         File(out!!).mkdirs()
         rule.waitForIdle()
@@ -81,7 +82,7 @@ class Pictures {
         }.toFloat()
     }
     private val db = listOf(6f, 5f, 3f, 0f, -2f, -3f, -1f, 2f, 4f, 5f)
-    private val sliders = EqState(sliderHz = iso, sliderDb = db, preamp = -5f, preset = "My sound", limiting = true, spectrum = spectrum,
+    private val sliders = EqState(sliderHz = iso, sliderDb = db, preamp = -5f, preset = "My sound", output = "Sony WH-1000XM5", limiting = true, spectrum = spectrum,
         curve = curve(iso.zip(db) { f, g -> BandView("Peak", "", f, g * .8f, 1.4f, BandColors[0]) }))
     private val lib = LibraryState(groups = listOf("All Songs", "Albums", "Artists", "Folders", "Playlists", "Queue", "Genres", "Streams"), group = 0, count = songs.size, row = { songs[it] }, playingId = 1)
 
@@ -89,7 +90,12 @@ class Pictures {
     @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P, {}) }
     @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
     @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
-    @Test fun light() = shot("phone-5-light", LightSkin) { PlayerScreen(now, P) }
+    @Test fun light() = shot("phone-5-light", LightSkin) { LibraryScreen(lib, L, now, P, {}) }
+    @Test fun menu() = shot("phone-8-menu") { LibraryScreen(lib, L, now, P, {}); Overlay(Over.Menu(songs[0].title, songs[0].artist, listOf(Choice("Play next") {}, Choice("Add to the queue") {}, Choice("Songs shuffled", "Every song once", on = true) {}, Choice("Lists shuffled", on = false) {}, Choice("Delete from the phone", alarm = true) {}))) {} }
+    @Test fun ask() = shot("phone-9-ask") { PlayerScreen(now, P); Overlay(Over.Ask("Save as", "My sound") { _, _ -> }) {} }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun wideList() = shot("phone-10-sideways-list") { LibraryScreen(lib, L, now, P, {}) }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun wideEq() = shot("phone-11-sideways-eq") { EqScreen(sliders, E, now, P, {}) }
+    @Test @Config(qualifiers = "w800dp-h1280dp-xhdpi") fun tablet() = shot("tablet-12") { PlayerScreen(now, P) }
     @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun wide() = shot("phone-6-sideways") { PlayerScreen(now, P) }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun small() = shot("phone-7-small") { PlayerScreen(now, P) }
 }

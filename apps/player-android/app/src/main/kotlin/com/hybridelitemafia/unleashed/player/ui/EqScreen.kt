@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
 val BandColors = listOf(
-    Color(0xFFFF9A2E), Color(0xFFFFD23F), Color(0xFF3EDC78), Color(0xFF00E5F2), Color(0xFFB388FF),
+    Color(0xFFFF9D1C), Color(0xFFFFD23F), Color(0xFF3EDC78), Color(0xFF19E6FF), Color(0xFFB388FF),
     Color(0xFFFF6FAE), Color(0xFF6EA8FF), Color(0xFFC4E84A),
 )
 
@@ -36,7 +36,7 @@ data class EqState(
     val curve: FloatArray = FloatArray(0),
     /** What is playing now, 0 to 1, spread the same way. */
     val spectrum: FloatArray = FloatArray(0),
-    val limiter: Boolean = true, val limiting: Boolean = false,
+    val limiter: Boolean = true, val limiting: Boolean = false, val output: String = "",
 )
 
 interface EqActions {
@@ -61,52 +61,74 @@ interface EqActions {
 @Composable
 fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, onOpenPlayer: () -> Unit, other: @Composable (EqPage) -> Unit = {}) {
     val s = LocalSkin.current
-    Column(Modifier.fillMaxSize().background(s.page).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("Equalizer", display(26, s.text), Modifier.weight(1f))
-            Txt(if (e.on) "On" else "Off", body(14, s.text, FontWeight.SemiBold))
-            Toggle(e.on, "Equalizer", act::power, Modifier.padding(start = 6.dp), s.warm)
-            IconButton(Icons.more, "Equalizer menu", s.soft, act::menu, size = 20.dp)
+    val a = LocalArmor.current
+    Plate(Tab.Eq, player::tab, { MiniPlayer(p, player, onOpenPlayer) }) {
+        val wide = LocalWide.current
+        Row(Modifier.fillMaxWidth().padding(start = 8.u), Arrangement.spacedBy(16.u), Alignment.Bottom) {
+            Glass(Modifier.weight(1f).height(maxOf(172.u, 48.dp)), a.rimScreen, 40) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 36.u), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(18.u).background(if (e.on) s.good else s.idle, CircleShape))
+                    Txt(if (e.on) "Equalizer on" else "Equalizer off", body(14, LocalSkin.current.text, FontWeight.Bold), Modifier.padding(horizontal = 26.u))
+                    Box(Modifier.weight(1f), Alignment.CenterEnd) { Txt(e.output, body(12, LocalSkin.current.soft, FontWeight.Medium)) }
+                }
+            }
+            Toggle(e.on, "Equalizer", act::power)
+            if (wide) RoundKey(Icons.more, "Equalizer menu", act::menu)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).height(48.dp).clip(RoundedCornerShape(12.dp)).background(s.bar)
-            .border(1.dp, s.line, RoundedCornerShape(12.dp))) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.u, bottom = 10.u)) {
             EqPage.entries.forEach { t ->
                 val on = t == e.page
-                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(if (on) s.warm else Color.Transparent)
-                    .clickable(role = Role.Tab) { act.page(t) }.semantics { selected = on }, Alignment.Center) {
-                    Txt(t.title, body(14, if (on) s.onAccent else s.text, FontWeight.SemiBold))
-                }
+                Push(t.title, { act.page(t) }, Modifier.weight(1f).height(maxOf(178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, DarkSkin.warm, 15)
             }
         }
         if (e.page != EqPage.Eq) Box(Modifier.weight(1f)) { other(e.page) }
-        else Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
-            EqCurve(e, Modifier.fillMaxWidth().padding(top = 4.dp).height(150.dp))
-            if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Preamp", body(14, s.text, FontWeight.SemiBold))
-                Slide("Preamp", (e.preamp + 24) / 48, { act.preamp(it * 48 - 24) }, Modifier.weight(1f).padding(horizontal = 8.dp), .5f, s.warm)
-                Box(Modifier.width(64.dp).clickable { act.typeValue(-1, "Preamp") }, Alignment.CenterEnd) { Txt("${signed(e.preamp, 1)} dB", body(14, s.text, FontWeight.SemiBold)) }
-            }
-            Row(Modifier.padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Push(e.preset + if (e.changed) " *" else "", act::presets, Modifier.weight(1.7f))
-                if (e.parametric) Push("Add band", act::addBand, Modifier.weight(1.1f), Look.Filled, s.warm)
-                Push("Save", act::save, Modifier.weight(.9f))
-                Push("Limit", act::limiter, Modifier.weight(.9f).semantics { stateDescription = if (!e.limiter) "Off" else if (e.limiting) "Limiting now" else "On" },
-                    if (e.limiting) Look.Alarm else if (e.limiter) Look.Chosen else Look.Plain, s.warm)
+        else if (wide) Row(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EqCurve(e, Modifier.fillMaxWidth().height(200.u)); Low(e, act, false) }
+            if (e.parametric) Bands(e, act, Modifier.weight(1.2f).fillMaxHeight()) else Sliders(e, act, Modifier.weight(1.2f).fillMaxHeight())
+        } else BoxWithConstraints(Modifier.weight(1f)) {
+            val short = maxHeight < 1050.u
+            Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+                Panel(if (short) Modifier.fillMaxWidth().height(860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
+                    Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
+                        EqCurve(e, Modifier.fillMaxWidth().height(240.u))
+                        if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
+                    }
+                }
+                Panel(Modifier.fillMaxWidth(), plain = true) { Low(e, act, true) }
             }
         }
-        MiniPlayer(p, player, onOpenPlayer)
-        Column(Modifier.background(s.bar).navigationBarsPadding()) { BottomBar(Tab.Eq, player::tab) }
+    }
+}
+
+@Composable
+private fun Low(e: EqState, act: EqActions, more: Boolean) = Column(Modifier.padding(horizontal = 22.u, vertical = 22.u)) {
+    val s = LocalSkin.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Slide("Preamp", (e.preamp + 24) / 48, { act.preamp(it * 48 - 24) }, Modifier.fillMaxWidth(), .5f, DarkSkin.warm)
+            Row(Modifier.fillMaxWidth().clickable { act.typeValue(-1, "Preamp") }.padding(horizontal = 24.u).padding(bottom = 6.u)) {
+                Txt("Preamp", body(13, s.soft, FontWeight.Medium), Modifier.weight(1f))
+                Txt("${signed(e.preamp, 1)} dB", body(14, s.text, FontWeight.Bold))
+            }
+        }
+        if (more) RoundKey(Icons.more, "Equalizer menu", act::menu, Modifier.padding(start = 14.u))
+    }
+    Row(Modifier.padding(top = 4.u), horizontalArrangement = Arrangement.spacedBy(8.u)) {
+        val h = Modifier.height(maxOf(170.u, 48.dp))
+        Push(e.preset + if (e.changed) " *" else "", act::presets, h.weight(1.7f))
+        if (e.parametric) Push("Add band", act::addBand, h.weight(1.2f), Look.Filled)
+        Push("Save", act::save, h.weight(1f))
+        Push("Limit", act::limiter, h.weight(1f).semantics { stateDescription = if (!e.limiter) "Off" else if (e.limiting) "Limiting now" else "On" },
+            if (e.limiter && e.limiting) Look.Alarm else if (e.limiter) Look.Chosen else Look.Plain, DarkSkin.warm)
     }
 }
 
 /** The live spectrum with the real curve of everything that is on. */
 @Composable
-fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) {
+fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) = Glass(modifier, LocalArmor.current.rimScreen, 40) {
     val s = LocalSkin.current
-    val shape = RoundedCornerShape(12.dp)
     val path = remember { Path() }
-    Canvas(modifier.clip(shape).background(s.well).border(1.dp, s.edge, shape).semantics { contentDescription = "Equalizer curve" }) {
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Equalizer curve" }) {
         val h = size.height
         fun y(db: Float) = h / 2 - db / range * h / 2 * .92f
         val n = e.spectrum.size
@@ -138,9 +160,9 @@ fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) {
 }
 
 @Composable
-private fun Sliders(e: EqState, act: EqActions, modifier: Modifier) = BoxWithConstraints(modifier.padding(top = 12.dp)) {
+private fun Sliders(e: EqState, act: EqActions, modifier: Modifier) = BoxWithConstraints(modifier.padding(top = 14.u)) {
     val n = maxOf(1, e.sliderDb.size)
-    val each = maxOf(35.dp, maxWidth / n)
+    val each = maxOf(104.u, maxWidth / n)
     Row(Modifier.fillMaxHeight().horizontalScroll(rememberScrollState(), enabled = each * n > maxWidth + 1.dp)) {
         e.sliderDb.forEachIndexed { i, v ->
             Fader(hz(e.sliderHz[i]), signed(v), v, 15f, .5f, { act.slider(i, it) }, Modifier.width(each).fillMaxHeight())
@@ -149,24 +171,29 @@ private fun Sliders(e: EqState, act: EqActions, modifier: Modifier) = BoxWithCon
 }
 
 @Composable
-private fun Bands(e: EqState, act: EqActions, modifier: Modifier) = LazyRow(modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Bands(e: EqState, act: EqActions, modifier: Modifier) = LazyRow(modifier.padding(top = 10.u), horizontalArrangement = Arrangement.spacedBy(4.u)) {
     itemsIndexed(e.bands) { i, b ->
         val s = LocalSkin.current
         val c = if (b.on) b.color else s.idle
-        Column(Modifier.width(170.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(c).padding(top = 4.dp).background(s.panel)
-            .padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).clickable { act.bandShape(i) }, Alignment.CenterStart) { Txt("${i + 1}. ${b.shape}", body(15, s.text, FontWeight.SemiBold)) }
-                if (b.locked) Icon(Icons.lock, s.soft, 16.dp)
-                Box(Modifier.heightIn(min = 44.dp).clickable { act.bandChannel(i) }.padding(horizontal = 6.dp), Alignment.Center) { Txt(b.channel, body(13, s.soft, FontWeight.SemiBold)) }
-                IconButton(Icons.more, "Menu for band ${i + 1}", s.soft, { act.bandMenu(i) }, box = 32.dp, size = 18.dp)
-            }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Fader("Gain", signed(b.gain, 1), b.gain, 15f, .5f, { act.bandGain(i, it) }, Modifier.width(58.dp).fillMaxHeight().padding(bottom = 10.dp).alpha(if (b.hasGain) 1f else .3f), c)
-                Column(verticalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxHeight()) {
-                    Knob("Freq", if (b.freq < 1000) "${b.freq.toInt()} Hz" else "%.1f kHz".format(b.freq / 1000), (Math.log(b.freq / 20) / Math.log(1200.0)).toFloat(),
-                        { act.bandFreq(i, it) }, size = 58.dp, tint = c, onType = { act.typeValue(i, "Freq") })
-                    Knob("Q", "%.2f".format(b.width), (Math.log(b.width / .1) / Math.log(120.0)).toFloat(), { act.bandWidth(i, it) }, size = 58.dp, tint = c, onType = { act.typeValue(i, "Q") })
+        Panel(Modifier.width(700.u).fillMaxHeight(), plain = true) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 36.u, vertical = 24.u), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 30.u).height(5.u).background(c)) // the same color as its dot on the curve
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable { act.bandShape(i) }, Alignment.CenterStart) { Txt("${i + 1}. ${b.shape}", body(14, s.text, FontWeight.SemiBold)) }
+                    if (b.locked) Icon(Icons.lock, s.soft, 16.dp)
+                    Box(Modifier.heightIn(min = 48.dp).clickable { act.bandChannel(i) }.padding(horizontal = 6.dp), Alignment.Center) { Txt(b.channel, body(13, s.soft, FontWeight.SemiBold)) }
+                    RoundKey(Icons.more, "Menu for band ${i + 1}", { act.bandMenu(i) }, hole = 76)
+                }
+                Row(Modifier.weight(1f), Arrangement.spacedBy(10.u), Alignment.CenterVertically) {
+                    Fader("Gain", signed(b.gain, 1), b.gain, 15f, .5f, { act.bandGain(i, it) }, Modifier.width(170.u).fillMaxHeight().alpha(if (b.hasGain) 1f else .3f), if (b.on) DarkSkin.warm else s.idle)
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                        val big = with(androidx.compose.ui.platform.LocalDensity.current) { ((maxHeight / 2 - 40.dp).toPx() / LocalUnit.current).toInt().coerceIn(150, 300) }
+                        Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
+                            Knob("Freq", if (b.freq < 1000) "${b.freq.toInt()} Hz" else "%.1f kHz".format(b.freq / 1000), (Math.log(b.freq / 20) / Math.log(1200.0)).toFloat(),
+                                { act.bandFreq(i, it) }, size = big, tint = c, onType = { act.typeValue(i, "Freq") })
+                            Knob("Q", "%.2f".format(b.width), (Math.log(b.width / .1) / Math.log(120.0)).toFloat(), { act.bandWidth(i, it) }, size = big, tint = c, onType = { act.typeValue(i, "Q") })
+                        }
+                    }
                 }
             }
         }

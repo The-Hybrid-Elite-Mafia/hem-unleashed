@@ -70,6 +70,7 @@ const std::vector<Option>& all() {
         {"widget.clear", "Widgets", "See-through", "", K::Number, "10", {}, 0, 100, 5, "%", W::Phone},
         {"look.rate", "Player screen", "Like buttons", "", K::Choice, "0", {"Thumbs", "Five stars", "None"}, 0, 0, 1, "", W::Phone},
         {"look.count", "Player screen", "Show the place in the list", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"look.quote", "Player screen", "Line of the day", "A short line about getting through hard days. A new one every midnight", K::Switch, "1", {}, 0, 0, 1, "", W::Both},
         {"look.color", "Player screen", "Color from the cover", "Tints the player with the main color of the cover", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"look.awake", "Player screen", "Keep the screen on", "", K::Choice, "0", {"No", "On the player and lyrics", "In the whole app"}, 0, 0, 1, "", W::Phone},
         {"look.turn", "Player screen", "Screen direction", "", K::Choice, "0", {"Like the phone", "Upright", "Sideways"}, 0, 0, 1, "", W::Phone},

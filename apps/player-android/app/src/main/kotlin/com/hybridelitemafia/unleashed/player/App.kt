@@ -10,10 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -180,13 +178,23 @@ class Screens(val host: MainActivity) {
 private fun Uri(s: String) = android.net.Uri.decode(s).substringAfterLast("document/")
 fun folderName(uri: String): String = android.net.Uri.decode(uri).trimEnd('/').substringAfterLast('/').substringAfterLast(':').ifEmpty { "Storage" }
 
+/** Today's line. Looked at again every few seconds while the app is on the screen, so midnight changes it. */
+object Day {
+    var quote by mutableStateOf("")
+    fun look(c: android.content.Context) {
+        val zone = java.time.ZoneId.systemDefault()
+        val first = java.time.Instant.ofEpochMilli(c.packageManager.getPackageInfo(c.packageName, 0).firstInstallTime).atZone(zone).toLocalDate()
+        quote = Quotes.of(first, java.time.LocalDate.now(zone))
+    }
+}
+
 fun playerState(): PlayerState {
     val n = Core.now
     val s = Core.song
     val row = s?.row()?.let { r -> if (s.stream && n.streamTitle.isNotEmpty()) r.copy(title = n.streamTitle, artist = n.station.ifEmpty { s.title }) else r }
     return PlayerState(row, n.sounding, n.positionMs, if (n.lengthMs > 0) n.lengthMs else s?.lengthMs ?: 0, n.format, Core.shape, when (s?.liked) { 1 -> Rate.Like; -1 -> Rate.Dislike; else -> Rate.None },
         sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
-        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0)
+        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0, quote = if (Core.on("look.quote")) Day.quote else "")
 }
 
 @Composable
@@ -218,14 +226,14 @@ fun App(host: MainActivity) {
     var look by remember { mutableStateOf("") }
     LaunchedEffect(Core.ready, x.here, x.over) { if (Core.ready) look = Core.io { Core.get("skin") } }
     val skin = if (look == "light" || (look == "phone" && !dark)) LightSkin else DarkSkin
-    LaunchedEffect(skin) {
-        // The phone's own clock and buttons must be readable on our background.
-        val none = android.graphics.Color.TRANSPARENT
-        val bars = if (skin === LightSkin) SystemBarStyle.light(none, android.graphics.Color.BLACK) else SystemBarStyle.dark(none)
+    LaunchedEffect(Unit) {
+        // The phone's own clock and buttons sit on the black behind the armor.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         host.enableEdgeToEdge(bars, bars)
     }
     val live = LocalLifecycleOwner.current
     LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
+    LaunchedEffect(Unit) { live.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { Day.look(host); delay(10_000) } } }
     val awake = Core.num("look.awake")
     LaunchedEffect(x.here, awake) { if ((x.here == Place.Lyrics && Core.on("lyrics.awake")) || awake == 2 || (awake == 1 && x.here == Place.Player)) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     val turn = Core.num("look.turn")
@@ -246,18 +254,16 @@ fun App(host: MainActivity) {
         Core.set("phones.${device.id}", "asked")
         x.menu("Correct the sound of ${device.name}?", "Only while they are connected", *v.map { p -> Choice(p.name, "Measured by ${p.source}, ${p.rig}") { x.usePhone(p, true) } }.toTypedArray(), Choice("No thanks") {})
     }
-    CompositionLocalProvider(LocalDensity provides Density(real.density * size, real.fontScale), LocalLine provides Core.num("list.size").coerceIn(0, 2), LocalSkin provides skin, LocalArt provides { k, small -> art(k, small) }) {
-        Box(Modifier.fillMaxSize().background(skin.page)) {
+    CompositionLocalProvider(LocalDensity provides Density(real.density * size, real.fontScale), LocalLine provides Core.num("list.size").coerceIn(0, 2), LocalArt provides { k, small -> art(k, small) }) {
+        // The metal is always dark. Light turns the glass light: lists, screens and pages.
+        val tint = if (x.here == Place.Player && Core.ready && Core.on("look.color")) coverColor(art(Core.song?.row()?.art, true)) else null
+        ArmorFrame(glass = if (tint == null) skin else skin.copy(panel = lerp(skin.panel, tint, .34f), well = lerp(skin.well, tint, .26f))) {
             BackHandler(x.trail.size > 1) { x.back() }
             val open = { x.go(Place.Player) }
             val broken = Core.broken
-            if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp).statusBarsPadding())
+            if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp))
             else if (Core.ready) when (val at = x.here) {
-                Place.Player -> {
-                    val p = playerState()
-                    val tint = if (Core.on("look.color")) coverColor(art(p.song?.art, true)) else null
-                    CompositionLocalProvider(LocalSkin provides if (tint == null) skin else skin.copy(panel = lerp(skin.panel, tint, .3f), bar = lerp(skin.bar, tint, .22f))) { PlayerScreen(p, x.player) }
-                }
+                Place.Player -> PlayerScreen(playerState(), x.player)
                 Place.Eq -> EqPlace(x, open)
                 Place.Search -> SearchPlace(x, open)
                 Place.Menu -> MenuPlace(x, open)
@@ -273,8 +279,9 @@ fun App(host: MainActivity) {
             Core.message?.let { m ->
                 LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
                 val top = x.here == Place.Player // its buttons are below, so say it above them
-                Box(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).systemBarsPadding().padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 156.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
-                    .border(1.dp, skin.edge, RoundedCornerShape(12.dp)).clickable { Core.message = null }.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Txt(m, body(14, skin.text), lines = 4) }
+                Glass(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, top = 52.dp, bottom = 132.dp).clickable { Core.message = null }.semantics { liveRegion = LiveRegionMode.Polite }, LocalArmor.current.rimScreen, 40) {
+                    Txt(m, body(14, LocalSkin.current.text, FontWeight.Medium), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lines = 4)
+                }
             }
         }
     }
@@ -391,18 +398,17 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
             looked = q
         }
     }
-    val s = LocalSkin.current
-    Page("Search", null, Tab.Search, playerState(), x.player, open) {
-        Field(text, { text = it }, "Search songs, artists, albums, folders", focus = q.isEmpty())
+    val s = LocalGlass.current
+    Page("Search", null, Tab.Search, playerState(), x.player, open, top = { Field(text, { text = it }, "Search songs, artists, albums, folders", focus = q.isEmpty()) }) {
         val act = object : LibraryActions {
             override fun open(line: GroupLine) { val k = Kind.entries[line.key.substringBefore('|').toInt()]; x.go(Place.Library(k, line.key.substringAfter('|'), line.title)) }
             override fun lineMenu(line: GroupLine) { val k = Kind.entries[line.key.substringBefore('|').toInt()]; val l = ListRef(k, line.key.substringAfter('|')); x.menu(line.title, line.detail, Choice("Play") { Core.playList(l) }, Choice("Add to the queue") { Core.go { Core.enqueue(Core.io { Core.ids(l).toList() }, false) } }) }
         }
-        LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+        LazyColumn(Modifier.weight(1f)) {
             items(groups) { (k, g) -> GroupRowLine(line(k, g).let { it.copy(key = "${k.ordinal}|${g.key}", detail = "${k.title.trimEnd('s')}, ${it.detail}") }, act) }
             items(rows.ids.size) { i ->
                 val song = rows.song(i)
-                if (song == null) Spacer(Modifier.height(62.dp)) else SongLine(song.line(), song.id == Core.now.song, null, { tapped(ListRef(search = q), song.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }, { x.songMenu(song) })
+                if (song == null) Spacer(Modifier.height(56.dp)) else SongLine(song.line(), song.id == Core.now.song, null, { tapped(ListRef(search = q), song.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }, { x.songMenu(song) })
             }
             if (q.isNotEmpty() && looked == q && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
         }
@@ -415,14 +421,14 @@ private fun MenuPlace(x: Screens, open: () -> Unit) = Page("Menu", null, Tab.Men
     val pages = remember { Core.settings().map { it.page }.distinct() }
     LazyColumn(Modifier.weight(1f)) {
         item { MenuRow("Music folders", "Where your songs are") { x.go(Place.Folders) } }
-        item { MenuRow("Look", when (Core.get("skin")) { "light" -> "Light"; "phone" -> "Like the phone"; else -> "Dark" }) {
+        item { MenuRow("Look", when (Core.get("skin")) { "light" -> "Light glass"; "phone" -> "Like the phone"; else -> "Dark glass" }) {
             val now = Core.get("skin").ifEmpty { "dark" }
-            x.menu("Look", "", *listOf("dark" to "Dark", "light" to "Light", "phone" to "Like the phone").map { (id, t) -> Choice(t, on = id == now) { Core.set("skin", id) } }.toTypedArray()) } }
+            x.menu("Look", "The metal stays. The glass behind the lists changes", *listOf("dark" to "Dark glass", "light" to "Light glass", "phone" to "Like the phone").map { (id, t) -> Choice(t, on = id == now) { Core.set("skin", id) } }.toTypedArray()) } }
         Core.phones?.let { n -> item { MenuRow("Headphone corrections", "$n models. Makes them sound even") { x.go(Place.Phones) } } }
         items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
         item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
         item { MenuRow("Clear play counts and history") { x.menu("Clear play counts and history?", "Likes and stars stay", Choice("Clear them", alarm = true) { Core.change(Do.ResetStats, Pack(), "Cleared") }) } }
-        item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later",
+        item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later, for the code", "Artwork" to "Copyright 2026 Hybrid Elite Mafia, all rights reserved",
             "Built with" to "FFmpeg, TagLib, soxr, libopenmpt, SQLite, Kotlin, Jetpack Compose, and the Saira letters") } } }
     }
 }
@@ -469,7 +475,7 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
                 0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(o, if (it) "1" else "0") }) }) { put(o, if (o.value == "1") "0" else "1") }
                 1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
                     x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put(o, "$i") } }.toTypedArray()) }
-                2 -> Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                2 -> Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     val shown = "${o.value} ${o.unit}".trim()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(o.help, body(13, s.soft), lines = 3) }
@@ -480,7 +486,7 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
                     fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
                     LaunchedEffect(drag) { drag?.let { delay(150); put(o, value(it)) } }
                     Slide(o.title, at, { drag = it }, Modifier.fillMaxWidth())
-                    if (o.value != o.standard) Txt("Back to ${o.standard} ${o.unit}", body(13, s.soft), Modifier.clickable { put(o, o.standard) }.padding(vertical = 6.dp))
+                    if (o.value != o.standard) Push("Back to ${o.standard} ${o.unit}".trim(), { put(o, o.standard) })
                 }
                 else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(o, it) } }
             }
@@ -490,7 +496,7 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
 
 @Composable
 private fun LyricsPlace(x: Screens, open: () -> Unit) {
-    val s = LocalSkin.current
+    val s = LocalGlass.current
     val song = Core.song
     val text by produceState<LyricsText?>(null, song?.id, Core.lists) { value = song?.let { Core.io { Core.lyrics(it.id) } } }
     var shift by remember(song?.id) { mutableLongStateOf(0) } // positive: the words come later
@@ -523,13 +529,16 @@ private fun LyricsPlace(x: Screens, open: () -> Unit) {
 }
 
 @Composable
-private fun PhonesPlace(x: Screens, open: () -> Unit) = Page("Headphone corrections", { x.back() }, Tab.Menu, playerState(), x.player, open) {
-    val s = LocalSkin.current
+private fun PhonesPlace(x: Screens, open: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue()) }
-    val q = text.text.trim()
+    Page("Headphone corrections", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it }, "Maker and model of your headphones", focus = true) }) { PhonesList(x, text.text.trim()) }
+}
+
+@Composable
+private fun ColumnScope.PhonesList(x: Screens, q: String) {
+    val s = LocalSkin.current
     val found by produceState<List<Core.Phone>?>(null, q) { value = null; delay(100); value = if (q.isEmpty()) emptyList() else Core.io { Core.phones(Do.PhonesFind, q) } }
-    Field(text, { text = it }, "Maker and model of your headphones", focus = true)
-    LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+    LazyColumn(Modifier.weight(1f)) {
         if (q.isEmpty()) item { BasicTextBlock("Type the maker and model of your headphones. The correction evens out their sound, and becomes one of your own presets, so you can change it.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         items(found ?: emptyList(), key = { it.index }) { p -> MenuRow(p.name, "Measured by ${p.source}, ${p.rig}") {
             val d = Core.device
@@ -544,7 +553,7 @@ private val TagNames = listOf("Title", "Artist", "Album", "Album artist", "Compo
 /** Changes what is written inside the music files. With several songs, only the fields that are filled in change. */
 @Composable
 private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
-    val s = LocalSkin.current
+    val s = LocalGlass.current
     val one = songs.singleOrNull()
     var start by remember { mutableStateOf<List<String>?>(if (one == null) List(11) { "" } else null) }
     val now = remember { mutableStateMapOf<Int, TextFieldValue>() }
@@ -562,14 +571,14 @@ private fun TagsPlace(x: Screens, songs: List<Song>, open: () -> Unit) {
             if (one == null) item { BasicTextBlock("Only what you fill in changes, in all ${songs.size} songs.", Modifier.padding(horizontal = 20.dp)) }
             items(11) { i ->
                 if (one == null && i in listOf(0, 7, 10)) return@items // these belong to one song
-                Txt(TagNames[i], body(13, s.soft), Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp))
-                Field(now[i] ?: TextFieldValue(b[i]), { now[i] = it }, TagNames[i], number = i in 6..8, lines = if (i == 10) 8 else 1)
+                Txt(TagNames[i], body(13, s.soft), Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp))
+                Field(now[i] ?: TextFieldValue(b[i]), { now[i] = it }, TagNames[i], modifier = Modifier.padding(horizontal = 4.dp), number = i in 6..8, lines = if (i == 10) 8 else 1)
             }
             item {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val p = picture
                     val seen = remember(p) { p?.takeIf { it.isNotEmpty() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-                    if (seen != null) Image(seen, "New cover", Modifier.size(140.dp)) else if (p == null && one != null) Cover(one.id.toString(), Modifier.size(140.dp), small = false) else if (p != null) Txt("The cover will be removed", body(14, s.warm))
+                    if (seen != null) Image(seen, "New cover", Modifier.size(140.dp)) else if (p == null && one != null) Cover(one.id.toString(), Modifier.size(140.dp), small = false, rim = true) else if (p != null) Txt("The cover will be removed", body(14, s.warm))
                     Push("Pick a cover picture", { x.host.pickPicture { v -> if (v.size < 4 || !(v[0] == 0x89.toByte() || v[0] == 0xFF.toByte())) Core.message = "Pick a JPEG or PNG picture" else picture = v } }, Modifier.fillMaxWidth())
                     Push("Remove the cover", { picture = ByteArray(0) }, Modifier.fillMaxWidth())
                 }

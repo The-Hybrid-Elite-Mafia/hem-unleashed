@@ -61,7 +61,7 @@ private fun db(v: Pair<Double, Double>) = "${db(v.first)} left, ${db(v.second)} 
 
 @Composable
 fun AnalysisPlace(x: Screens, song: Song, open: () -> Unit) {
-    val s = LocalSkin.current
+    val s = LocalGlass.current
     var m by remember { mutableStateOf<Measured?>(null) }
     var bad by remember { mutableStateOf<String?>(null) }
     var part by remember { mutableDoubleStateOf(0.0) }
@@ -73,9 +73,9 @@ fun AnalysisPlace(x: Screens, song: Song, open: () -> Unit) {
         if (a == null) return@Page Column(Modifier.padding(20.dp)) {
             Txt(song.title, body(17, s.text, FontWeight.SemiBold))
             Txt(bad ?: "Listening to the whole song: ${(part * 100).toInt()}%", body(15, if (bad != null) s.alarm else s.soft), Modifier.padding(vertical = 10.dp), 4)
-            if (bad == null) Box(Modifier.fillMaxWidth().height(4.dp).background(s.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.toFloat().coerceIn(0f, 1f)).background(s.accent)) }
+            if (bad == null) Progress(part.toFloat())
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 14.dp)) {
             item { Column(Modifier.padding(horizontal = 20.dp)) {
                 Txt(song.title, body(17, s.text, FontWeight.SemiBold))
                 for ((warn, t) in a.verdict()) Row(Modifier.padding(top = 8.dp)) { Icon(if (warn) Icons.note else Icons.check, if (warn) s.warm else s.good, 18.dp); Txt(t, body(15, s.text), Modifier.padding(start = 10.dp), 6) }

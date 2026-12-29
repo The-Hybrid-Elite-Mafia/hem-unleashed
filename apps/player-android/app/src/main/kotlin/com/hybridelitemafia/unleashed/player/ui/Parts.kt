@@ -2,6 +2,17 @@
 package com.hybridelitemafia.unleashed.player.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +25,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,8 +52,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -76,48 +84,74 @@ fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, lines: In
 
 @Composable
 fun Icon(icon: ImageVector, color: Color, size: Dp, modifier: Modifier = Modifier) =
-    Image(icon, null, modifier.size(size), colorFilter = ColorFilter.tint(color))
+    Image(icon, null, if (size == Dp.Unspecified) modifier else modifier.size(size), colorFilter = ColorFilter.tint(color))
 
+/** A bare picture to tap, for the small spots inside a list line. */
 @Composable
 fun IconButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier, box: Dp = 48.dp, size: Dp = 24.dp) =
     Box(modifier.size(box).clip(CircleShape).clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, Alignment.Center) { Icon(icon, color, size) }
 
+private val LitCyan = Color(0xFFCFFBFF)
+private val LitOrange = Color(0xFFFFE0A8)
+private val Under = Shadow(Color.Black, Offset(0f, 3f), 4f)
+
 enum class Look { Plain, Filled, Chosen, Alarm }
 
-/** The one button shape used on every screen. */
+/** The one metal button used on every screen. Filled is the main thing to do, Chosen is the one that is on. */
 @Composable
-fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.Plain, tint: Color = LocalSkin.current.accent) {
-    val s = LocalSkin.current
-    val shape = RoundedCornerShape(10.dp)
-    val color = when (look) { Look.Filled -> s.onAccent; Look.Chosen -> tint; Look.Alarm -> s.alarm; Look.Plain -> s.text }
-    val edge = when (look) { Look.Chosen -> tint; Look.Alarm -> s.alarm; Look.Filled -> tint; Look.Plain -> s.edge }
+fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.Plain, tint: Color = LocalSkin.current.accent, size: Int = 14) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    val touch = remember { MutableInteractionSource() }
+    val down by touch.collectIsPressedAsState()
+    val orange = look == Look.Filled || look == Look.Alarm && tint == DarkSkin.warm || look == Look.Chosen && tint == DarkSkin.warm
+    val lit = look != Look.Plain && (orange || look == Look.Chosen)
+    val color = if (look == Look.Alarm) DarkSkin.alarm else if (!lit) DarkSkin.text else if (orange) LitOrange else LitCyan
     Box(
-        modifier.defaultMinSize(minHeight = 48.dp).clip(shape).background(if (look == Look.Filled) tint else s.panel).border(1.dp, edge, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp),
+        modifier.defaultMinSize(minHeight = 48.dp).drawBehind { key(a, if (!lit) a.button else if (orange) a.buttonOrange else a.buttonCyan, unit, down) }
+            .clickable(touch, null, role = Role.Button, onClick = onClick).padding(horizontal = 44.u),
         Alignment.Center,
-    ) { BasicText(text, style = body(14, color, FontWeight.SemiBold), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(9.sp, 14.sp, .5.sp)) }
+    ) { BasicText(text, Modifier.offset(y = if (down) 4.u else 0.dp), body(size, color, FontWeight.SemiBold).copy(shadow = Under), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(7.sp, size.sp, .5.sp)) }
+}
+
+/** A round metal button in its rim. `hole` is the size of the hole in units: 103 small, 162 middle, 245 big. */
+@Composable
+fun RoundKey(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, hole: Int = 103, lit: Boolean = false, tint: Color = DarkSkin.accent, shift: Int = 0) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    val touch = remember { MutableInteractionSource() }
+    val down by touch.collectIsPressedAsState()
+    val small = hole < 130
+    val around = if (small) hole * 139 / 103 else hole * 300 / 256
+    val orange = tint == DarkSkin.warm
+    Box(
+        modifier.size(maxOf(around.u, 48.dp)).drawBehind {
+            val c = center; val r = (hole / 2f + 3) * unit
+            whole(if (!lit) a.round else if (orange) a.roundOrange else a.roundCyan, Rect(c + Offset(0f, if (down) 4 * unit else 0f), r), if (down) Dim else null)
+            rim(if (small) a.rimRoundSmall else a.rimRound, Rect(c, around * unit / 2), unit)
+        }.clickable(touch, null, onClickLabel = label, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        Alignment.Center,
+    ) { Icon(icon, if (!lit) DarkSkin.text else if (orange) LitOrange else LitCyan, (hole * 50 / 100).u, Modifier.offset(shift.u, if (down) 4.u else 0.dp)) }
 }
 
 @Composable
-fun Toggle(on: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, tint: Color = LocalSkin.current.accent) {
-    val s = LocalSkin.current
-    Box(modifier.size(56.dp, 48.dp).clickable(role = Role.Switch) { onChange(!on) }
-        .semantics { contentDescription = label; stateDescription = if (on) "On" else "Off" }, Alignment.Center) {
-        Box(Modifier.size(50.dp, 28.dp).clip(CircleShape).background(if (on) tint else s.idle).padding(4.dp)) {
-            Box(Modifier.size(20.dp).align(if (on) Alignment.CenterEnd else Alignment.CenterStart).background(if (on) s.onAccent else s.text, CircleShape))
-        }
-    }
-}
+fun Toggle(on: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) =
+    Box(modifier.defaultMinSize(48.dp, 48.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Switch) { onChange(!on) }
+        .semantics { contentDescription = label; stateDescription = if (on) "On" else "Off" }, Alignment.Center) { SwitchArt(on) }
 
+/** The cover of a song. With a rim it sits in the plate; without one it lies behind glass, with two thin lines around it. */
 @Composable
-fun Cover(key: String?, modifier: Modifier, small: Boolean = true, corner: Dp = 8.dp) {
+fun Cover(key: String?, modifier: Modifier, small: Boolean = true, rim: Boolean = false, line: Boolean = true) {
     val s = LocalSkin.current
     val art = LocalArt.current(key, small)
-    val shape = RoundedCornerShape(corner)
-    Box(modifier.clip(shape).background(s.well).then(if (corner > 0.dp) Modifier.border(1.dp, s.edge, shape) else Modifier), Alignment.Center) {
-        if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.note, s.idle, if (small) 22.dp else 72.dp)
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    val shape = RoundedCornerShape(if (line) 20.u else 0.dp)
+    Box(modifier, Alignment.Center) {
+        val inside = if (rim) Modifier.padding(19.u).clip(RoundedCornerShape(24.u)) else if (line) Modifier.border(1.dp, s.line, shape).padding(5.u).clip(shape).border(1.dp, s.idle, shape) else Modifier
+        Box(Modifier.fillMaxSize().then(inside).background(if (s.light) s.well else Color(0xFF12151C)), Alignment.Center) {
+            if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.note, if (s.light) s.idle else Color(0xFF5A6474), Dp.Unspecified, Modifier.fillMaxSize(if (small) .5f else .46f))
+        }
+        if (rim) Canvas(Modifier.matchParentSize()) { rim(a.rimSquare, Rect(Offset.Zero, size), unit) }
     }
 }
 
@@ -125,6 +159,7 @@ fun Cover(key: String?, modifier: Modifier, small: Boolean = true, corner: Dp = 
 @Composable
 fun SongShape(shape: FloatArray?, at: Float, onSeek: (Float) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val s = LocalSkin.current
+    val unit = LocalUnit.current
     var drag by remember { mutableFloatStateOf(-1f) }
     val seek by rememberUpdatedState(onSeek)
     Canvas(
@@ -150,11 +185,9 @@ fun SongShape(shape: FloatArray?, at: Float, onSeek: (Float) -> Unit, modifier: 
         },
     ) {
         val pos = if (drag >= 0) drag else at
-        val step = 5.dp.toPx()
-        val n = max(1, (size.width / step).toInt())
-        val w = 3.dp.toPx()
-        val gap = if (n > 1) (size.width - w) / (n - 1) else 0f
-        val here = (pos * n).toInt().coerceIn(0, n - 1)
+        val n = max(1, (size.width / (11.6f * unit)).toInt())
+        val step = size.width / n
+        val w = step * .62f
         for (i in 0 until n) {
             // The loudest point in this slice of the song. No shape yet means a thin flat line.
             var v = 0f
@@ -163,26 +196,29 @@ fun SongShape(shape: FloatArray?, at: Float, onSeek: (Float) -> Unit, modifier: 
                 val b = max(a + 1, (i + 1) * shape.size / n)
                 for (k in a until minOf(b, shape.size)) v = max(v, shape[k])
             }
-            val h = max(3.dp.toPx(), v.coerceIn(0f, 1f) * size.height)
-            drawRoundRect(
-                if (i == here) s.warm else if (i < here) s.accent else s.idle,
-                Offset(i * gap, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2),
-            )
+            val h = max(4 * unit, v.coerceIn(0f, 1f) * size.height * .9f)
+            val x = i * step + (step - w) / 2
+            drawRect(if (x + w / 2 < pos * size.width) s.accent else s.idle, Offset(x, (size.height - h) / 2), Size(w, h))
         }
+        val x = (pos * size.width).coerceIn(2.5f * unit, size.width - 2.5f * unit)
+        drawRect(s.warm, Offset(x - 2.5f * unit, 0f), Size(5 * unit, size.height))
     }
 }
+
+private val TickOff = Color(0xFF3A424F)
 
 /** A knob: drag up or down to turn, double tap to reset, long press to type a number. */
 @Composable
 fun Knob(
     label: String, value: String, turn: Float, onTurn: (Float) -> Unit, modifier: Modifier = Modifier,
-    size: Dp = 64.dp, from: Float = 0f, tint: Color = LocalSkin.current.warm, onReset: () -> Unit = {}, onType: () -> Unit = {},
+    size: Int = 340, tint: Color = DarkSkin.warm, onReset: () -> Unit = {}, onType: () -> Unit = {},
 ) {
     val s = LocalSkin.current
     val now by rememberUpdatedState(turn)
     val change by rememberUpdatedState(onTurn)
     val reset by rememberUpdatedState(onReset)
     val type by rememberUpdatedState(onType)
+    val a = LocalArmor.current; val unit = LocalUnit.current
     Column(
         modifier.semantics(mergeDescendants = true) {
             contentDescription = label
@@ -190,11 +226,11 @@ fun Knob(
             setProgress { change(it.coerceIn(0f, 1f)); true }
             progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(turn, 0f..1f)
         },
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Txt(label, body(13, s.soft))
         Canvas(
-            Modifier.size(size)
+            Modifier.size(size.u)
                 .pointerInput(Unit) {
                     val full = 220.dp.toPx()
                     var t = 0f
@@ -206,31 +242,34 @@ fun Knob(
                 }
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { reset() }, onLongPress = { type() }) },
         ) {
-            val u = this.size.minDimension / 100f
+            // The body stays still, so its shine does too. Only the lit line turns.
+            val u = size * unit / 340
             val c = center
-            val ring = Stroke(6 * u)
-            val o = Offset(c.x - 43 * u, c.y - 43 * u)
-            val d = Size(86 * u, 86 * u)
-            drawArc(s.line, 135f, 270f, false, o, d, style = ring)
-            drawArc(tint, 135f + 270f * from, 270f * (turn - from), false, o, d, style = ring)
-            drawCircle(s.edge, 35 * u, c, style = Stroke(1.5f * u))
-            drawCircle(s.raised, 34 * u, c)
-            fun ray(deg: Double, r: Float) = Offset(c.x + (r * u * cos(deg * PI / 180)).toFloat(), c.y + (r * u * sin(deg * PI / 180)).toFloat())
-            for (i in 0 until 18) drawLine(s.idle, ray(i * 20.0, 31f), ray(i * 20.0, 34f), 1.5f * u)
-            drawCircle(s.well, 28 * u, c, style = Stroke(2 * u))
-            val a = 135.0 + 270 * turn
-            drawLine(s.text, ray(a, 10f), ray(a, 25f), 5 * u, StrokeCap.Round)
+            rim(a.rimRound, Rect(Offset(c.x - 150 * u, c.y - 145 * u), Size(301 * u, 291 * u)), unit)
+            val k = .655f * u
+            val at = Rect(Offset(c.x - 183 * k, c.y - 177 * k), Size(365 * k, 377 * k))
+            whole(a.knob, at)
+            val line = if (tint == DarkSkin.accent) a.knobCyan else a.knobOrange
+            rotate(-135 + 270 * turn, c) { whole(line, Rect(at.topLeft, Size(366 * k, 354 * k))) }
+            for (i in 0..30) {
+                val d = (-225 + 9 * i) * PI / 180
+                fun ray(r: Float) = Offset(c.x + (r * u * cos(d)).toFloat(), c.y + (r * u * sin(d)).toFloat())
+                drawLine(if (i / 30f <= turn + .001f) tint else TickOff, ray(150f), ray(163f), 4 * u)
+            }
         }
         Txt(value, body(13, s.text, FontWeight.SemiBold))
     }
 }
 
+private val SlotDark = Color(0xFF07090E)
+
 /** One slider of the equalizer. Drag the cap; tap above or below it for a small step. */
 @Composable
-fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, tint: Color = LocalSkin.current.warm) {
+fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, tint: Color = DarkSkin.warm, ticks: Boolean = true) {
     val s = LocalSkin.current
     val now by rememberUpdatedState(value)
     val change by rememberUpdatedState(onChange)
+    val a = LocalArmor.current; val unit = LocalUnit.current
     Column(
         modifier.semantics(mergeDescendants = true) {
             contentDescription = "$name hertz"
@@ -245,9 +284,10 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
             Modifier.weight(1f).fillMaxWidth().pointerInput(range) {
                 awaitEachGesture {
                     val d = awaitFirstDown()
-                    val travel = size.height - 24.dp.toPx()
-                    val capAt = 12.dp.toPx() + travel * (0.5f - now / (2 * range))
-                    val onCap = kotlin.math.abs(d.position.y - capAt) < 26.dp.toPx()
+                    val end = 116 * unit
+                    val travel = size.height - 2 * end
+                    val capAt = end + travel * (0.5f - now / (2 * range))
+                    val onCap = kotlin.math.abs(d.position.y - capAt) < max(92 * unit, 24.dp.toPx())
                     val start = now
                     var moved = false
                     while (true) {
@@ -264,21 +304,19 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
                 }
             },
         ) {
-            val top = 12.dp.toPx()
+            val top = 116 * unit
             val travel = size.height - 2 * top
             val x = size.width / 2
-            for (i in 0..4) drawLine(s.edge, Offset(x - 9.dp.toPx(), top + travel * i / 4), Offset(x + 9.dp.toPx(), top + travel * i / 4), 1.dp.toPx())
-            val r = 3.dp.toPx()
-            drawRoundRect(s.well, Offset(x - r, top - r), Size(2 * r, travel + 2 * r), CornerRadius(r))
-            drawRoundRect(s.edge, Offset(x - r, top - r), Size(2 * r, travel + 2 * r), CornerRadius(r), Stroke(1.dp.toPx()))
+            if (ticks) for (i in 0..12) {
+                val y = top + travel * i / 12
+                drawLine(TickOff, Offset(x + 44 * unit, y), Offset(x + (if (i % 3 == 0) 66 else 62) * unit, y), 3 * unit)
+            }
+            drawRoundRect(SlotDark, Offset(x - 32 * unit, 15 * unit), Size(64 * unit, size.height - 30 * unit), CornerRadius(32 * unit))
             val y = top + travel * (0.5f - value / (2 * range))
             val mid = top + travel / 2
-            drawLine(tint, Offset(x, mid), Offset(x, y), 4.dp.toPx())
-            val w = minOf(30.dp.toPx(), size.width - 3.dp.toPx())
-            val h = 24.dp.toPx()
-            drawRoundRect(s.idle, Offset(x - w / 2, y - h / 2), Size(w, h), CornerRadius(5.dp.toPx()))
-            drawRoundRect(s.soft, Offset(x - w / 2, y - h / 2), Size(w, h), CornerRadius(5.dp.toPx()), Stroke(1.dp.toPx()))
-            drawLine(tint, Offset(x - w / 2, y), Offset(x + w / 2, y), 3.dp.toPx())
+            drawLine(tint, Offset(x, mid), Offset(x, y), 10 * unit)
+            rim(a.rimSlot, Rect(Offset(x - 47 * unit, 0f), Size(94 * unit, size.height)), unit)
+            whole(if (tint == DarkSkin.accent) a.capCyan else a.capOrange, Rect(Offset(x - 42 * unit, y - 92 * unit), Size(84 * unit, 184 * unit)))
         }
         Txt(name, body(13, s.soft))
     }
@@ -286,8 +324,8 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
 
 /** A sideways slider. from is where the colored part starts (0 to 1). */
 @Composable
-fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, from: Float = 0f, tint: Color = LocalSkin.current.accent) {
-    val s = LocalSkin.current
+fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, from: Float = 0f, tint: Color = DarkSkin.accent) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
     val change by rememberUpdatedState(onChange)
     Canvas(
         modifier.height(48.dp).semantics {
@@ -297,7 +335,7 @@ fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modi
         }.pointerInput(Unit) {
             awaitEachGesture {
                 val d = awaitFirstDown()
-                val pad = 9.dp.toPx()
+                val pad = 85 * unit
                 fun at(x: Float) = ((x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f)
                 var moved = false
                 while (true) {
@@ -310,37 +348,53 @@ fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modi
             }
         },
     ) {
-        val pad = 9.dp.toPx()
+        val pad = 85 * unit
         val y = size.height / 2
         val run = size.width - 2 * pad
-        drawLine(s.edge, Offset(pad, y), Offset(pad + run, y), 5.dp.toPx(), StrokeCap.Round)
-        drawLine(s.well, Offset(pad, y), Offset(pad + run, y), 3.dp.toPx(), StrokeCap.Round)
-        drawLine(tint, Offset(pad + run * from, y), Offset(pad + run * value, y), 4.dp.toPx())
-        val w = 18.dp.toPx()
-        val h = 26.dp.toPx()
-        drawRoundRect(s.idle, Offset(pad + run * value - w / 2, y - h / 2), Size(w, h), CornerRadius(5.dp.toPx()))
-        drawRoundRect(s.soft, Offset(pad + run * value - w / 2, y - h / 2), Size(w, h), CornerRadius(5.dp.toPx()), Stroke(1.dp.toPx()))
+        drawRoundRect(SlotDark, Offset(15 * unit, y - 26 * unit), Size(size.width - 30 * unit, 52 * unit), CornerRadius(26 * unit))
+        drawLine(tint, Offset(pad + run * from, y), Offset(pad + run * value, y), 10 * unit)
+        rim(a.rimSlotWide, Rect(Offset(0f, y - 41 * unit), Size(size.width, 82 * unit)), unit)
+        whole(if (tint == DarkSkin.warm) a.wideOrange else a.wideCyan, Rect(Offset(pad + run * value - 67 * unit, y - 33 * unit), Size(134 * unit, 66 * unit)))
     }
 }
 
 enum class Tab(val title: String) { Library("Library"), Eq("EQ"), Search("Search"), Menu("Menu") }
 
+/** How far something has come, as a lit strip in a slot. */
 @Composable
-fun BottomBar(current: Tab?, onTab: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    val s = LocalSkin.current
-    Column(modifier.fillMaxWidth().background(s.bar)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(s.line))
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 10.dp)) {
-            Tab.entries.forEach { t ->
-                Cell({ onTab(t) }) { Txt(t.title, body(14, if (t == current) (if (t == Tab.Eq) s.warm else s.accent) else s.text, FontWeight.SemiBold)) }
-            }
-        }
+fun Progress(part: Float, modifier: Modifier = Modifier) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    Canvas(modifier.fillMaxWidth().height(82.u)) {
+        val y = size.height / 2
+        drawRoundRect(SlotDark, Offset(15 * unit, y - 26 * unit), Size(size.width - 30 * unit, 52 * unit), CornerRadius(26 * unit))
+        drawLine(DarkSkin.accent, Offset(44 * unit, y), Offset(44 * unit + (size.width - 88 * unit) * part.coerceIn(0f, 1f), y), 12 * unit)
+        rim(a.rimSlotWide, Rect(Offset.Zero, size), unit)
     }
 }
 
+/** The four places of the app: a row at the bottom, or two by two beside a sideways screen. */
 @Composable
-fun RowScope.Cell(onClick: () -> Unit, content: @Composable () -> Unit) =
-    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick), Alignment.Center) { content() }
+fun BottomBar(current: Tab?, onTab: (Tab) -> Unit, modifier: Modifier = Modifier, square: Boolean = false) =
+    Column(modifier.fillMaxWidth()) {
+        Tab.entries.chunked(if (square) 2 else 4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.u)) {
+                row.forEach { t -> Push(t.title, { onTab(t) }, Modifier.weight(1f).height(maxOf(179.u, 48.dp)), if (t == current) Look.Chosen else Look.Plain, if (t == Tab.Eq) DarkSkin.warm else DarkSkin.accent) }
+            }
+        }
+    }
+
+/** A screen on the plate: its own content, the small player, and the four places. */
+@Composable
+fun Plate(tab: Tab?, onTab: (Tab) -> Unit, mini: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalWide.current) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.u)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), content = content)
+        Column(Modifier.weight(.46f).fillMaxHeight(), Arrangement.SpaceBetween) { mini(); BottomBar(tab, onTab, square = true) }
+    } else Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+        // While something is being typed, the room belongs to the words.
+        if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) { mini(); BottomBar(tab, onTab) }
+    }
+}
 
 fun clock(ms: Long): String {
     val t = max(0, ms) / 1000

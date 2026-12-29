@@ -65,7 +65,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
         val t = tone ?: return EqState()
         return EqState(t.on(K.Power), page, t.on(K.Parametric), t.sliders.map { it.first }, t.sliders.map { it.second.toFloat() },
             t.bands.mapIndexed { i, b -> BandView(Shapes[b[0].toInt()], Sides[b[1].toInt()], b[3], b[4].toFloat(), b[5].toFloat(), BandColors[i % BandColors.size], b[2] != 0.0, i in locked, b[0].toInt() in 3..5) },
-            t[K.Preamp].toFloat(), t.preset.ifEmpty { "Presets" }, t.changed, curve, bars, t.on(K.Limiter), limiting)
+            t[K.Preamp].toFloat(), t.preset.ifEmpty { "Presets" }, t.changed, curve, bars, t.on(K.Limiter), limiting, Core.device.name)
     }
 
     override fun power(on: Boolean) = turn(K.Power, if (on) 1.0 else 0.0)
@@ -157,24 +157,24 @@ private val ms = { v: Double -> if (v < 10) "%.1f ms".format(v) else "${v.roundT
 private fun Section(m: EqModel, title: String, on: K?, dials: List<Dial>, extra: @Composable () -> Unit = {}) {
     val s = LocalSkin.current
     val t = m.tone ?: return
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(title, body(16, s.text, FontWeight.SemiBold), Modifier.weight(1f))
+    Panel(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(start = 24.u, end = 24.u, top = 20.u, bottom = 36.u)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.u), verticalAlignment = Alignment.CenterVertically) {
+            Txt(title, body(16, s.text, FontWeight.Bold), Modifier.weight(1f))
             extra()
-            if (on != null) Toggle(t.on(on), title, { m.flip(on) }, tint = s.warm)
+            if (on != null) Toggle(t.on(on), title, { m.flip(on) })
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             dials.forEach { d ->
                 val v = t[d.k]
-                Knob(d.name, d.shown(v), d.turn(v), { m.turn(d.k, d.value(it)) }, Modifier.width(84.dp), from = if (d.least < 0 && d.most > 0) d.turn(0.0) else 0f,
+                Knob(d.name, d.shown(v), d.turn(v), { m.turn(d.k, d.value(it)) }, Modifier.width(maxOf(350.u, 84.dp)),
                     onReset = { m.turn(d.k, d.standard) }, onType = { m.ask(d.name, v * (if (d.shown === pct) 100 else 1)) { x -> m.turn(d.k, x / (if (d.shown === pct) 100 else 1)) } })
             }
         }
-    }
+    } }
 }
 
 @Composable
-fun TonePage(m: EqModel) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+fun TonePage(m: EqModel) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     val s = LocalSkin.current
     Section(m, "Bass and treble", K.ToneOn, listOf(
         Dial("Bass", K.Bass, -22.5, 22.5, shown = db), Dial("Bass point", K.BassFreq, 20.0, 250.0, true, 90.0, freq), Dial("Bass width", K.BassWidth, .1, 2.0, false, .8) { "%.2f".format(it) },
@@ -186,14 +186,14 @@ fun TonePage(m: EqModel) = Column(Modifier.fillMaxSize().verticalScroll(remember
     }
     Section(m, "Stereo", null, listOf(Dial("Balance", K.Balance, -1.0, 1.0) { if (abs(it) < .005) "Center" else (if (it < 0) "Left " else "Right ") + "${(abs(it) * 100).roundToInt()}%" }, Dial("Widen", K.Expand, 0.0, 1.0, shown = pct))) {
         Txt("Mono", body(14, s.soft), Modifier.padding(end = 6.dp))
-        Toggle(m.tone?.on(K.Mono) == true, "Mono", { m.flip(K.Mono) }, tint = s.warm)
+        Toggle(m.tone?.on(K.Mono) == true, "Mono", { m.flip(K.Mono) })
     }
 }
 
 @Composable
-fun ReverbPage(m: EqModel, show: (Over) -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+fun ReverbPage(m: EqModel, show: (Over) -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     Section(m, "Reverb", K.ReverbOn, listOf(
         Dial("Mix", K.Mix, 0.0, 1.0, false, .25, pct), Dial("Size", K.Size, 0.0, 1.0, false, .5, pct), Dial("Length", K.Fade, 0.0, 1.0, false, .45, pct), Dial("Damp", K.Damp, 0.0, 1.0, false, .4, pct),
         Dial("Darken", K.Filter, 0.0, 1.0, false, .2, pct), Dial("Pre-delay", K.PreDelay, 0.0, 1.0, false, .1) { "${(it * 250).roundToInt()} ms" }, Dial("Delay mix", K.PreDelayMix, 0.0, 1.0, false, 1.0, pct)))
-    Push("Rooms", { show(Over.Menu("Rooms", choices = Native.ask(Do.Reverbs).list { s() }.map { n -> Choice(n) { Native.ask(Do.LoadReverb, Pack().s(n)); m.read() } })) }, Modifier.fillMaxWidth().padding(vertical = 14.dp))
+    Push("Rooms", { show(Over.Menu("Rooms", choices = Native.ask(Do.Reverbs).list { s() }.map { n -> Choice(n) { Native.ask(Do.LoadReverb, Pack().s(n)); m.read() } })) }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
 }
