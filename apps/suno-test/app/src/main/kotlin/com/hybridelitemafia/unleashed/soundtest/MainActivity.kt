@@ -6,7 +6,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -46,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var limit: TextView
     private lateinit var preset: Button
     private lateinit var way: Button
+    private lateinit var permit: Button
+    private lateinit var helper: Helper
     private lateinit var inBar: Bar
     private lateinit var outBar: Bar
     private var ears = "not answered"
@@ -56,6 +60,13 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (!Live.running) Muter(this).release()  // puts the volumes back if the phone stopped us halfway
+        helper = Helper(this) { r ->
+            say(when (r) {
+                Helper.Result.GIVEN -> "Done. This phone now lets us find the picked app's own sound and mute only that. If it still plays doubled, restart the phone once."
+                Helper.Result.REFUSED -> "You said no, so nothing changed."
+                Helper.Result.FAILED -> "It did not work, and nothing changed. Check that Shizuku says it is running, then try again."
+            })
+        }
         setContentView(build())
         findApps()
         intent.getStringExtra("way")?.let { w -> Live.way = MuteWay.valueOf(w) }  // used by the automatic test
@@ -102,6 +113,8 @@ class MainActivity : Activity() {
         page.put(preset, height = dp(52))
         way = button("") { choice("How to mute the original", ways, Live.way.ordinal) { Live.way = MuteWay.entries[it] } }
         page.put(way, height = dp(52))
+        permit = button("") { askPermit() }
+        page.put(permit, height = dp(52))
         page.put(text(17f, bold = true).apply { text = "What do you hear?" }, 20)
         page.put(LinearLayout(this).apply {
             val each = { LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) } }
@@ -127,6 +140,29 @@ class MainActivity : Activity() {
     private fun choice(title: String, names: Array<String>, now: Int, done: (Int) -> Unit) {
         AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names, now) { d, i -> done(i); d.dismiss(); refresh() }.show()
     }
+
+    private fun say(words: String) { AlertDialog.Builder(this).setMessage(words).setPositiveButton("OK", null).show() }
+
+    /** One step at a time: get the helper app, start it, then ask. */
+    private fun askPermit() {
+        val d = AlertDialog.Builder(this).setTitle("One-time permission").setNegativeButton("Close", null)
+        when {
+            Helper.given(this) -> return say("Already given. Nothing more to do.")
+            Helper.running() -> return helper.ask()
+            Helper.installed(this) -> d.setMessage("Shizuku is installed but not running. Open it, follow its steps for \"Start via Wireless debugging\", then come back and press this button again.")
+                .setPositiveButton("Open Shizuku") { _, _ -> packageManager.getLaunchIntentForPackage(Helper.APP)?.let(::startActivity) }
+            else -> d.setMessage("This lets us mute only the app you pick. It needs a free app called Shizuku, just this once. Install it, then come back and press this button again.")
+                .setPositiveButton("Get Shizuku") { _, _ ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${Helper.APP}")))
+                    } catch (_: ActivityNotFoundException) {
+                        say("No app store on this phone.")
+                    }
+                }
+        }
+        d.show()
+    }
+    override fun onDestroy() { helper.close(); super.onDestroy() }
 
     // ---- Picking and starting ----
     private fun findApps() {
@@ -209,6 +245,7 @@ class MainActivity : Activity() {
         delay.show(delayText)
         start.show(if (Live.running) "Stop" else "Start")
         preset.show("Sound: ${presets[Live.preset]}")
+        permit.show(if (Helper.given(this)) "One-time permission: given" else "Give one-time permission")
         way.show("Mute: ${ways[Live.way.ordinal]}")
         volumeControlStream = if (Live.mutedBy == "volume swap") AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val m = if (Live.running) SoundService.meters() else floatArrayOf(-120f, -120f, 0f, 0f)
@@ -228,12 +265,12 @@ class MainActivity : Activity() {
     private fun report(): String = String.format(
         Locale.US,
         "App: %s\nSound came through: %s\nOriginal muted by: %s\nHeard once: %s\nDelay now %s, longest %.0f ms, our engine's part %.1f ms\n" +
-            "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s\nMute choice: %s, EQ %s, sound %s\nVolume: media %d, alarm %d",
+            "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s\nSound sessions found: %d\nMute choice: %s, EQ %s, sound %s\nVolume: media %d, alarm %d",
         Live.target.ifEmpty { "-" }, if (Live.heardAnySound) "yes" else "no", (if (Live.running) Live.mutedBy else Live.wasMutedBy).ifEmpty { "nothing" }, ears,
         if (Live.delayMs.isNaN()) "not measured" else String.format(Locale.US, "%.0f ms", Live.delayMs), Live.worstDelayMs, Live.engineMs,
         Live.gaps, Live.skips, Live.device.ifEmpty { "-" }, if (Live.specialPermission) "given" else "not given",
         Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE,
-        ways[Live.way.ordinal], if (Live.eqOn) "on" else "off", presets[Live.preset],
+        Live.sessions, ways[Live.way.ordinal], if (Live.eqOn) "on" else "off", presets[Live.preset],
         volume(AudioManager.STREAM_MUSIC), volume(AudioManager.STREAM_ALARM),
     )
 

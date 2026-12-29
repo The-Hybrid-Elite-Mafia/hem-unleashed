@@ -10,3 +10,6 @@ No outside code is copied into `engine/dsp`.
 
 **To settle before any public release:** the headphone measurements behind AutoEq come from other people
 (oratory1990, crinacle, Rtings, Innerfidelity and more). Their own terms have not been checked yet.
+
+## Sound test app
+- Shizuku API 13.1.5 (`dev.rikka.shizuku:api` and `:provider`), MIT license. Used as a library, only to ask for the one-time permission.

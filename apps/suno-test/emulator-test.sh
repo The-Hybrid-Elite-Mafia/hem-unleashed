@@ -68,8 +68,12 @@ expect "media volume is back" "^8$" "$(media)"
 fi
 
 if want 3; then
-adb shell pm grant $APP android.permission.DUMP
+# The app's own granting code, run with the same shell rights the helper app gives it.
+adb unroot >/dev/null; sleep 2; adb wait-for-device
+adb shell "CLASSPATH=\$(pm path $APP | cut -d: -f2) app_process / $APP.GrantService" | sed 's/^/  /'
+adb root >/dev/null; sleep 2; adb wait-for-device
 round "3. Same, with the special permission: finds the session itself" ""
+expect "permission given by our own code" "Special permission: given" "$seen"
 expect "muted by session" "muted by: session [0-9]+" "$seen"
 fi
 

@@ -54,6 +54,7 @@ object Live {
     @Volatile var skips = 0
     @Volatile var mutedBy = ""          // right now; empty as soon as we stop
     @Volatile var wasMutedBy = ""       // in this run, kept for the results after Stop
+    @Volatile var sessions = 0           // of the picked app, found so far
     @Volatile var specialPermission = false
     @Volatile var othersPlaying = false
     @Volatile var eqOn = true
@@ -144,6 +145,7 @@ class SoundService : Service() {
 
     private fun mute(sessions: Set<Int>) {
         val way = Live.way
+        Live.sessions = sessions.size
         // Never mute an app before its sound has reached us, or a blocked app would just go silent.
         val ready = Live.heardAnySound
         val held = muter.muteSessions(if (ready && (way == MuteWay.AUTO || way == MuteWay.SESSION)) sessions else emptySet())
