@@ -152,7 +152,7 @@ class PlayerService : MediaBrowserService() {
             }
         }
         val title = n.streamTitle.ifEmpty { s?.title ?: "" }
-        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear", "text", "artist", "keys").map { Core.opt("widget.$it") }}"
+        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear", "text", "artist", "keys", "full").map { Core.opt("widget.$it") }}"
         if (key == shown) return
         shown = key
         HemWidget.draw(this, picture.second)
@@ -185,6 +185,8 @@ class PlayerService : MediaBrowserService() {
             5 -> Triple(n, "Shuffle: ${Core.now.shuffle.title}", R.drawable.ic_shuffle)
             6 -> Triple(n, "Back 10 seconds", R.drawable.ic_back10)
             7 -> Triple(n, "Forward 10 seconds", R.drawable.ic_forward10)
+            8 -> Triple(n, "Previous album or folder", R.drawable.ic_previous_list)
+            9 -> Triple(n, "Next album or folder", R.drawable.ic_next_list)
             else -> null
         }
     }

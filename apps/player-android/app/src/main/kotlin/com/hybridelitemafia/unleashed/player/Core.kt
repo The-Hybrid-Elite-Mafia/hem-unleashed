@@ -224,6 +224,8 @@ object Core {
             5 -> shuffle(if (now.shuffle == ShuffleMode.Off) ShuffleMode.Songs else ShuffleMode.Off)
             6 -> skip(-10_000)
             7 -> skip(10_000)
+            8 -> previousList()
+            9 -> nextList()
         }
     }
     fun shuffle(m: ShuffleMode) = tell(Do.Shuffle, Pack().i(m.ordinal))

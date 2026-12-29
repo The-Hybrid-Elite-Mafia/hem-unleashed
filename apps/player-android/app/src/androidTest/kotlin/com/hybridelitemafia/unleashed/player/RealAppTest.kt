@@ -51,6 +51,7 @@ class RealAppTest {
     }
     private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun shot(name: String) {
+        repeat(12) { rule.mainClock.advanceTimeBy(48); Thread.sleep(25) } // let the finished screen reach the glass
         val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -205,8 +206,8 @@ class RealAppTest {
         val was = Core.now.song
         press(2); until("two presses: next") { Core.now.song != was && Core.now.song != 0L }
         press(3); until("three presses: back") { Core.now.song == was }
-        // The widget really draws, in all three shapes.
-        rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small)) {
+        // The widget really draws, in every shape.
+        rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small, R.layout.widget_wide, R.layout.widget_cover)) {
             val v = HemWidget.view(app, l, null).apply(app, android.widget.FrameLayout(app))
             assertEquals(Core.song?.title, v.findViewById<android.widget.TextView>(R.id.w_title).text.toString())
         } }
@@ -237,7 +238,7 @@ class RealAppTest {
         tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Choose the buttons"); tap("Genres"); tap("Streams"); rule.mainClock.advanceTimeBy(500); shot("12-buttons")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         // Albums as big covers.
-        tap("Albums"); tap("Folders and list options", true); tap("Big covers"); sees("Test album"); rule.mainClock.advanceTimeBy(500); shot("13-covers")
+        tap("Albums"); tap("Folders and list options", true); tap("Big covers"); until("big covers") { Core.get("covers.Album") == "1" }; sees("Test album"); rule.mainClock.advanceTimeBy(500); shot("13-covers")
         // A search is remembered once something was chosen from it.
         tap("Search"); rule.onNode(hasSetTextAction()).performTextReplacement("second"); sees("Second tone"); tap("Play all"); hideKeys()
         until("the search in the list") { Core.get("search.last").contains("second") }
@@ -269,6 +270,7 @@ class RealAppTest {
         tap("Library"); tap("Artists"); tap("Tester"); sees("Test album"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("15-artist")
         // Other buttons on the player, and they work.
         tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Buttons on the player")); tap("Buttons on the player")
+        rule.runOnUiThread { Core.message = null } // it would lie over the lowest rows
         tap("Sleep"); tap("Shuffle"); tap("Lyrics"); tap("Queue")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Speed")); tap("Speed")
         until("four buttons") { Core.get("player.keys") == "repeat,lyrics,queue,speed" }
@@ -289,7 +291,20 @@ class RealAppTest {
             val v = HemWidget.view(app, R.layout.widget_row, null).apply(app, android.widget.FrameLayout(app))
             assertEquals("Forward 10 seconds", v.findViewById<android.view.View>(R.id.w_next).contentDescription)
             assertEquals(android.view.View.GONE, v.findViewById<android.view.View>(R.id.w_artist).visibility)
-            Core.setSetting("widget.keys", "0"); Core.setSetting("widget.artist", "1"); Core.set("player.keys", ""); Core.pause()
+            Core.setSetting("widget.keys", "0"); Core.setSetting("widget.artist", "1")
+            // Pictures of the shapes, drawn by the phone itself.
+            val art = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { for (y in 0 until 300) for (x in 0 until 300) setPixel(x, y, android.graphics.Color.rgb(x * 255 / 300, 90, y * 255 / 300)) }
+            val d = app.resources.displayMetrics.density
+            for ((name, layout, w, h) in listOf(listOf("row", R.layout.widget_row, 320, 70), listOf("wide", R.layout.widget_wide, 320, 120), listOf("tall", R.layout.widget_tall, 220, 280), listOf("cover", R.layout.widget_cover, 260, 280))) {
+                val box = android.widget.FrameLayout(app)
+                val shape = HemWidget.view(app, layout as Int, art).apply(app, box)
+                val pw = ((w as Int) * d).toInt(); val ph = ((h as Int) * d).toInt()
+                shape.measure(android.view.View.MeasureSpec.makeMeasureSpec(pw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(ph, android.view.View.MeasureSpec.EXACTLY)); shape.layout(0, 0, pw, ph)
+                for (b in listOf(R.id.w_prev, R.id.w_play, R.id.w_next)) shape.findViewById<android.view.View>(b).let { assertTrue("$name: a button is cut off", it.width >= 47 * d && it.height >= 47 * d) }
+                val b = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888); shape.draw(android.graphics.Canvas(b))
+                File(app.getExternalFilesDir(null), "widget-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+             Core.set("player.keys", ""); Core.pause()
         }
     }
 

@@ -558,6 +558,7 @@ private fun LyricsPlace(x: Screens, open: () -> Unit) {
         val size = Core.num("lyrics.size")
         fun menu(): Unit = x.menu("Lyrics", if (synced && shift != 0L) "The words come ${"%.1f".format(kotlin.math.abs(shift) / 1000f)} s ${if (shift > 0) "later" else "earlier"}" else "",
             if (synced) Choice("Words earlier", "Half a second") { move(-500); menu() } else null, if (synced) Choice("Words later", "Half a second") { move(500); menu() } else null,
+            if (synced) Choice("A touch earlier", "A tenth of a second") { move(-100); menu() } else null, if (synced) Choice("A touch later", "A tenth of a second") { move(100); menu() } else null,
             if (synced && shift != 0L) Choice("Back to the file's own timing") { move(0) } else null,
             if (size < 3) Choice("Bigger words") { Core.setSetting("lyrics.size", "${size + 1}") } else null, if (size > 0) Choice("Smaller words") { Core.setSetting("lyrics.size", "${size - 1}") } else null,
             Choice(if (Core.on("lyrics.middle")) "Words on the left" else "Words in the middle") { Core.setSetting("lyrics.middle", if (Core.on("lyrics.middle")) "0" else "1") },
