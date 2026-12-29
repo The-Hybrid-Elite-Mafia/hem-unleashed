@@ -355,6 +355,7 @@ private fun SubPage(at: Sub, x: Screens, phones: Int) {
             item { Words("HEM Unleashed EQ ${x.host.packageManager.getPackageInfo(x.host.packageName, 0).versionName}") }
             item { Words("Copyright 2026 Hybrid Elite Mafia. Free software under the GNU General Public License, version 3 or later. The artwork is all rights reserved.") }
             item { MenuRow("Source code", "github.com/The-Hybrid-Elite-Mafia/hem-unleashed") { x.host.open("https://github.com/The-Hybrid-Elite-Mafia/hem-unleashed") } }
+            item { Words("Made with these, thank you:") }
             for (f in x.host.assets.list("licenses").orEmpty()) item { MenuRow(f.substringBeforeLast('.').replace('-', ' '), "License") { val t = x.host.assets.open("licenses/$f").use { String(it.readBytes()) }; x.over = Over.Facts(f.substringBeforeLast('.')) { t.split("\n\n").map { "" to it } } } }
         }
     }

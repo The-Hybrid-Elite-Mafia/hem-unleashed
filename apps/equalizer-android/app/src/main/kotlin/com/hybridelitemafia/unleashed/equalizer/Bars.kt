@@ -3,10 +3,7 @@ package com.hybridelitemafia.unleashed.equalizer
 
 import android.media.audiofx.Visualizer
 import androidx.compose.runtime.*
-import kotlin.math.hypot
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.pow
+import kotlin.math.*
 
 /** What the phone is really playing, by pitch, from the phone's own analyzer. It shows the shape, not how loud it is. No reading, no bars. */
 class Bars {
@@ -20,7 +17,7 @@ class Bars {
     /** Reads the phone once. Call it from the drawing loop while the curve is on screen. */
     fun read(count: Int) {
         val x = v ?: open() ?: return
-        val got = try { x.getFft(raw) == Visualizer.SUCCESS } catch (_: IllegalStateException) { false }
+        val got = try { x.getWaveForm(raw) == Visualizer.SUCCESS } catch (_: IllegalStateException) { false }
         if (!got) return close()
         levels = spread(raw, x.samplingRate / 1000, count)
     }
@@ -38,17 +35,49 @@ class Bars {
     fun close() { v?.release(); v = null; if (levels.isNotEmpty()) levels = FloatArray(0) }
 
     companion object {
-        /** The phone gives pairs of numbers, evenly spaced; the bars are spaced by pitch from 20 Hz to 20 kHz, 45 dB tall. */
-        fun spread(fft: ByteArray, rate: Int, count: Int): FloatArray {
-            val n = fft.size
+        /**
+         * wave: the newest bit of sound, 8 bits a step, 128 is silence. The phone can also hand out ready-made pitches, but those smear a
+         * single tone over all the lows, so we work them out here, with the ends of the bit faded. Bars go by pitch, 20 Hz to 20 kHz, 45 dB tall.
+         */
+        fun spread(wave: ByteArray, rate: Int, count: Int): FloatArray {
+            val n = wave.size
+            val re = DoubleArray(n) { ((wave[it].toInt() and 255) - 128) / 128.0 * (.5 - .5 * cos(2 * PI * it / n)) }
+            val im = DoubleArray(n)
+            fft(re, im)
+            val level = DoubleArray(n / 2) { hypot(re[it], im[it]) * 4 / n }
             val step = rate.toDouble() / n
-            fun size(k: Int) = if (k <= 0) 0.0 else if (k >= n / 2) kotlin.math.abs(fft[1].toDouble()) else hypot(fft[2 * k].toDouble(), fft[2 * k + 1].toDouble())
             return FloatArray(count) { i ->
                 val from = 20 * 1000.0.pow(i / count.toDouble()) / step
                 val to = 20 * 1000.0.pow((i + 1) / count.toDouble()) / step
-                var m = 0.0
-                for (k in Math.round(from).toInt()..max(Math.round(from).toInt(), Math.round(to).toInt() - 1)) m = max(m, size(k))
-                if (m < 1) 0f else ((20 * log10(m / 128) + 45) / 45).toFloat().coerceIn(0f, 1f)
+                // Down low several bars share one reading, so go smoothly from one to the next; up high take the loudest inside the bar.
+                fun at(x: Double): Double { val k = x.toInt().coerceIn(0, n / 2 - 2); val f = (x - k).coerceIn(0.0, 1.0); return level[k] * (1 - f) + level[k + 1] * f }
+                var m = at((from + to) / 2)
+                for (k in ceil(from).toInt()..min(to.toInt(), n / 2 - 1)) m = max(m, level[k])
+                if (m < 1e-4) 0f else ((20 * log10(m) + 45) / 45).toFloat().coerceIn(0f, 1f)
+            }
+        }
+
+        /** In place; the size is a power of two. */
+        private fun fft(re: DoubleArray, im: DoubleArray) {
+            val n = re.size
+            var j = 0
+            for (i in 1 until n) {
+                var bit = n shr 1
+                while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+                j = j xor bit
+                if (i < j) { val t = re[i]; re[i] = re[j]; re[j] = t; val u = im[i]; im[i] = im[j]; im[j] = u }
+            }
+            var size = 2
+            while (size <= n) {
+                for (k in 0 until size / 2) {
+                    val c = cos(-2 * PI * k / size); val s = sin(-2 * PI * k / size)
+                    for (a in k until n step size) {
+                        val b = a + size / 2
+                        val x = re[b] * c - im[b] * s; val y = re[b] * s + im[b] * c
+                        re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y
+                    }
+                }
+                size *= 2
             }
         }
     }

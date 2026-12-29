@@ -99,7 +99,7 @@ fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: Stri
     BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(s.warm),
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (lines > 1) ImeAction.Default else if (done != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (done != null) KeyboardActions(onDone = { done() }) else KeyboardActions.Default,
-        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { inner() } } })
+        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { if (value.text.isEmpty()) Txt(label, body(15, s.soft)); inner() } } })
     if (focus) LaunchedEffect(Unit) { f.requestFocus() }
 }
 

@@ -134,6 +134,35 @@ class RealSoundTest {
         assertEquals("a 10 dB boost comes through whole at low volume", 10.0, up, .7)
     }
 
+    /** The whole app at work on another app: needs the stand-in music app from apps/suno-test/tone on the phone. */
+    @Test fun onlyThePickedApp() {
+        val i = InstrumentationRegistry.getInstrumentation()
+        val tone = "com.hybridelitemafia.unleashed.tone"
+        Assume.assumeTrue("the stand-in music app is on this phone", try { i.targetContext.packageManager.getPackageInfo(tone, 0); true } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false })
+        fun shell(c: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(i.uiAutomation.executeShellCommand(c)).use { String(it.readBytes()) }
+        fun until(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 30_000; while (!f()) { assertTrue("$what: ${Store.now}", System.currentTimeMillis() < end); Thread.sleep(200) } }
+        fun change(f: (Saved) -> Saved) = i.runOnMainSync { Store.change(f) }
+        i.runOnMainSync { Store.start(i.targetContext) }
+        val quieter = Sound(sliders = Sound().sliders.map { (hz, _) -> hz to -8.0 })
+        change { Saved(everything = false, limiter = false, suggest = false, sound = quieter) }
+        shell("am start -W -n com.hybridelitemafia.unleashed.equalizer/.MainActivity")
+        try {
+            shell("am start -W -n $tone/.ToneActivity --ez announce true")
+            until("the app shows up by itself") { tone in Store.saved.apps }
+            assertFalse("a new app starts off", Store.saved.apps[tone]!!.on && Store.now.attached)
+            val flat = read().rms
+            change { it.copy(apps = it.apps.mapValues { a -> a.value.copy(on = true) }) }
+            until("we sit on it") { Store.now.attached && Store.now.taken }
+            assertEquals("picked app is changed", -8.0, read().rms - flat, .7)
+            change { it.copy(presets = listOf(Preset("Its own", Sound(sliders = Sound().sliders.map { (hz, _) -> hz to -3.0 }), true)), apps = it.apps.mapValues { a -> a.value.copy(preset = "Its own") }) }
+            until("its own preset") { abs(read().rms - flat + 3) < .4 }  // a slow phone needs a moment to take every point
+            assertEquals("and it stays", -3.0, read().rms - flat, .4)
+            change { it.copy(on = false) }
+            until("we let go") { !Store.now.attached }
+            assertEquals("off leaves it alone", 0.0, read().rms - flat, .4)
+            Log.i("HEMSOUND", "one app: picked, own preset and off all measured")
+        } finally { shell("am start -W -n $tone/.ToneActivity --ez stop true"); change { Saved() } }
+    }
     /** Played for tests/check_wav.py, which listens to what the virtual phone's speaker really gets. Works on everything (0), then on one app. */
     @Test fun forTheRecording() {
         val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

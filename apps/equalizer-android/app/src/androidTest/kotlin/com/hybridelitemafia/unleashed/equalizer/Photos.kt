@@ -33,7 +33,7 @@ class Photos {
 
     private fun ui(f: com.hybridelitemafia.unleashed.equalizer.ui.Screens.() -> Unit) = app.runOnUiThread { app.screens.f() }
     private fun shot(name: String) {
-        Thread.sleep(2500)
+        Thread.sleep(6000) // a virtual phone draws slowly
         val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         File(folder, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -46,7 +46,7 @@ class Photos {
             play()
             val end = System.currentTimeMillis() + 40_000
             while (!(Store.now.playing && Store.now.taken && app.bars.levels.isNotEmpty())) { check(System.currentTimeMillis() < end) { "never started: ${Store.now}" }; Thread.sleep(200) }
-            Thread.sleep(4000)
+            Thread.sleep(8000)
             shot("01-eq")
             ui { page(EqPage.Tone) }; shot("02-tone")
             ui { page(EqPage.Comp); Store.change { it.copy(squeeze = Squeeze(on = true, gain = 6.0)) } }; shot("03-compressor")
