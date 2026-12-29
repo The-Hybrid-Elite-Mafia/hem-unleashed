@@ -1,0 +1,54 @@
+name: equalizer-engine
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S engine/dsp -B build
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure --verbose -j 4
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S engine/dsp -B build -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=26 -DANDROID_STL=c++_static -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build --parallel 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ matrix.abi }}
+          path: build/hem_dsp_tests
+          retention-days: 3
+  android-arm-run:
+    needs: android
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-arm64-v8a
+      - run: chmod +x hem_dsp_tests && ./hem_dsp_tests
+  headphones:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S engine/dsp -B build && cmake --build build --parallel 4
+          engine/dsp/tools/fetch_headphones.sh "$RUNNER_TEMP/autoeq"
+          build/hem_pack_headphones "$RUNNER_TEMP/autoeq/results" "$(cat "$RUNNER_TEMP/autoeq/commit.txt")" headphones.bin
+          build/hem_dsp_tests list headphones.bin "$RUNNER_TEMP/autoeq/results"
