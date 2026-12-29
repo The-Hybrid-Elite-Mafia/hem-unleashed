@@ -27,7 +27,7 @@ enum class Do {
     Shape, Cover, Lyrics, Duck, Backup, Restore,
     RenamePreset, ExportPresets, ImportPresets, Assign, Assigned, Device,
     PhonesLoad, PhonesFind, PhonesSuggest, PhonesUse, Tags, WriteTags,
-    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest,
+    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest, PlaceOf,
 }
 
 class PlayerProblem(message: String) : Exception(message)

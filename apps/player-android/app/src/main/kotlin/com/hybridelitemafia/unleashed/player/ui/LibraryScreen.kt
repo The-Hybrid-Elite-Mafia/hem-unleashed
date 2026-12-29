@@ -2,6 +2,7 @@
 package com.hybridelitemafia.unleashed.player.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -10,6 +11,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -26,6 +28,7 @@ data class LibraryState(
     val count: Int = 0, val row: (Int) -> SongRow? = { null },
     val playingId: Long? = null, val picked: Set<Int> = emptySet(), val picking: Boolean = false,
     val empty: String = "", val note: String? = null,
+    val covers: Boolean = false, val letters: Boolean = false, // groups as big covers; a strip with letters to jump to
 )
 
 interface LibraryActions {
@@ -41,6 +44,8 @@ interface LibraryActions {
     fun select() {}
     fun pickedMenu() {}
     fun options() {}
+    /** The place in the list where a letter starts. */
+    suspend fun letter(c: Char): Int = 0
 }
 
 @Composable
@@ -49,10 +54,10 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
     Plate(Tab.Library, player::tab, { MiniPlayer(p, player, onOpenPlayer) }) {
         if (l.groups.isEmpty()) TitleRow(l.title, l.detail, if (l.back) act::back else null) { RoundKey(Icons.more, "Folders and list options", act::options) }
         else l.groups.chunked(if (LocalWide.current) 8 else 4).forEachIndexed { r, row ->
-            val wide = LocalWide.current
+            val wide = LocalWide.current; val n = if (wide) 8 else 4
             Row(horizontalArrangement = Arrangement.spacedBy(if (wide) 2.u else 8.u)) {
-                row.forEachIndexed { c, name -> Push(name, { act.group(r * 4 + c) }, Modifier.weight(1f), if (r * 4 + c == l.group) Look.Chosen else Look.Plain, size = 13) }
-                if (!wide) repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                row.forEachIndexed { c, name -> Push(name, { act.group(r * n + c) }, Modifier.weight(1f), if (r * n + c == l.group) Look.Chosen else Look.Plain, size = 13) }
+                if (!wide) if (l.groups.size > n) repeat(n - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(end = 8.u), Arrangement.spacedBy(8.u), Alignment.CenterVertically) {
@@ -68,8 +73,15 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
         }
         l.note?.let { Txt(it, body(13, s.warm), Modifier.fillMaxWidth().padding(horizontal = 24.u, vertical = 4.dp)) }
         Glass(Modifier.fillMaxWidth().weight(1f).padding(top = 14.u)) {
-            LazyColumn(Modifier.fillMaxSize(), state) {
-                items(l.lines, key = { "g" + it.key }) { GroupRowLine(it, act) }
+            val across = if (LocalWide.current) 5 else 3
+            val strip = l.letters && l.count + l.lines.size > 24
+            LazyColumn(Modifier.fillMaxSize().padding(end = if (strip) Strip else 0.dp), state) {
+                if (l.covers) items(l.lines.chunked(across), key = { "c" + it[0].key }) { row ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.u, vertical = 10.u), Arrangement.spacedBy(14.u)) {
+                        row.forEach { GroupTile(it, act, Modifier.weight(1f)) }
+                        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                } else items(l.lines, key = { "g" + it.key }) { GroupRowLine(it, act) }
                 items(l.count) { i ->
                     val row = l.row(i)
                     if (row == null) Spacer(Modifier.fillMaxWidth().height(Pic[LocalLine.current] + Gap[LocalLine.current] * 2 + 1.dp))
@@ -77,7 +89,48 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
                 }
                 if (l.count == 0 && l.lines.isEmpty() && l.empty.isNotEmpty()) item { BasicTextBlock(l.empty, Modifier.padding(16.dp)) }
             }
+            if (strip) Letters(act, state, if (l.covers && l.lines.isNotEmpty()) across else 1)
         }
+    }
+}
+
+private val Strip = 24.dp
+
+/** Slide a finger down the letters to run through a long list. */
+@Composable
+private fun BoxScope.Letters(act: LibraryActions, state: LazyListState, across: Int) {
+    val s = LocalSkin.current
+    var at by remember { mutableStateOf<Char?>(null) }
+    val go by rememberUpdatedState(act)
+    LaunchedEffect(at) { at?.let { state.scrollToItem(go.letter(it) / across) } }
+    BoxWithConstraints(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(Strip + 4.dp).padding(vertical = 26.u)
+        .semantics { contentDescription = "Jump to a letter" }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                fun mark(y: Float) { at = Abc[(y / size.height * Abc.length).toInt().coerceIn(0, Abc.length - 1)] }
+                val d = awaitFirstDown(); d.consume(); mark(d.position.y)
+                while (true) { val e = awaitPointerEvent().changes.first(); e.consume(); if (!e.pressed) break; mark(e.position.y) }
+                at = null
+            }
+        }, Alignment.CenterEnd) {
+        // As many letters as fit; the ones between them can still be reached.
+        val step = maxOf(1, kotlin.math.ceil(Abc.length * 13.dp.value / maxHeight.value).toInt())
+        Column(Modifier.fillMaxHeight().width(Strip), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
+            for (c in Abc.filterIndexed { i, _ -> i % step == 0 }) Txt("$c", body(10, if (c == at) s.accent else s.soft, FontWeight.SemiBold))
+        }
+    }
+    at?.let { Glass(Modifier.align(Alignment.Center).size(260.u), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxSize(), Alignment.Center) { Txt("$it", body(38, s.accent, FontWeight.Bold)) } } }
+}
+private const val Abc = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/** An album, artist or other group as a big cover with its name below. */
+@Composable
+private fun GroupTile(g: GroupLine, act: LibraryActions, modifier: Modifier) {
+    val s = LocalSkin.current
+    Column(modifier.combinedClickable(onLongClickLabel = "Menu for ${g.title}", onLongClick = { act.lineMenu(g) }) { act.open(g) }) {
+        Cover(g.art, Modifier.fillMaxWidth().aspectRatio(1f), small = false)
+        Txt(g.title, body(13, s.text, FontWeight.SemiBold), Modifier.padding(top = 3.dp))
+        Txt(g.detail, body(11, s.soft))
     }
 }
 

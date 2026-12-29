@@ -152,6 +152,8 @@ public:
     void setNameRules(const NameRules&);  // remembered
     NameRules nameRules() const;
     std::vector<int64_t> songIds(const ListRef&) const;
+    // The first place in a list sorted by title whose title starts with this letter or a later one.
+    int placeOf(const ListRef&, char letter) const;
     std::vector<Song> songs(std::span<const int64_t> ids) const;  // same order; unknown ids are left out
     std::optional<Song> song(int64_t id) const;
     std::optional<Song> songByUri(const std::string& uri) const;

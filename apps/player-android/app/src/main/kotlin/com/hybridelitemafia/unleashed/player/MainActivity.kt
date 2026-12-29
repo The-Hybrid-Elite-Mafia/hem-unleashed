@@ -57,6 +57,30 @@ class MainActivity : ComponentActivity() {
         Core.go { val r = Core.io { Core.roots() }; if (all !in r) Core.setRoots(r + all) else Core.scan(false) }
     }
 
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(::writeBackup) }
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::readBackup) }
+    private var parts = 0
+    fun backup(what: Int) { parts = what; saveBackup.launch("HEM Unleashed ${java.time.LocalDate.now()}.hembackup") }
+    fun restore(what: Int) { parts = what; openBackup.launch(arrayOf("*/*")) }
+    fun writeBackup(to: Uri, what: Int = parts) = Core.go {
+        Core.message = Core.io {
+            val f = java.io.File(cacheDir, "out.hembackup").also { it.delete() } // the player never writes over a file
+            try {
+                Native.ask(Do.Backup, Pack().s(f.path).i(what))
+                contentResolver.openOutputStream(to, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+                "Backup saved"
+            } catch (e: java.io.IOException) { "Could not save: ${e.message}" } finally { f.delete() }
+        }
+    }
+    fun readBackup(from: Uri, what: Int = parts) = Core.go {
+        val f = java.io.File(cacheDir, "in.hembackup")
+        try {
+            val got = Core.io { contentResolver.openInputStream(from)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; Native.ask(Do.Restore, Pack().s(f.path).i(what)).i() }
+            Core.reread()
+            Core.message = "Your backup is back" + if (got and 64 != 0) ". From another phone? Then add your music folders again" else ""
+        } catch (e: java.io.IOException) { Core.message = "Could not read it: ${e.message}" } finally { f.delete() }
+    }
+
     fun pickPicture(done: (ByteArray) -> Unit) { pictureDone = done; openPicture.launch("image/*") }
 
     /** Where each song's file may be changed (or deleted), after asking the phone. Null when the listener said no. */

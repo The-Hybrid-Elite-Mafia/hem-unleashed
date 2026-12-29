@@ -360,7 +360,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf,
 };
 
 void act(int what, In& in, Out& o) {
@@ -537,7 +537,8 @@ void act(int what, In& in, Out& o) {
         }
         case kDuck: { const double v = in.d(); s.player().setDuck(float(v)); return; }
         case kBackup: { const auto path = in.s(); s.save(); need(lib.backup(path, unsigned(in.i()))); return; }
-        case kRestore: { const auto path = in.s(); auto r = lib.restore(path, unsigned(in.i())); need(r); o.i(*r); return s.listsChanged(); }
+        case kRestore: { const auto path = in.s(); auto r = s.restore(path, unsigned(in.i())); need(r); o.i(*r); return; }
+        case kPlaceOf: { const auto l = in.list(); o.i(lib.placeOf(l, char(in.i()))); return; }
         case kRenamePreset: { const auto from = in.s(); o.i(s.renamePreset(from, in.s())); return; }
         case kExportPresets: o.s(s.exportPresets(in.s())); return;
         case kImportPresets: { const auto name = in.s(); auto r = s.importPresets(name, playback::toUtf8(in.s())); need(r); o.i(int64_t(r->size())); for (const auto& n : *r) o.s(n); return; }

@@ -83,7 +83,7 @@ private fun Header(act: PlayerActions) = Row(Modifier.fillMaxWidth().padding(sta
 }
 
 @Composable
-private fun Stage(p: PlayerState, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier) {
+private fun Stage(p: PlayerState, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier, over = true) {
     if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
     else Cover(p.song?.art, Modifier.fillMaxSize(), small = false, line = false)
 }

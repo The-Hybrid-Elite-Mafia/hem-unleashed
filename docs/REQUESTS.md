@@ -25,3 +25,6 @@ How it goes together:
 - `BottomBar`, `Tab` and `Plate` name the player's four places; yours will differ. `Low` in `EqScreen.kt` shows the preamp panel.
 - The day counts from the day the app was installed, so the first day shows the owner's line. The switch is the option `look.quote`.
 - `Armor.chip = false` is needed when drawing pictures without a graphics chip (tests).
+
+**Take `ui/Armor.kt`, `ui/Parts.kt`, `ui/Sheets.kt`, `ui/LibraryScreen.kt` from the newest commit on `player`, not from the one above.** The look is the same, but parts now keep their
+finished picture (`Modifier.kept()`), which made frames up to 40% faster on the virtual phones. New there: `Glass(over = true)` for pictures, big covers, and a strip of letters.

@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -113,7 +114,12 @@ fun Page(title: String, back: (() -> Unit)?, tab: Tab, p: PlayerState, player: P
     Plate(tab, player::tab, { MiniPlayer(p, player, open) }) {
         TitleRow(title, back = back) { if (extra != null) Push(extra.first, extra.second, Modifier.width(300.u)) }
         top()
-        Glass(Modifier.weight(1f).fillMaxWidth()) { Column(Modifier.fillMaxSize(), content = content) }
+        // Whoever scrolls has stopped typing.
+        val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val quiet = remember(keys) { object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset { if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) keys?.hide(); return Offset.Zero }
+        } }
+        Glass(Modifier.weight(1f).fillMaxWidth().nestedScroll(quiet)) { Column(Modifier.fillMaxSize(), content = content) }
     }
 
 @Composable

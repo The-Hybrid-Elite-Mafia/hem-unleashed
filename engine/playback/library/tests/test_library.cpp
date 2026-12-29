@@ -348,6 +348,13 @@ TEST("library", "settings, bookmarks, shapes and everything survive a restart") 
     CHECK(!b.lib->get("look.skin"));
 }
 
+TEST("library", "jumping to a letter") {
+    Box r;
+    r.lib->addStream("http://a/1", "9 lives"), r.lib->addStream("http://a/2", "The Beat"), r.lib->addStream("http://a/3", "\u00c9toile"), r.lib->addStream("http://a/4", "zulu");
+    const ListRef l{.kind = Kind::Streams, .sort = Sort::Title};
+    CHECK(r.lib->songIds(l).size() == 4);
+    CHECK(r.lib->placeOf(l, 'A') == 1 && r.lib->placeOf(l, 'c') == 2 && r.lib->placeOf(l, 'E') == 2 && r.lib->placeOf(l, 'T') >= 2 && r.lib->placeOf(l, 'Z') == 3);
+}
 TEST("library", "backup comes back on another device, before or after its first scan") {
     Box b;
     fill(b);

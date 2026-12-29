@@ -96,6 +96,8 @@ public:
     playback::Result<library::ScanReport> scan(library::FileTree&, bool everything, const std::atomic<bool>* cancel,
                                                const std::function<void(const library::ScanProgress&)>& progress);
     Now now() const;
+    // Brings a backup back and uses it at once. Returns the parts that were in it.
+    playback::Result<unsigned> restore(const std::string& utf8Path, unsigned parts);
     void save();     // everything needed to carry on after a restart. Also done by itself while playing
     // 400 loudness values for the seek bar. Takes seconds the first time, then remembered. Not on the screen thread.
     std::vector<float> shape(int64_t song, const std::atomic<bool>* cancel = nullptr);

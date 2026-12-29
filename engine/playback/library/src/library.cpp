@@ -825,6 +825,16 @@ Result<void> Library::backup(const std::string& path, unsigned parts, const std:
     }
 }
 
+int Library::placeOf(const ListRef& r, char letter) const {
+    const auto ids = songIds(r);
+    const std::string want(1, char(letter | 32));
+    std::lock_guard l(p_->m);
+    const auto it = std::partition_point(ids.begin(), ids.end(), [&](int64_t id) {
+        auto q = p_->db("SELECT titleKey FROM songs WHERE id=?");
+        return (q.with(id).next() ? q.text(0) : std::string()) < want;
+    });
+    return int(it - ids.begin());
+}
 Result<unsigned> Library::restore(const std::string& path, unsigned want) {
     std::lock_guard l(p_->m);
     try {

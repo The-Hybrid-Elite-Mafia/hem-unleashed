@@ -203,23 +203,26 @@ fun DrawScope.key(a: Armor, p: Part, unit: Float, down: Boolean) {
     rim(r, Rect(Offset.Zero, size), unit)
 }
 
-/** Dark glass in a metal rim. What is inside may scroll; the light on the glass does not. */
+/** The light that falls on glass, `e` pixels in from the edge. */
+private fun DrawScope.light(e: Float, unit: Float) {
+    val w = size.width - 2 * e; val h = size.height - 2 * e
+    val p = Path().apply { moveTo(e, e + 30 * unit); lineTo(e + 30 * unit, e); lineTo(e + w * .5f, e); lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); lineTo(e + 30 * unit, e + h); lineTo(e, e + h - 30 * unit); close() }
+    drawPath(p, Brush.verticalGradient(listOf(Color.White.copy(alpha = .085f), Color.White.copy(alpha = .02f)), e, e + h))
+}
+
+/** Dark glass in a metal rim. What is inside may scroll; the light on the glass does not. `over`: the light also falls over what is inside, for pictures. */
 @Composable
-fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow, round: Int = 46, content: @Composable BoxScope.() -> Unit) {
+fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow, round: Int = 46, over: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val unit = LocalUnit.current
     val s = LocalGlass.current
     val m = (rim.margin - 4).roundToInt().u
     Box(modifier) {
         CompositionLocalProvider(LocalSkin provides s) {
-            Box(Modifier.matchParentSize().padding(m).clip(RoundedCornerShape(round.u)).background(Brush.verticalGradient(listOf(if (s.light) s.panel else Color(0xFF0C1016), s.well))))
+            Box(Modifier.matchParentSize().padding(m).kept().clip(RoundedCornerShape(round.u)).background(Brush.verticalGradient(listOf(if (s.light) s.panel else Color(0xFF0C1016), s.well))).drawBehind { if (!over) light(4 * unit, unit) })
             Box(Modifier.padding(m).clip(RoundedCornerShape(round.u)), content = content)
         }
-        val shine = remember { Path() }
-        Canvas(Modifier.matchParentSize().kept()) {
-            val e = rim.margin * unit
-            val w = size.width - 2 * e; val h = size.height - 2 * e
-            shine.rewind(); shine.moveTo(e, e + 30 * unit); shine.lineTo(e + 30 * unit, e); shine.lineTo(e + w * .5f, e); shine.lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); shine.lineTo(e + 30 * unit, e + h); shine.lineTo(e, e + h - 30 * unit); shine.close()
-            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = .085f), Color.White.copy(alpha = .02f)), e, e + h))
+        Canvas(Modifier.matchParentSize()) {
+            if (over) light(rim.margin * unit, unit)
             rim(rim, Rect(Offset.Zero, size), unit)
         }
     }

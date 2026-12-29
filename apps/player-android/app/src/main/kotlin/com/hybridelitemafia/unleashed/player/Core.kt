@@ -41,6 +41,8 @@ data class ListRef(val kind: Kind = Kind.AllSongs, val key: String = "", val sea
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
     fun text() = "${kind.ordinal}\t${sort.ordinal}\t${if (down) 1 else 0}\t${esc(key)}\t${esc(search)}"
 }
+/** Same order as `GroupSort` in library.h. */
+enum class GroupSort(val title: String) { Title("Name"), Artist("Artist"), Year("Year"), Songs("Number of songs"), Length("Length"), Added("Date added") }
 data class Group(val key: String, val title: String, val subtitle: String, val songs: Int, val groups: Int, val lengthMs: Long, val year: Int, val coverSong: Long)
 
 enum class Play { Stopped, Loading, Playing, Paused }
@@ -293,6 +295,8 @@ object Core {
     fun opt(id: String): String = opts[id] ?: ""
     fun on(id: String) = opt(id) == "1"
     fun num(id: String) = opt(id).toDoubleOrNull()?.toInt() ?: 0
+    /** After a backup came back. */
+    fun reread() = go { io { settings() }.forEach { opts[it.id] = it.value }; newCovers(); lists++; refresh(); scan(false) }
     fun setSetting(id: String, value: String) = go {
         opts[id] = withContext(inOrder) { Native.ask(Do.SetOption, Pack().s(id).s(value)); Native.ask(Do.Option, Pack().s(id)).s() }
         tell()

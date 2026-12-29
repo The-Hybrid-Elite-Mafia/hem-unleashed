@@ -154,6 +154,7 @@ class RealAppTest {
         tap("Search")
         rule.onNode(hasSetTextAction()).performTextInput("someone")
         sees("Third tone")
+        hideKeys()
         tap("Library"); tap("Artists"); sees("Someone"); tap("Tester"); sees("Second tone")
         rule.runOnUiThread { Core.pause() }
     }
@@ -215,6 +216,42 @@ class RealAppTest {
         tap("Library"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("7-big-lines")
         for ((k, v) in listOf("look.rate" to "0", "look.count" to "0", "look.color" to "0", "list.size" to "1", "list.number" to "0", "look.size" to "100")) rule.runOnUiThread { Core.setSetting(k, v) }
         rule.runOnUiThread { Core.pause() }
+    }
+
+    private fun hideKeys() = rule.runOnUiThread { androidx.core.view.WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime()) }
+
+    @Test fun e2_bookmarks_letters_searches_and_backup() {
+        val songs = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()) } }
+        fun first(c: Char) = Native.ask(Do.PlaceOf, Pack().s(ListRef(sort = Sort.Title).text()).i(c.code)).i()
+        assertEquals(0, first('A')); assertEquals(songs.size, first('Z'))
+        val s = songs.first { it.name == "2.wav" }
+        Native.ask(Do.Bookmark, Pack().l(s.id).l(7000).s("The good part").l(1_700_000_000))
+        rule.runOnUiThread { Core.changed() }
+        // The list of bookmarks plays from the marked place.
+        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Bookmarks"); sees("The good part"); shot("11-bookmarks")
+        tap("The good part")
+        until("the marked place") { Core.now.song == s.id && Core.now.play == Play.Playing && Core.now.positionMs in 7000..12_000 }
+        rule.runOnUiThread { Core.pause() }
+        // Which lists have a button.
+        tap("Library"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Choose the buttons"); tap("Genres"); tap("Streams"); shot("12-buttons")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        // Albums as big covers.
+        tap("Albums"); tap("Folders and list options", true); tap("Big covers"); sees("Test album"); rule.mainClock.advanceTimeBy(500); shot("13-covers")
+        // A search is remembered once something was chosen from it.
+        tap("Search"); rule.onNode(hasSetTextAction()).performTextReplacement("second"); sees("Second tone"); tap("Play all"); hideKeys()
+        until("the search in the list") { Core.get("search.last").contains("second") }
+        // Everything out to a file, changed, and back.
+        val file = java.io.File(app.cacheDir, "test.hembackup").also { it.delete(); it.createNewFile() }
+        rule.runOnUiThread { Core.setSetting("fade.cross", "7000"); rule.activity.writeBackup(android.net.Uri.fromFile(file), 127) }
+        until("the backup") { Core.message == "Backup saved" && file.length() > 1000 }
+        rule.runOnUiThread { Core.setSetting("fade.cross", "3000") }
+        until("the change") { Core.opt("fade.cross") == "3000" }
+        Native.ask(Do.Bookmarks).list { val id = l(); l(); l(); l(); s(); id }.forEach { Native.ask(Do.DropBookmark, Pack().l(it)) }
+        rule.runOnUiThread { rule.activity.readBackup(android.net.Uri.fromFile(file), 127) }
+        until("the backup to come back") { Core.opt("fade.cross") == "7000" && Native.ask(Do.Bookmarks).list { l(); l(); l(); l(); s() } == listOf("The good part") }
+        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Backup")); tap("Backup"); sees("Save a backup"); rule.mainClock.advanceTimeBy(500); shot("14-backup")
+        rule.runOnUiThread { Core.set("lists.shown", ""); Core.pause() }
     }
 
     @Test fun f_song_details_headphones_car_and_delete() {

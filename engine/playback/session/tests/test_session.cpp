@@ -405,6 +405,32 @@ TEST("session", "straight to a USB DAC only when one is there") {
     CHECK(r.until([&] { return out().driver == playback::Driver::Usb && out().followTrackRate && out().dsdDirect && out().format == playback::SampleFormat::DsdMsb8 && out().remasterDsdRate == playback::kDsd64 * 2; }));
     CHECK(!out().fullLevelOk && r.s->setOption("out.usbFull", "1") && r.until([&] { return out().fullLevelOk; }));
 }
+TEST("session", "a backup comes back while playing, and stays") {
+    Room r;
+    r.trio();
+    const auto file = (r.at / "my.hembackup").string();
+    r.s->setOption("fade.cross", "7000");
+    r.s->turn(Knob::Preamp, -6);
+    CHECK(r.s->savePreset("Mine"));
+    r.s->save();
+    NEED(r.s->library().backup(file, library::kEverything));
+    r.s->setOption("fade.cross", "3000");
+    r.s->turn(Knob::Preamp, 2);
+    CHECK(r.s->removePreset("Mine"));
+    r.s->playList(r.album());
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Playing; }));
+    const auto song = r.s->now().song;
+    NEED(r.s->restore(file, library::kEverything));
+    CHECK(r.s->option("fade.cross") == "7000");
+    CHECK(r.until([&] { return r.s->player().settings().fade.crossfadeMs == 7000; }));
+    NEAR(r.s->knob(Knob::Preamp), -6, 1e-6);
+    CHECK(!r.s->savePreset("") && r.s->loadPreset("Mine") && r.s->now().song == song);
+    r.close();
+    r.open();
+    CHECK(r.s->option("fade.cross") == "7000");
+    NEAR(r.s->knob(Knob::Preamp), -6, 1e-6);
+    CHECK(!r.s->restore((r.at / "music" / "One.flac").string(), library::kEverything));
+}
 TEST("session", "songs are measured, and the score gives its reasons") {
     Room r;
     r.trio();

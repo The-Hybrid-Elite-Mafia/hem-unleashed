@@ -176,6 +176,17 @@ struct Session::Impl {
         s.stream.bufferBytes = int(num("web.buffer") * (1 << 20));
         return s;
     }
+    void readOptions() {
+        for (auto& [k, v] : lib->settings("o."))
+            if (const auto* o = findOption(k.substr(2)); o && !(v.empty() && k.contains('@'))) values[k.substr(2)] = o->clean(v);
+    }
+    void readSound() {
+        if (const auto t = lib->get("sound")) {
+            std::string problem;
+            if (dsp::readLibrary(*t, eq, problem) && eq.hasSettings) tone = eq.settings;
+        }
+        presetName = lib->get("sound.preset").value_or("");
+    }
     void applyLibrary() {
         library::Limits l;
         library::NameRules n;
@@ -446,15 +457,10 @@ Result<std::unique_ptr<Session>> Session::open(const std::string& path, Host h) 
         p->host = std::move(h);
         if (!p->host.now) p->host.now = [] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); };
         p->lib = std::move(*lib);
-        for (auto& [k, v] : p->lib->settings("o."))
-            if (const auto* o = findOption(k.substr(2)); o && !(v.empty() && k.contains('@'))) p->values[k.substr(2)] = o->clean(v);
+        p->readOptions();
         p->order = std::make_unique<library::PlayOrder>(*p->lib);
         p->applyLibrary();
-        if (const auto t = p->lib->get("sound")) {
-            std::string problem;
-            if (dsp::readLibrary(*t, p->eq, problem) && p->eq.hasSettings) p->tone = p->eq.settings;
-        }
-        p->presetName = p->lib->get("sound.preset").value_or("");
+        p->readSound();
         p->sound->engine.setSettings(p->tone);
         p->player = std::make_unique<Player>(p->settings(), p->host.makeOutput);
         p->player->setProcessor(p->sound);
@@ -716,6 +722,35 @@ bool Session::setOption(const std::string& id, const std::string& value) {
         listsChanged();
     } else if (o->who == Option::For::Both || id.starts_with("out.")) p_->player->setSettings(std::move(s));
     return true;
+}
+
+playback::Result<unsigned> Session::restore(const std::string& path, unsigned parts) {
+    auto r = p_->lib->restore(path, parts);
+    if (!r) return r;
+    if (*r & library::kSettings) {
+        PlayerSettings s;
+        dsp::Settings tone;
+        {
+            std::lock_guard g(p_->m);
+            p_->values.clear();
+            p_->eq = {};
+            p_->before.reset();
+            p_->soundDirty = false;
+            p_->readOptions();
+            p_->readSound();
+            s = p_->settings();
+            tone = p_->tone;
+        }
+        p_->sound->engine.setSettings(tone);
+        p_->player->setSettings(std::move(s));
+        p_->player->setTempo(p_->num("play.tempo") / 100);
+        p_->applyLibrary();
+        p_->follow();
+        p_->say(Event::Sound);
+    }
+    save();  // the place in the song is this phone's own
+    listsChanged();
+    return r;
 }
 
 // ---- sound

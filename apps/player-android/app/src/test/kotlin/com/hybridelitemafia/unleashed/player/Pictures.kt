@@ -90,6 +90,9 @@ class Pictures {
     @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P, {}) }
     @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
     @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
+    private val many = List(60) { val c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[it * 26 / 60]; GroupLine("$it", "$c album ${it + 1}", "12 songs", songs[it % songs.size].art) }
+    @Test fun covers() = shot("phone-13-covers") { LibraryScreen(lib.copy(group = 1, count = 0, lines = many, covers = true, letters = true), L, now, P, {}) }
+    @Test fun letters() = shot("phone-14-letters") { LibraryScreen(lib.copy(group = 1, count = 0, lines = many, letters = true), L, now, P, {}) }
     @Test fun light() = shot("phone-5-light", LightSkin) { LibraryScreen(lib, L, now, P, {}) }
     @Test fun menu() = shot("phone-8-menu") { LibraryScreen(lib, L, now, P, {}); Overlay(Over.Menu(songs[0].title, songs[0].artist, listOf(Choice("Play next") {}, Choice("Add to the queue") {}, Choice("Songs shuffled", "Every song once", on = true) {}, Choice("Lists shuffled", on = false) {}, Choice("Delete from the phone", alarm = true) {}))) {} }
     @Test fun ask() = shot("phone-9-ask") { PlayerScreen(now, P); Overlay(Over.Ask("Save as", "My sound") { _, _ -> }) {} }
