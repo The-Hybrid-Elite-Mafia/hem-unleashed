@@ -1,0 +1,17 @@
+# The song library: finding, sorting and remembering music. Needs hem_playback and deps/sqlite.sh.
+set(HEM_SQLITE "${HEM_DEPS}/../sqlite" CACHE PATH "Folder made by deps/sqlite.sh")
+enable_language(C)
+add_library(hem_sqlite STATIC ${HEM_SQLITE}/sqlite3.c)
+target_include_directories(hem_sqlite SYSTEM PUBLIC ${HEM_SQLITE})
+target_compile_definitions(hem_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_DEPRECATED SQLITE_DEFAULT_MEMSTATUS=0)
+set_target_properties(hem_sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(hem_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+
+add_library(hem_library STATIC src/library.cpp src/play_order.cpp src/scan.cpp src/text.cpp)
+target_include_directories(hem_library PUBLIC include PRIVATE src)
+target_link_libraries(hem_library PUBLIC hem_playback PRIVATE hem_sqlite)
+target_compile_options(hem_library PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wshadow -Werror>)
+set_target_properties(hem_library PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
+if(WIN32)
+  target_compile_definitions(hem_library PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()

@@ -20,6 +20,12 @@ ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
 **Other projects read while building this:** none so far, only the public headers and documents of the parts above.
 
+## The song library
+
+| What | Used for | License |
+|---|---|---|
+| [SQLite](https://sqlite.org) 3.55.0 | the library database | public domain |
+
 ## The apps
 
 | What | Used for | License |

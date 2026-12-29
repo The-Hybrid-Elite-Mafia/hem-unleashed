@@ -1,0 +1,577 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <thread>
+
+#include "../../tests/test.h"
+#include "hem/library/play_order.h"
+
+using namespace hem;
+using namespace hem::library;
+namespace fs = std::filesystem;
+
+namespace {
+
+// A folder of its own for each test, gone afterwards.
+struct Box {
+    fs::path at;
+    std::unique_ptr<Library> lib;
+    std::unique_ptr<FileTree> tree = diskTree();
+    Box() {
+        static std::atomic<int> n{0};
+        at = fs::temp_directory_path() / ("hem-lib-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n));
+        fs::create_directories(at / "music");
+        open();
+    }
+    ~Box() {
+        lib.reset();
+        std::error_code e;
+        fs::remove_all(at, e);
+    }
+    void open() {
+        lib.reset();
+        auto r = Library::open((at / "lib.db").string());
+        CHECK(r.has_value());
+        if (r) lib = std::move(*r);
+    }
+    std::string root() const { return (at / "music").generic_string(); }
+    fs::path wav(const std::string& rel, double sec, const playback::TagEdit& t = {}) const {
+        const fs::path f = at / "music" / rel;
+        fs::create_directories(f.parent_path());
+        const uint32_t rate = 8000, data = uint32_t(sec * rate) * 2;
+        std::ofstream o(f, std::ios::binary);
+        const auto u32 = [&](uint32_t v) { o.write(reinterpret_cast<const char*>(&v), 4); };
+        const auto u16 = [&](uint16_t v) { o.write(reinterpret_cast<const char*>(&v), 2); };
+        o << "RIFF"; u32(36 + data); o << "WAVEfmt "; u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16); o << "data"; u32(data);
+        o << std::string(data, '\0');
+        o.close();
+        CHECK(playback::writeTags(f.string(), t).has_value());
+        return f;
+    }
+    void write(const std::string& rel, const std::string& text) const {
+        fs::create_directories((at / "music" / rel).parent_path());
+        std::ofstream(at / "music" / rel, std::ios::binary) << text;
+    }
+    ScanReport scan(ScanOptions o = {}) {
+        lib->setRoots({root()});
+        auto r = lib->scan(*tree, o);
+        CHECK(r.has_value());
+        return r ? *r : ScanReport{};
+    }
+    std::string titles(const std::vector<int64_t>& ids) const {
+        std::string s;
+        for (const auto& x : lib->songs(ids)) s += (s.empty() ? "" : ",") + x.title;
+        return s;
+    }
+    int64_t id(const std::string& title) const {
+        for (const auto& s : lib->songs(lib->songIds({}))) if (s.title == title) return s.id;
+        return 0;
+    }
+};
+playback::TagEdit tag(std::string title, std::string artist, std::string album, int track, int year = 2020, std::string genre = "Rock") {
+    playback::TagEdit t;
+    t.title = std::move(title), t.artist = std::move(artist), t.album = std::move(album), t.genre = std::move(genre);
+    t.track = track, t.year = year;
+    return t;
+}
+// Three albums, eight songs.
+void fill(Box& b) {
+    b.wav("One/01.wav", 1, tag("Alpha", "The Zebras", "One", 1));
+    b.wav("One/02.wav", 2, tag("Bravo", "The Zebras", "One", 2));
+    b.wav("One/10.wav", 3, tag("Charlie", "The Zebras", "One", 10));
+    b.wav("Two/a.wav", 1, tag("Delta", "Älpha", "Two", 1, 1999, "Jazz"));
+    b.wav("Two/b.wav", 1, tag("Echo", "Älpha", "Two", 2, 1999, "Jazz"));
+    b.wav("Two/Bonus/c.wav", 1, tag("Foxtrot", "Älpha", "Two", 3, 1999, "Jazz"));
+    b.wav("Three/x.wav", 1, tag("Golf 2", "Mid", "Three", 1, 2005));
+    b.wav("Three/y.wav", 1, tag("Golf 10", "Mid", "Three", 2, 2005));
+}
+bool same(const ScanReport& r, int added, int changed, int gone) {
+    if (r.added == added && r.changed == changed && r.gone == gone) return true;
+    std::printf("  scan said added %d changed %d gone %d\n", r.added, r.changed, r.gone);
+    return false;
+}
+
+}  // namespace
+
+TEST("library", "text is folded for search and sorted like a person would") {
+    CHECK(searchText("ÀÉîõü ŁÓDŹ Straße") == "aeiou lodz strasse");
+    CHECK(searchText("e\xCC\x81") == "e");
+    CHECK(searchText("ЖУК") == searchText("жук"));
+    CHECK(sortKey("The Beat") == "beat");
+    CHECK(sortKey("The") == "the");
+    CHECK(sortKey("Song 2") < sortKey("Song 10"));
+    CHECK(sortKey("007") == sortKey("7"));
+    CHECK(searchText("bad \xFF\xC3 bytes") == "bad  bytes");
+}
+
+TEST("library", "finds songs, reads names, and only reads again what changed") {
+    Box b;
+    fill(b);
+    b.write("One/cover.jpg", "x");
+    b.write("One/back.jpg", "x");
+    b.write("One/01.lrc", "[00:00.10]hello");
+    b.write("One/broken.mp3", "not music");
+    b.write("Hidden/.nomedia", "");
+    b.wav("Hidden/ring.wav", 1, tag("Ringtone", "", "", 0));
+    auto r = b.scan();
+    CHECK(same(r, 8, 0, 0));
+    CHECK(r.songs == 8);
+    CHECK(b.titles(b.lib->songIds({})) == "Alpha,Bravo,Charlie,Delta,Echo,Foxtrot,Golf 2,Golf 10");
+    const auto s = b.lib->song(b.id("Alpha"));
+    NEED(s);
+    CHECK(s->artist == "The Zebras" && s->album == "One" && s->year == 2020 && s->track == 1 && s->genre == "Rock");
+    NEAR(s->lengthMs, 1000, 5);
+    CHECK(s->type() == "WAV" && s->sampleRate == 8000);
+    CHECK(s->coverUri.ends_with("One/cover.jpg"));
+    CHECK(s->lyricsUri.ends_with("One/01.lrc"));
+    CHECK(same(b.scan(), 0, 0, 0));
+    b.wav("One/02.wav", 2.5, tag("Bravo two", "The Zebras", "One", 2));
+    fs::remove(b.at / "music/One/10.wav");
+    b.wav("One/11.wav", 1, tag("New", "The Zebras", "One", 11));
+    CHECK(same(b.scan(), 1, 1, 1));
+    CHECK(b.titles(b.lib->songIds({Kind::Album, b.lib->groups(Kind::Album)[0].key})) == "Alpha,Bravo two,New");
+    ScanOptions all;
+    all.everything = true;
+    CHECK(same(b.scan(all), 0, 8, 0));
+}
+
+TEST("library", "a song that moves or comes back keeps its likes and counts") {
+    Box b;
+    fill(b);
+    b.scan();
+    const int64_t a = b.id("Alpha"), d = b.id("Delta");
+    b.lib->like(a, 1);
+    b.lib->countPlay(a, 1000);
+    b.lib->setStars(d, 4);
+    fs::create_directories(b.at / "music/Else");
+    fs::rename(b.at / "music/One/01.wav", b.at / "music/Else/01.wav");
+    CHECK(same(b.scan(), 0, 1, 0));
+    CHECK(b.id("Alpha") == a);
+    CHECK(b.lib->song(a)->liked == 1 && b.lib->song(a)->plays == 1);
+    CHECK(b.lib->song(a)->uri.ends_with("Else/01.wav"));
+    fs::rename(b.at / "music/Two", b.at / "gone");
+    b.scan();
+    CHECK(b.id("Delta") == 0);
+    CHECK(b.lib->song(d)->missing);
+    fs::rename(b.at / "gone", b.at / "music/Two");
+    b.scan();
+    CHECK(b.id("Delta") == d && b.lib->song(d)->stars == 4);
+}
+
+TEST("library", "losing access to the whole folder changes nothing") {
+    Box b;
+    fill(b);
+    b.scan();
+    fs::rename(b.at / "music", b.at / "away");
+    auto r = b.scan();
+    CHECK(r.unreadableRoots.size() == 1 && r.gone == 0);
+    CHECK(b.lib->songIds({}).size() == 8);
+    fs::rename(b.at / "away", b.at / "music");
+}
+
+TEST("library", "lists, groups, folders and sorting") {
+    Box b;
+    fill(b);
+    b.scan();
+    auto& l = *b.lib;
+    const auto names = [&](Kind k, const std::string& q = {}, GroupSort s = GroupSort::Title, bool down = false) {
+        std::string o;
+        for (const auto& g : l.groups(k, q, s, down)) o += g.title + ":" + std::to_string(g.songs) + " ";
+        return o;
+    };
+    CHECK(names(Kind::Album) == "One:3 Three:2 Two:3 ");
+    CHECK(names(Kind::Album, "", GroupSort::Year) == "Two:3 Three:2 One:3 ");
+    CHECK(names(Kind::Album, "", GroupSort::Year, true) == "One:3 Three:2 Two:3 ");
+    CHECK(names(Kind::Album, "zebra") == "One:3 ");
+    CHECK(names(Kind::Artist) == "Älpha:3 Mid:2 The Zebras:3 ");
+    CHECK(names(Kind::Artist, "alp") == "Älpha:3 ");
+    CHECK(names(Kind::Genre) == "Jazz:3 Rock:5 ");
+    CHECK(names(Kind::Year) == "1999:3 2005:2 2020:3 ");
+    CHECK(names(Kind::Year, "199") == "1999:3 ");
+    CHECK(names(Kind::Folder) == "Bonus:1 One:3 Three:2 Two:2 ");
+    const auto top = l.foldersIn("");
+    NEED(top.size() == 1);
+    CHECK(top[0].songs == 8 && top[0].groups == 3);
+    const auto in = l.foldersIn(top[0].key);
+    NEED(in.size() == 3);
+    CHECK(in[2].title == "Two" && in[2].songs == 3 && in[2].groups == 1);
+    CHECK(b.titles(l.songIds({Kind::Folder, in[2].key})) == "Delta,Echo");
+    CHECK(b.titles(l.songIds({Kind::FolderTree, in[2].key})) == "Delta,Echo,Foxtrot");
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "zeb rav"})) == "Bravo");
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "golf 1"})) == "Golf 10");
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "100%"})).empty());
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "", Sort::Year, true})).starts_with("Charlie"));
+    CHECK(b.titles(l.songIds({Kind::AllSongs, "", "one", Sort::Length, true})) == "Charlie,Bravo,Alpha");
+    l.setLimits({500, 2500});
+    CHECK(b.titles(l.songIds({Kind::Long})) == "Charlie");
+    const auto c = l.counts();
+    CHECK(c.at(Kind::AllSongs) == 8 && c.at(Kind::Album) == 3 && c.at(Kind::Folder) == 4 && c.at(Kind::Playlist) == 0 && c.at(Kind::Long) == 1);
+}
+
+TEST("library", "likes, history and their limits") {
+    Box b;
+    fill(b);
+    b.scan();
+    auto& l = *b.lib;
+    const int64_t a = b.id("Alpha"), d = b.id("Delta"), e = b.id("Echo");
+    l.countPlay(d, 100);
+    l.countPlay(d, 200);
+    l.countPlay(a, 300);
+    l.countPlay(e, 50);
+    CHECK(b.titles(l.songIds({Kind::MostPlayed})) == "Delta,Alpha,Echo");
+    CHECK(b.titles(l.songIds({Kind::RecentlyPlayed})) == "Alpha,Delta,Echo");
+    l.setLimits({2});
+    CHECK(b.titles(l.songIds({Kind::MostPlayed})) == "Delta,Alpha");
+    CHECK(b.titles(l.songIds({Kind::MostPlayed, "", "", Sort::Title})) == "Alpha,Delta");
+    l.like(a, -1);
+    l.like(d, 1);
+    l.setStars(e, 5);
+    CHECK(b.titles(l.songIds({Kind::TopRated})) == "Delta,Echo");
+    CHECK(b.titles(l.songIds({Kind::LowRated})) == "Alpha");
+    l.resetStats();
+    CHECK(l.songIds({Kind::MostPlayed}).empty());
+    CHECK(l.song(d)->liked == 1);
+}
+
+TEST("library", "CUE sheets cut one file into songs") {
+    Box b;
+    b.wav("Mix/set.wav", 10, tag("Whole", "DJ", "", 0));
+    b.write("Mix/set.cue", "PERFORMER \"DJ\"\nTITLE \"The Set\"\nFILE \"set.wav\" WAVE\n TRACK 01 AUDIO\n  TITLE \"First\"\n  INDEX 01 00:00:00\n"
+                           " TRACK 02 AUDIO\n  TITLE \"Second\"\n  PERFORMER \"Guest\"\n  INDEX 01 00:04:00\n");
+    auto r = b.scan();
+    CHECK(same(r, 2, 0, 0));
+    const auto s = b.lib->songs(b.lib->songIds({}));
+    NEED(s.size() == 2);
+    CHECK(s[0].title == "First" && s[0].artist == "DJ" && s[0].album == "The Set" && s[0].endSec == 4 && s[0].lengthMs == 4000);
+    CHECK(s[1].title == "Second" && s[1].artist == "Guest" && s[1].startSec == 4);
+    NEAR(s[1].lengthMs, 6000, 5);
+    fs::remove(b.at / "music/Mix/set.cue");
+    b.scan();
+    CHECK(b.titles(b.lib->songIds({})) == "Whole");
+    ScanOptions none;
+    none.shortestMs = 20000;
+    b.scan(none);
+    CHECK(b.lib->songIds({}).empty());
+}
+
+TEST("library", "playlists: add, move a block, remove, sort, and hidden songs stay") {
+    Box b;
+    fill(b);
+    b.scan();
+    auto& l = *b.lib;
+    const int64_t A = b.id("Alpha"), B = b.id("Bravo"), C = b.id("Charlie"), D = b.id("Delta"), E = b.id("Echo");
+    const auto p = l.makePlaylist("Night");
+    NEED(p);
+    CHECK(!l.makePlaylist("Night"));
+    CHECK(!l.makePlaylist("  "));
+    l.addTo(*p, std::vector{A, B, C, D, E});
+    l.moveItems(*p, {0, 2}, 5);
+    CHECK(b.titles(l.items(*p)) == "Bravo,Delta,Echo,Alpha,Charlie");
+    l.moveItems(*p, {3, 4}, 1);
+    CHECK(b.titles(l.items(*p)) == "Bravo,Alpha,Charlie,Delta,Echo");
+    fs::rename(b.at / "music/Two", b.at / "gone");
+    b.scan();
+    CHECK(b.titles(l.items(*p)) == "Bravo,Alpha,Charlie");
+    l.removeItems(*p, {1});
+    l.addTo(*p, std::vector{A}, Library::Place::Start);
+    fs::rename(b.at / "gone", b.at / "music/Two");
+    b.scan();
+    CHECK(b.titles(l.items(*p)) == "Alpha,Bravo,Charlie,Delta,Echo");
+    l.sortItems(*p, Sort::Title, true);
+    CHECK(b.titles(l.items(*p)) == "Echo,Delta,Charlie,Bravo,Alpha");
+    l.addTo(*p, std::vector{A});  // the same song twice is fine
+    CHECK(l.items(*p).size() == 6);
+    CHECK(l.renamePlaylist(*p, "Day").has_value());
+    CHECK(l.groups(Kind::Playlist)[0].title == "Day" && l.groups(Kind::Playlist)[0].songs == 6);
+    const std::vector<int64_t> many{A, B, C, D, E};
+    const auto q = l.makePlaylist("Mixed");
+    l.addTo(*q, many, Library::Place::Shuffled, 7);
+    auto got = l.items(*q);
+    CHECK(got != many);
+    std::ranges::sort(got);
+    auto want = many;
+    std::ranges::sort(want);
+    CHECK(got == want);
+    l.removePlaylist(*p);
+    CHECK(l.groups(Kind::Playlist).size() == 1);
+}
+
+TEST("library", "playlist files: from the folder, from elsewhere, and out again") {
+    Box b;
+    fill(b);
+    b.write("Lists/road.m3u8", "#EXTM3U\n../One/02.wav\n/storage/card/Music/Two/a.wav\nC:\\Songs\\Three\\y.wav\nnope.wav\n");
+    b.scan();
+    auto& l = *b.lib;
+    auto g = l.groups(Kind::Playlist);
+    NEED(g.size() == 1);
+    CHECK(g[0].title == "road");
+    CHECK(b.titles(l.songIds({Kind::Playlist, g[0].key})) == "Bravo,Delta,Golf 10");
+    b.wav("Lists/nope.wav", 1, tag("Late", "", "", 0));
+    b.scan();
+    CHECK(b.titles(l.songIds({Kind::Playlist, g[0].key})) == "Bravo,Delta,Golf 10,Late");
+    const std::string out = l.exportPlaylist(std::stoll(g[0].key));
+    const auto r = l.importPlaylist("road", out);
+    NEED(r);
+    CHECK(r->found == 4 && r->notFound.empty());
+    CHECK(l.groups(Kind::Playlist)[1].title == "road 2");
+    const auto w = l.importPlaylist("web", "#EXTINF:-1,My Station\nhttp://example.com/live\nmissing.mp3\n");
+    NEED(w);
+    CHECK(w->found == 1 && w->notFound.size() == 1);
+    CHECK(b.titles(l.songIds({Kind::Streams})) == "My Station");
+    CHECK(!l.importPlaylist("empty", ""));
+}
+
+TEST("library", "settings, bookmarks, shapes and everything survive a restart") {
+    Box b;
+    fill(b);
+    b.scan();
+    const int64_t a = b.id("Alpha");
+    b.lib->set("look.skin", "dark");
+    b.lib->set("login.token", "secret");
+    b.lib->saveShape(a, std::string("\0\1\2", 3));
+    b.lib->setResume(a, 5000);
+    const int64_t m = b.lib->addBookmark(a, 700, "drop", 10);
+    b.open();
+    CHECK(b.lib->get("look.skin") == "dark" && !b.lib->get("nope"));
+    CHECK(b.lib->settings("look.").size() == 1);
+    CHECK(b.lib->shape(a) == std::string("\0\1\2", 3));
+    CHECK(b.lib->song(a)->resumeMs == 5000);
+    CHECK(b.lib->bookmarks().size() == 1 && b.lib->bookmarks()[0].note == "drop");
+    CHECK(b.titles(b.lib->songIds({Kind::Bookmarks})) == "Alpha");
+    b.lib->removeBookmark(m);
+    CHECK(b.lib->bookmarks().empty());
+    b.lib->unset("look.skin");
+    CHECK(!b.lib->get("look.skin"));
+}
+
+TEST("library", "backup comes back on another device, before or after its first scan") {
+    Box b;
+    fill(b);
+    b.scan();
+    const int64_t a = b.id("Alpha");
+    b.lib->like(a, 1);
+    b.lib->countPlay(a, 77);
+    const auto p = b.lib->makePlaylist("Mine");
+    b.lib->addTo(*p, std::vector{a, b.id("Echo")});
+    b.lib->addBookmark(a, 500, "here", 5);
+    b.lib->set("x", "1");
+    b.lib->set("login.token", "secret");
+    const std::string file = (b.at / "my.hembackup").string();
+    CHECK(b.lib->backup(file, kEverything, {"login."}).has_value());
+    CHECK(!b.lib->backup(file, kEverything));  // never writes over something
+    for (const bool scanFirst : {true, false}) {
+        Box n;
+        fill(n);
+        if (scanFirst) n.scan();
+        const auto r = n.lib->restore(file, kEverything & ~unsigned(kFolders));
+        NEED(r);
+        if (!scanFirst) CHECK(n.lib->songIds({}).empty());
+        n.scan();
+        CHECK(n.lib->songIds({}).size() == 8);
+        CHECK(n.lib->song(n.id("Alpha"))->liked == 1 && n.lib->song(n.id("Alpha"))->plays == 1);
+        CHECK(n.titles(n.lib->songIds({Kind::Playlist, n.lib->groups(Kind::Playlist).at(0).key})) == "Alpha,Echo");
+        CHECK(n.lib->bookmarks().size() == 1);
+        CHECK(n.lib->get("x") == "1" && !n.lib->get("login.token"));
+        CHECK(n.lib->roots() == std::vector{n.root()});
+        CHECK(n.lib->restore(file, kEverything & ~unsigned(kFolders)).has_value());
+        CHECK(n.lib->bookmarks().size() == 1 && n.lib->groups(Kind::Playlist).size() == 1);
+    }
+    b.write("junk", "junk junk junk junk");
+    CHECK(!b.lib->restore((b.at / "music/junk").string(), kEverything));
+}
+
+TEST("library", "tag editor: one song is read again; a deleted song is forgotten") {
+    Box b;
+    fill(b);
+    b.scan();
+    const auto s = b.lib->song(b.id("Foxtrot"));
+    NEED(s);
+    CHECK(playback::writeTags(s->uri, tag("Renamed", "X", "Y", 1)).has_value());
+    CHECK(b.lib->reread(*b.tree, s->id).has_value());
+    CHECK(b.lib->song(s->id)->title == "Renamed");
+    CHECK(b.lib->songIds({}).size() == 8);
+    const auto d = b.lib->song(b.id("Delta"));
+    playback::TagEdit t;
+    t.title = "Delta 2";
+    CHECK(playback::writeTags(d->uri, t).has_value());
+    CHECK(b.lib->reread(*b.tree, d->id).has_value());
+    CHECK(b.lib->songIds({}).size() == 8);  // the folder inside was left alone
+    b.lib->forget(s->id);
+    CHECK(!b.lib->song(s->id) && b.lib->songIds({}).size() == 7);
+}
+
+TEST("library", "a scan can be stopped, and the screens can read during one") {
+    Box b;
+    for (int i = 0; i < 300; ++i) b.wav("Big/" + std::to_string(i) + ".wav", 0.01, tag("S" + std::to_string(i), "A", "B", i));
+    b.lib->setRoots({b.root()});
+    std::atomic<bool> stop{false};
+    const auto r = b.lib->scan(*b.tree, {}, &stop, [&](const ScanProgress& p) { if (p.read) stop = true; });
+    NEED(r);
+    CHECK(r->canceled && b.lib->songIds({}).size() == 128);
+    std::atomic<bool> done{false};
+    std::jthread reader([&] {
+        size_t last = 0;
+        while (!done) {
+            const size_t n = b.lib->songIds({}).size();
+            if (n < last) CHECK(false);
+            last = n;
+        }
+    });
+    CHECK(same(b.scan(), 172, 0, 0));
+    done = true;
+}
+
+namespace {
+struct Order {
+    Box b;
+    PlayOrder o{*b.lib};
+    Order() { fill(b); b.scan(); }
+    std::string t(const std::optional<Pick>& p) const { return p ? b.lib->song(p->song)->title : "-"; }
+    ListRef album(const std::string& name) const {
+        for (const auto& g : b.lib->groups(Kind::Album)) if (g.title == name) return {Kind::Album, g.key};
+        return {};
+    }
+    std::string run(int n) {
+        std::string s;
+        for (int i = 0; i < n; ++i) {
+            const auto p = o.peek();
+            const auto a = o.advance();
+            CHECK(p == a);
+            s += (i ? "," : "") + t(a);
+        }
+        return s;
+    }
+};
+}  // namespace
+
+TEST("order", "goes on to the next list, round and round") {
+    Order x;
+    CHECK(x.t(x.o.start(x.album("One"), x.b.id("Bravo"), 1)) == "Bravo");
+    CHECK(x.o.peek()->followsPrevious);
+    CHECK(x.run(8) == "Charlie,Golf 2,Golf 10,Delta,Echo,Foxtrot,Alpha,Bravo");
+    CHECK(x.t(x.o.previous()) == "Alpha");
+    CHECK(x.t(x.o.previous()) == "Foxtrot");
+    CHECK(x.t(x.o.nextList(1)) == "Alpha");
+    CHECK(x.t(x.o.previousList(1)) == "Delta");
+}
+TEST("order", "each repeat mode") {
+    Order x;
+    x.o.setRepeat(Repeat::ListThenStop);
+    x.o.start(x.album("Three"), 0, 1);
+    CHECK(x.run(2) == "Golf 10,-");
+    CHECK(x.t(x.o.next()) == "Golf 2");
+    x.o.setRepeat(Repeat::List);
+    CHECK(x.run(3) == "Golf 10,Golf 2,Golf 10");
+    x.o.setRepeat(Repeat::Song);
+    CHECK(x.run(2) == "Golf 10,Golf 10");
+    CHECK(!x.o.peek()->followsPrevious);
+    CHECK(x.t(x.o.next()) == "Golf 2");
+    x.o.setRepeat(Repeat::AllThenStop);
+    x.o.start(x.album("Two"), x.b.id("Foxtrot"), 1);
+    CHECK(!x.o.peek());
+    x.o.start({Kind::AllSongs}, x.b.id("Golf 10"), 1);
+    CHECK(!x.o.peek());
+    x.o.setRepeat(Repeat::Advance);
+    CHECK(x.t(x.o.peek()) == "Alpha");
+}
+TEST("order", "each shuffle mode") {
+    Order x;
+    x.o.setShuffle(Shuffle::Songs, 5);
+    x.o.setRepeat(Repeat::ListThenStop);
+    const auto first = x.o.start({Kind::AllSongs}, x.b.id("Echo"), 5);
+    CHECK(x.t(first) == "Echo" && first->shuffled);
+    std::set<std::string> heard{"Echo"};
+    std::string order;
+    for (int i = 0; i < 7; ++i) heard.insert(x.t(x.o.advance()));
+    CHECK(heard.size() == 8 && !heard.contains("-") && !x.o.peek());
+    CHECK(x.t(x.o.current()) != "Echo");
+    // Different seeds give different orders.
+    std::set<std::string> orders;
+    for (uint64_t seed = 1; seed <= 20; ++seed) {
+        x.o.start({Kind::AllSongs}, 0, seed);
+        orders.insert(x.t(x.o.current()) + x.run(7));
+    }
+    CHECK(orders.size() == 20);
+    // Mixed lists, songs in order: every album whole.
+    x.o.setShuffle(Shuffle::Lists, 3);
+    x.o.setRepeat(Repeat::Advance);
+    x.o.start(x.album("One"), 0, 3);
+    const std::string s = x.t(x.o.current()) + "," + x.run(8);
+    CHECK(s.contains("Alpha,Bravo,Charlie") && s.contains("Delta,Echo,Foxtrot") && s.contains("Golf 2,Golf 10"));
+    // Turning the mix on and off keeps the song.
+    x.o.start({Kind::AllSongs}, x.b.id("Delta"), 1);
+    x.o.setShuffle(Shuffle::SongsAndLists, 9);
+    CHECK(x.t(x.o.current()) == "Delta" && x.o.place() == 0);
+    x.o.setShuffle(Shuffle::Off, 9);
+    CHECK(x.t(x.o.current()) == "Delta" && x.t(x.o.peek()) == "Echo");
+}
+TEST("order", "the queue plays, empties itself, and the list carries on") {
+    Order x;
+    auto& l = *x.b.lib;
+    x.o.start(x.album("One"), 0, 1);
+    l.addTo(Library::kQueueId, std::vector{x.b.id("Golf 2"), x.b.id("Echo"), x.b.id("Golf 10")});
+    CHECK(x.t(x.o.startQueue()) == "Golf 2" && x.o.current()->fromQueue);
+    l.removeItems(Library::kQueueId, {0});  // taken out while it plays
+    CHECK(x.t(x.o.peek()) == "Echo");
+    CHECK(x.run(3) == "Echo,Golf 10,Bravo");
+    CHECK(l.items(Library::kQueueId).empty());
+    CHECK(!x.o.startQueue());
+}
+TEST("order", "short songs are skipped, edits keep the place, and a restart carries on") {
+    Order x;
+    x.o.skipShorterThan(1500);
+    x.o.setRepeat(Repeat::ListThenStop);
+    x.o.start({Kind::AllSongs}, 0, 1);
+    CHECK(x.t(x.o.current()) == "Bravo");
+    CHECK(x.run(2) == "Charlie,-");
+    x.o.skipShorterThan(0);
+    const auto p = x.b.lib->makePlaylist("P");
+    auto id = [&](const char* n) { return x.b.id(n); };
+    x.b.lib->addTo(*p, std::vector{id("Alpha"), id("Bravo"), id("Charlie")});
+    x.o.start({Kind::Playlist, std::to_string(*p)}, id("Bravo"), 1);
+    x.b.lib->removeItems(*p, {1});
+    x.o.listsChanged();
+    CHECK(x.t(x.o.peek()) == "Charlie");
+    x.o.start({Kind::AllSongs, "", "zebra"}, id("Bravo"), 1);
+    x.o.setShuffle(Shuffle::Songs, 4);
+    const std::string saved = x.o.save();
+    PlayOrder again(*x.b.lib);
+    CHECK(again.load(saved));
+    CHECK(x.t(again.current()) == "Bravo" && again.peek() == x.o.peek() && again.shuffle() == Shuffle::Songs && again.list() == x.o.list());
+    CHECK(!again.load("nonsense") && !again.load("1 0 0 5 -1 0 0 1 7\n0\t0\t0\t\t"));
+}
+TEST("library", "fifty thousand songs stay quick") {
+    // Rows go in through a pretend folder, so no files are needed.
+    struct Many final : FileTree {
+        Result<std::vector<Entry>> list(const std::string& u) override {
+            std::vector<Entry> v;
+            if (u == "root") for (int i = 0; i < 500; ++i) v.push_back({"root/" + std::to_string(i), "Album " + std::to_string(i), true});
+            else for (int i = 0; i < 100; ++i) v.push_back({u + "/" + std::to_string(i) + ".mp3", std::to_string(i) + ".mp3", false, 1000 + i, 5});
+            return v;
+        }
+        Result<playback::Tags> tags(const Entry& e) override {
+            playback::Tags t;
+            t.title = "Song " + e.uri, t.artist = "Artist " + std::to_string(e.uri.size() * 7 + std::hash<std::string>{}(e.uri) % 900), t.album = e.uri.substr(0, e.uri.rfind('/')), t.durationMs = 1000;
+            return t;
+        }
+        Result<std::string> text(const std::string&, size_t) override { return playback::fail("none"); }
+    } many;
+    Box b;
+    b.lib->setRoots({"root"});
+    const auto time = [](auto f) {
+        const auto t = std::chrono::steady_clock::now();
+        f();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+    };
+    const double scan = time([&] { CHECK(b.lib->scan(many)->songs == 50000); });
+    const double again = time([&] { CHECK(b.lib->scan(many)->changed == 0); });
+    const double all = time([&] { CHECK(b.lib->songIds({}).size() == 50000); });
+    const double find = time([&] { CHECK(!b.lib->songIds({Kind::AllSongs, "", "99 artist"}).empty()); });
+    const double groups = time([&] { CHECK(b.lib->groups(Kind::Album).size() == 500); });
+    std::printf("  50,000 songs: first scan %.1f s, next scan %.2f s, all songs %.0f ms, search %.0f ms, albums %.0f ms\n", scan, again, all * 1e3, find * 1e3, groups * 1e3);
+    CHECK(all < 2 && find < 2 && groups < 2);
+}

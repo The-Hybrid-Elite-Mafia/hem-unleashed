@@ -777,11 +777,20 @@ struct Player::Impl {
         fadeInLen = 0;
         failures = 0;
     }
+    // The end of this song is close and the next one is still opening: hold the last bit back as long as
+    // there is sound in hand, so the two can still be joined without a seam. File rendering can always wait.
+    bool holdForNext() {
+        if (!cur || settings.fade.preload == Preload::None) return false;
+        const double rem = cur->remaining();
+        if (rem < 0 || rem > engineRate / 4.0 || cur->inputDone()) return false;
+        if (nextState == Next::Unasked) askNext();
+        return nextState == Next::Loading && (shape.driver == Driver::Capture || queue->queued() > keepFrames() * 2);
+    }
     bool fill() {
         if (!queue) return false;
         bool worked = false;
         while (cur || !leaving.empty() || silenceLeft > 0) {
-            if (queue->space() < kChunk) break;
+            if (queue->space() < kChunk || holdForNext()) break;
             const int n = produce(kChunk);
             if (n <= 0) break;
             queue->write(mix.data(), n);

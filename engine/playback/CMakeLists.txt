@@ -48,6 +48,8 @@ if(HEM_SANITIZE)
   target_link_options(hem_playback PUBLIC -fsanitize=${HEM_SANITIZE})
 endif()
 
+add_subdirectory(library)
+
 if(HEM_PLAYBACK_TESTS)
   enable_testing()
   add_subdirectory(tests)

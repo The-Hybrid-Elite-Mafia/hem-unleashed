@@ -35,3 +35,12 @@ real Windows, and Android emulators.
 - HLS radio (`.m3u8` made of small pieces) is not supported. Normal MP3, AAC, Ogg and FLAC stations are.
 - WASAPI has no raw DSD; there it goes as DSD over PCM. Raw DSD needs ASIO.
 - No free tool makes APE, MPC, TAK or real studio DSD files, so those decoders have not been tested with real files.
+
+## The song library (`library/`)
+
+`hem/library/library.h` finds music and remembers everything about it: lists, search, playlists, the queue, likes,
+play counts, bookmarks, settings, backup. `hem/library/play_order.h` decides what plays next: repeat, shuffle, queue.
+Both apps use the same code. It needs SQLite: `deps/sqlite.sh` fetches and checks it. Test groups: `library`, `order`.
+
+A song that moves or disappears for a while keeps its likes, counts and playlist places. If a whole music folder can not
+be opened, nothing is changed.

@@ -83,7 +83,7 @@ fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modif
 
 @Composable
 private fun Stage(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) {
-    val s = LocalSkin.current
+    val s = DarkSkin  // words here lie on a picture, so they stay light on dark in every skin
     Box(modifier.background(s.well)) {
         if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
         else Cover(p.song?.art, Modifier.fillMaxSize(), small = false, corner = 0.dp)

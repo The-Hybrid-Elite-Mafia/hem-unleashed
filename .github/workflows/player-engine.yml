@@ -25,8 +25,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: deps-out/linux
-          key: player-deps-linux-${{ runner.arch }}-${{ hashFiles('engine/playback/deps/**') }}
-      - run: engine/playback/deps/build.sh linux
+          key: player-deps-linux-${{ runner.arch }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
+      - run: engine/playback/deps/build.sh linux && engine/playback/deps/sqlite.sh
       - run: engine/playback/tests/make_fixtures.sh "$PWD/fixtures"
       - run: |
           cmake -S engine/playback -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_DEPS="$HEM_DEPS_DIR/linux" \
@@ -48,8 +48,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: deps-out/windows
-          key: player-deps-windows-${{ hashFiles('engine/playback/deps/**') }}
-      - run: engine/playback/deps/build.sh windows
+          key: player-deps-windows-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
+      - run: engine/playback/deps/build.sh windows && engine/playback/deps/sqlite.sh
       - run: |
           engine/playback/deps/asio.sh "$RUNNER_TEMP/asio"
           cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/engine/playback/cmake/mingw.cmake" \
@@ -71,7 +71,7 @@ jobs:
         with: { name: fixtures, path: fixtures }
       - run: |
           export HEM_FIXTURES="$(cygpath -m "$PWD/fixtures")"
-          bad=0; for g in sheets tags decode sound queue player stream windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
+          bad=0; for g in sheets tags decode sound queue player stream library order windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
 
   android-build:
     runs-on: ubuntu-24.04
@@ -92,8 +92,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: deps-out/${{ matrix.t }}
-          key: player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/**') }}
-      - run: engine/playback/deps/build.sh ${{ matrix.t }}
+          key: player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
+      - run: engine/playback/deps/build.sh ${{ matrix.t }} && engine/playback/deps/sqlite.sh
       - run: |
           cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DHEM_DEPS="$HEM_DEPS_DIR/${{ matrix.t }}"

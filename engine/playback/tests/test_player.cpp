@@ -149,6 +149,25 @@ std::vector<double> trimmed(std::vector<double> v, size_t n) {
 }
 }  // namespace
 
+TEST("player", "gapless even when the next song is slow to open") {
+    PlayerSettings s;
+    s.output.sampleRate = 48000;
+    Rig g(s);
+    auto slow = track("b.flac", 2);
+    slow.open = [] {
+        std::this_thread::sleep_for(700ms);
+        return openFile(fixture("b.flac"));
+    };
+    slow.nameHint = "b.flac";
+    g.list = {track("a.flac", 1), slow};
+    g.start();
+    g.finish();
+    double w = 0;
+    NEED(g.l.size() > 48000 * 4 - 3);
+    for (size_t i = 4800; i < 48000 * 4 - 4800; ++i) w = std::max(w, std::abs(g.l[i] - 0.5 * std::sin(2 * std::numbers::pi * 441 * double(i) / 48000)));
+    CHECK(w < 0.0002);
+}
+
 TEST("player", "one song, start to finish, untouched") {
     Rig g;
     g.list = {track("ref.wav", 1)};

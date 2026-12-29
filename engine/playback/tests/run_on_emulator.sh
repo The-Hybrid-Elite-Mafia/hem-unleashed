@@ -5,7 +5,7 @@ API="$1" T="$2" FX="$3"
 B="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-$API;google_apis;x86_64"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 sudo chmod 666 /dev/kvm
-yes | "$B/sdkmanager" "$IMG" emulator platform-tools > /dev/null
+"$B/sdkmanager" "$IMG" emulator platform-tools < <(yes 2> /dev/null) > /dev/null
 echo no | "$B/avdmanager" create avd -n t -k "$IMG" --force > /dev/null
 emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 4 > emulator.log 2>&1 &
 timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -30 emulator.log; exit 1; }
@@ -14,8 +14,8 @@ P=/data/local/tmp/hem
 adb shell mkdir -p $P/fx; adb push "$T"/. $P/ > /dev/null; adb push "$FX"/. $P/fx/ > /dev/null
 adb shell chmod 755 $P/hem_playback_tests
 bad=0
-for g in sheets tags decode sound queue player stream android; do
-  timeout 300 adb shell "cd $P && LD_LIBRARY_PATH=$P HEM_FIXTURES=$P/fx ./hem_playback_tests $g" || { echo "GROUP $g FAILED"; bad=1; }
+for g in sheets tags decode sound queue player stream library order android; do
+  timeout 300 adb shell "cd $P && TMPDIR=$P LD_LIBRARY_PATH=$P HEM_FIXTURES=$P/fx ./hem_playback_tests $g" || { echo "GROUP $g FAILED"; bad=1; }
 done
 adb emu kill || true
 exit $bad
