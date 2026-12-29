@@ -7,7 +7,7 @@ APP=com.hybridelitemafia.unleashed.soundtest
 TONE=com.hybridelitemafia.unleashed.tone
 WAIT=${WAIT:-12}   # seconds to let things settle; more on slow machines
 bad=0
-ROUNDS=${ROUNDS:-1 2 3 4}
+ROUNDS=${ROUNDS:-1 2 3 4 5}
 want() { [[ " $ROUNDS " == *" $1 "* ]]; }
 adb root >/dev/null; adb wait-for-device
 adb install -r -g "$1" >/dev/null && adb install -r "$2" >/dev/null || { echo "install failed"; exit 1; }
@@ -29,10 +29,10 @@ press_start() {  # the same button starts and stops
 expect() {  # name, pattern, text
   if grep -qE "$2" <<<"$3"; then echo "  ok: $1"; else echo "  FAIL: $1 (wanted: $2)"; bad=1; fi
 }
-round() {  # title, tone extras
+round() {  # title, tone extras, mute way
   echo "$1"
   adb shell am force-stop $APP; adb shell am force-stop $TONE
-  adb shell am start -W -n $APP/.MainActivity --es app $TONE >/dev/null
+  adb shell am start -W -n $APP/.MainActivity --es app $TONE --es way "${3:-AUTO}" >/dev/null
   press_start; sleep 3
   adb shell am start -n $TONE/.ToneActivity $2 >/dev/null
   for _ in $(seq 40); do  # until it really plays
@@ -61,6 +61,9 @@ expect "muted by swap" "muted by: volume swap" "$seen"
 expect "input still at full level while media volume is zero" "In level -[5-7] dB" "$seen"
 expect "media volume is zero" "^0$" "$(media)"
 press_start; sleep 3
+seen=$(screen)
+expect "stopped" "STATUS Not running" "$seen"
+expect "results still say how it was muted after Stop" "muted by: volume swap" "$seen"
 expect "media volume is back" "^8$" "$(media)"
 fi
 
@@ -75,6 +78,18 @@ round "4. App that blocks capture: says so" "--ez block true --ez announce true"
 expect "no sound, and says it" "may block capture" "$seen"
 expect "not muted" "muted by: nothing" "$seen"
 expect "volume left alone" "^8$" "$(media)"
+fi
+
+if want 5; then
+adb shell pm revoke $APP android.permission.DUMP
+round "5. Main output turned down (what headphones get). Ears must judge if our copy survives; here we check it is applied and undone" "" MIX
+expect "sound still arrives" "Sound came through: yes" "$seen"
+expect "input still at full level" "In level -[5-7] dB" "$seen"
+expect "main output held down" "muted by: main output" "$seen"
+expect "volume left alone" "^8$" "$(media)"
+adb shell dumpsys media.audio_flinger > "${FLINGER:-/dev/null}"
+press_start; sleep 3
+expect "results kept after Stop" "muted by: main output" "$(screen)"
 fi
 
 adb shell am force-stop $TONE; press_start

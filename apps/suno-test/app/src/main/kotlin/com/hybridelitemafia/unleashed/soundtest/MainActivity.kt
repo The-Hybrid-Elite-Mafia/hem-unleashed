@@ -51,13 +51,14 @@ class MainActivity : Activity() {
     private var ears = "not answered"
     private val main = Handler(Looper.getMainLooper())
     private val presets by lazy { Native.presetNames() }
-    private val ways = arrayOf("Automatic", "By sound session", "By volume swap")
+    private val ways = arrayOf("Automatic", "By sound session", "By main output", "By volume swap (speaker only)")
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (!Live.running) Muter(this).release()  // puts the volumes back if the phone stopped us halfway
         setContentView(build())
         findApps()
+        intent.getStringExtra("way")?.let { w -> Live.way = MuteWay.valueOf(w) }  // used by the automatic test
         intent.getStringExtra("app")?.let { wanted -> apps.firstOrNull { it.pkg == wanted }?.let(::choose) }
     }
 
@@ -101,11 +102,12 @@ class MainActivity : Activity() {
         page.put(preset, height = dp(52))
         way = button("") { choice("How to mute the original", ways, Live.way.ordinal) { Live.way = MuteWay.entries[it] } }
         page.put(way, height = dp(52))
-        page.put(text(17f, bold = true).apply { text = "Do you hear the song once, not doubled?" }, 20)
+        page.put(text(17f, bold = true).apply { text = "What do you hear?" }, 20)
         page.put(LinearLayout(this).apply {
             val each = { LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) } }
-            addView(button("Yes, once") { ears = "yes, once"; refresh() }, each())
-            addView(button("No, doubled") { ears = "no, doubled"; refresh() }, each())
+            addView(button("Once") { ears = "yes, once"; refresh() }, each())
+            addView(button("Doubled") { ears = "no, doubled"; refresh() }, each())
+            addView(button("Silent") { ears = "no, silent"; refresh() }, each())
         })
         details = text(13f, GREY)
         page.put(details)
@@ -191,7 +193,7 @@ class MainActivity : Activity() {
     private fun verdict(): Pair<String, Int> = when {
         Live.problem.isNotEmpty() -> Live.problem to RED
         !Live.running -> "Not running" to GREY
-        soundNow() && Live.mutedBy.isEmpty() -> "Getting sound from ${Live.target}. Original not muted yet." to ORANGE
+        soundNow() && Live.mutedBy.isEmpty() -> "Getting sound from ${Live.target}, but the original is not muted. You will hear it twice." to ORANGE
         soundNow() -> "Getting sound from ${Live.target}, playing it through our EQ." to GREEN
         Live.heardAnySound -> "${Live.target} went quiet." to GREY
         Live.othersPlaying -> "Something is playing, but no sound comes through. ${Live.target} may block capture." to RED
@@ -221,14 +223,18 @@ class MainActivity : Activity() {
 
     private fun TextView.show(s: String) { if (text.toString() != s) text = s }
 
+    private fun volume(stream: Int) = getSystemService(AudioManager::class.java).getStreamVolume(stream)
+
     private fun report(): String = String.format(
         Locale.US,
         "App: %s\nSound came through: %s\nOriginal muted by: %s\nHeard once: %s\nDelay now %s, longest %.0f ms, our engine's part %.1f ms\n" +
-            "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s",
-        Live.target.ifEmpty { "-" }, if (Live.heardAnySound) "yes" else "no", Live.mutedBy.ifEmpty { "nothing" }, ears,
+            "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s\nMute choice: %s, EQ %s, sound %s\nVolume: media %d, alarm %d",
+        Live.target.ifEmpty { "-" }, if (Live.heardAnySound) "yes" else "no", (if (Live.running) Live.mutedBy else Live.wasMutedBy).ifEmpty { "nothing" }, ears,
         if (Live.delayMs.isNaN()) "not measured" else String.format(Locale.US, "%.0f ms", Live.delayMs), Live.worstDelayMs, Live.engineMs,
         Live.gaps, Live.skips, Live.device.ifEmpty { "-" }, if (Live.specialPermission) "given" else "not given",
         Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE,
+        ways[Live.way.ordinal], if (Live.eqOn) "on" else "off", presets[Live.preset],
+        volume(AudioManager.STREAM_MUSIC), volume(AudioManager.STREAM_ALARM),
     )
 
     private fun share() {

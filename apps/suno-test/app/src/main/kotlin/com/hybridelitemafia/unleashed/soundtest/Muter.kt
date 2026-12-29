@@ -8,32 +8,45 @@ import android.media.audiofx.DynamicsProcessing
 import kotlin.math.roundToInt
 
 /**
- * Two ways to silence the original so only our copy is heard.
+ * Three ways to silence the original so only our copy is heard.
  * By session: turn the app's own sound session all the way down. Clean, but the session number is needed.
- * By swap: media volume to zero, and our copy plays on the alarm channel instead. Needs nothing special.
+ * By main output: turn down the phone's normal music mix. Our copy uses the fast output, which many phones mix separately.
+ *   Volume keys keep working. On a phone that mixes both together our copy goes silent too, so ears must confirm it.
+ * By swap: media volume to zero, and our copy plays on the alarm channel instead. Phone speaker only: with any headphones
+ *   connected Android holds the alarm channel down to the media volume, so our copy would nearly vanish.
  */
 class Muter(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val saved = context.getSharedPreferences("volumes", Context.MODE_PRIVATE)
     private val effects = HashMap<Int, DynamicsProcessing>()
     val sessions: Set<Int> get() = effects.keys
+    private var mix: DynamicsProcessing? = null
+
+    private fun silencer(session: Int): DynamicsProcessing? = try {
+        val config = DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, false, 0, false, 0, false,
+        ).build()
+        val e = DynamicsProcessing(Int.MAX_VALUE, session, config)
+        e.setInputGainAllChannelsTo(-200f)
+        e.enabled = true
+        if (e.hasControl()) e else { e.release(); null }
+    } catch (_: RuntimeException) {
+        null  // This phone refuses it. The status line shows it is not muted.
+    }
+
+    /** Session 0 is the phone's normal music mix. True while it is held down. */
+    fun muteMix(on: Boolean): Boolean {
+        if (on && mix == null) mix = silencer(0)
+        if (!on) { mix?.release(); mix = null }
+        return mix != null
+    }
+
+    fun onSpeaker() = musicDevice()?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
 
     /** True if at least one session is held down. */
     fun muteSessions(ids: Set<Int>): Boolean {
         (effects.keys - ids).toList().forEach { effects.remove(it)?.release() }
-        for (id in ids - effects.keys) {
-            try {
-                val config = DynamicsProcessing.Config.Builder(
-                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, false, 0, false, 0, false,
-                ).build()
-                val e = DynamicsProcessing(Int.MAX_VALUE, id, config)
-                e.setInputGainAllChannelsTo(-200f)
-                e.enabled = true
-                if (e.hasControl()) effects[id] = e else e.release()
-            } catch (_: RuntimeException) {
-                // This phone refuses effects on that session. The status line shows it is not muted.
-            }
-        }
+        for (id in ids - effects.keys) silencer(id)?.let { effects[id] = it }
         return effects.isNotEmpty()
     }
 
@@ -48,10 +61,19 @@ class Muter(private val context: Context) {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
     }
 
+    /** The volume keys may turn media back up, which would bring the original back. Move that turn to our channel. */
+    fun holdSwap() {
+        val up = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (up == 0) return
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        audio.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0)
+    }
+
     /** Puts everything back. Also run when the app opens, in case the phone stopped us halfway. */
     fun release() {
         effects.values.forEach { it.release() }
         effects.clear()
+        muteMix(false)
         if (saved.contains("media")) {
             audio.setStreamVolume(AudioManager.STREAM_ALARM, saved.getInt("alarm", 0), 0)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, saved.getInt("media", 0), 0)

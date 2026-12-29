@@ -36,7 +36,7 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.log10
 
-enum class MuteWay { AUTO, SESSION, SWAP }
+enum class MuteWay { AUTO, SESSION, MIX, SWAP }
 
 /** What the screen shows. Everything here is measured, nothing is assumed. */
 object Live {
@@ -52,7 +52,8 @@ object Live {
     @Volatile var engineMs = 0.0
     @Volatile var gaps = 0
     @Volatile var skips = 0
-    @Volatile var mutedBy = ""
+    @Volatile var mutedBy = ""          // right now; empty as soon as we stop
+    @Volatile var wasMutedBy = ""       // in this run, kept for the results after Stop
     @Volatile var specialPermission = false
     @Volatile var othersPlaying = false
     @Volatile var eqOn = true
@@ -109,7 +110,7 @@ class SoundService : Service() {
         }, main)
         projection = p
         Live.apply {
-            problem = ""; lastSoundAt = 0; heardAnySound = false; delayMs = Double.NaN; worstDelayMs = 0.0; gaps = 0; skips = 0; mutedBy = ""
+            problem = ""; lastSoundAt = 0; heardAnySound = false; delayMs = Double.NaN; worstDelayMs = 0.0; gaps = 0; skips = 0; mutedBy = ""; wasMutedBy = ""
             running = true
         }
         alive = true
@@ -145,20 +146,21 @@ class SoundService : Service() {
         val way = Live.way
         // Never mute an app before its sound has reached us, or a blocked app would just go silent.
         val ready = Live.heardAnySound
-        val held = muter.muteSessions(if (ready && way != MuteWay.SWAP) sessions else emptySet())
-        val wantSwap = ready && (way == MuteWay.SWAP || (way == MuteWay.AUTO && !held && ticks > 4))
-        if (held && swap) {
+        val held = muter.muteSessions(if (ready && (way == MuteWay.AUTO || way == MuteWay.SESSION)) sessions else emptySet())
+        val noSession = ready && way == MuteWay.AUTO && !held && ticks > 4
+        val speaker = muter.onSpeaker()
+        val wantSwap = speaker && ready && (way == MuteWay.SWAP || noSession)
+        if (swap && !wantSwap) {
             swap = false
             muter.release()
-            muter.muteSessions(sessions)
-        } else if (wantSwap && !held && !swap) {
+            if (held) muter.muteSessions(sessions)
+        } else if (wantSwap && !swap) {
             swap = true
             muter.swapVolumes()
-        } else if (way == MuteWay.SESSION && swap) {
-            swap = false
-            muter.release()
-        }
-        Live.mutedBy = if (held) "session ${muter.sessions.joinToString()}" else if (swap) "volume swap" else ""
+        } else if (swap) muter.holdSwap()
+        val mix = muter.muteMix(ready && (way == MuteWay.MIX || (noSession && !speaker)))
+        Live.mutedBy = if (held) "session ${muter.sessions.joinToString()}" else if (swap) "volume swap" else if (mix) "main output" else ""
+        if (Live.mutedBy.isNotEmpty()) Live.wasMutedBy = Live.mutedBy
     }
 
     private fun makeTrack(onAlarm: Boolean): AudioTrack {
