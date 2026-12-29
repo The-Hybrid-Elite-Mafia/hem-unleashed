@@ -18,7 +18,7 @@ Each app must ship these notices and say where the matching source is.
 
 ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
-**Other projects read while building this:** none so far, only the public headers and documents of the parts above.
+**Other projects read while building this:** none so far, only the public headers and documents of the parts above. The USB driver was written from the public USB Audio Class 1.0 and 2.0 documents and the Linux kernel's public `usbdevice_fs.h`.
 
 ## The song library
 

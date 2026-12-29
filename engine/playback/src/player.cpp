@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
+#include <future>
 #include <condition_variable>
 #include <deque>
 #include <list>
@@ -335,14 +337,16 @@ struct Player::Impl {
         });
         auto flag = std::make_shared<std::atomic<bool>>(false);
         auto s = settings;
-        jobs.push_back({std::thread([this, flag, s, t = std::move(t), from, done = std::move(done)]() mutable {
-                            auto l = std::make_shared<Loaded>(open(std::move(t), from, s));
+        const int top = highestDsd;
+        jobs.push_back({std::thread([this, flag, s, top, t = std::move(t), from, done = std::move(done)]() mutable {
+                            auto l = std::make_shared<Loaded>(open(std::move(t), from, s, top));
                             post([l, done = std::move(done)] { done(std::move(*l)); });
                             flag->store(true);
                         }),
                         flag});
     }
-    static Loaded open(Track t, double from, const PlayerSettings& s) {
+    int highestDsd = INT_MAX;  // above this the device said no
+    static Loaded open(Track t, double from, const PlayerSettings& s, int topDsd = INT_MAX) {
         Loaded l;
         l.fromSec = from;
         SourcePtr src;
@@ -366,6 +370,11 @@ struct Player::Impl {
             }
             if (auto d = openDecoder(src, hint, o)) {
                 l.decoder = std::move(*d);
+                if (l.decoder->info().rawDsd && l.decoder->info().fileSampleRate > topDsd) {
+                    auto plain = s;
+                    plain.output.dsdDirect = false;
+                    return open(std::move(t), from, plain);
+                }
                 if (from > 0 && l.decoder->info().seekable) l.decoder->seek(from);
             } else l.error = d.error().message;
         }
@@ -431,6 +440,8 @@ struct Player::Impl {
         q.format = s.format;
         q.exactRate = s.exact;
         q.straight = s.straight;
+        q.fixedLevel = s.untouched;
+        q.fullLevelOk = settings.output.fullLevelOk;
         q.bufferMs = s.bufferMs;
         q.bufferCount = s.bufferCount;
         q.window = s.window;
@@ -486,7 +497,18 @@ struct Player::Impl {
             leaving.clear();
             cur.reset();
             std::string err;
-            if (!openDevice(want, err)) return deviceFailed(err, &l);
+            if (!openDevice(want, err)) {
+                if (!want.words || isWebAddress(l.track.location)) return deviceFailed(err, &l);
+                // The device does not take this DSD rate as it is. Play the song as normal sound instead.
+                highestDsd = want.rate - 1;
+                const auto mine = playToken = ++token;
+                const double at = l.decoder->position();
+                return load(std::move(l.track), at, [this, mine, fadeMs, keepSerial, err](Loaded again) {
+                    if (mine != playToken) return;
+                    if (again.decoder) return begin(std::move(again), fadeMs, keepSerial);
+                    if (ev.trackFailed) ev.trackFailed(again.track, err);
+                });
+            }
             cur = voiceFor(std::move(l), keepSerial);
             fadeInLen = 0;
         } else {
@@ -574,6 +596,17 @@ struct Player::Impl {
         if (ev.outputFailed) ev.outputFailed(err);
     }
     std::optional<Mark> parked;
+    void rest() {
+        if (!out || wantPlay) return;
+        hush(5);
+        const bool there = state == PlayState::Paused;
+        halt();
+        out.reset();
+        shape = {};
+        if (there && heardSong && !parked) parked = Mark{0, heardSong, heardSec, 0};
+        cur.reset();
+        leaving.clear();
+    }
 
     void startSound(bool resuming = false) {
         if (!out || !queue) return;
@@ -991,8 +1024,9 @@ struct Player::Impl {
         const auto& b = settings.output;
         const bool device = a.driver != b.driver || a.deviceId != b.deviceId || a.sampleRate != b.sampleRate || a.format != b.format ||
                             a.bufferMs != b.bufferMs || a.bufferCount != b.bufferCount || a.dither != b.dither ||
-                            a.followTrackRate != b.followTrackRate || a.precision64 != b.precision64 || a.perfect != b.perfect || a.exactUsb != b.exactUsb ||
+                            a.followTrackRate != b.followTrackRate || a.precision64 != b.precision64 || a.perfect != b.perfect || a.exactUsb != b.exactUsb || a.fullLevelOk != b.fullLevelOk ||
                             a.dsdDirect != b.dsdDirect || a.remasterDsdRate != b.remasterDsdRate || a.window != b.window;
+        if (device) highestDsd = INT_MAX;
         const auto &c = old.gain, &d = settings.gain;
         const auto &e = old.resampler, &h = settings.resampler;
         const auto &i = old.decoder, &j = settings.decoder;
@@ -1134,6 +1168,12 @@ void Player::setTempo(double t) {
         p->tempo = std::clamp(t, Tempo::kMin, Tempo::kMax);
         if (p->cur && !p->shape.untouched) p->cur->setTempo(p->tempo);
     });
+}
+void Player::rest() {
+    auto done = std::make_shared<std::promise<void>>();
+    auto f = done->get_future();
+    p_->post([p = p_.get(), done] { p->rest(); done->set_value(); });
+    f.wait_for(std::chrono::seconds(3));
 }
 void Player::setVolume(float v) { p_->renderer.setVolume(std::isfinite(v) ? std::max(0.0f, v) : 0.0f); }
 void Player::setDuck(float v) { p_->renderer.setDuck(std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 1.0f); }

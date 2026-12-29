@@ -41,6 +41,7 @@ struct Rig {
     struct Watched : CaptureOutput {
         Watched(Rig& rig, Sink a, std::function<bool(int)> b) : CaptureOutput(std::move(a), std::move(b), 256), rig_(rig) {}
         Result<OutputInfo> open(const OutputRequest& q) override {
+            if (rig_.noDsd && isDsd(q.format)) return fail("no DSD here");
             auto i = CaptureOutput::open(q);
             std::lock_guard g(rig_.m);
             rig_.opened.push_back(*i);
@@ -50,8 +51,9 @@ struct Rig {
         Rig& rig_;
     };
     SampleFormat format = SampleFormat::F32;
+    const bool noDsd;
 
-    explicit Rig(PlayerSettings in = {}) : s(std::move(in)) {
+    explicit Rig(PlayerSettings in = {}, bool refuseDsd = false) : s(std::move(in)), noDsd(refuseDsd) {
         s.output.driver = Driver::Capture;
         if (!s.output.sampleRate) s.output.sampleRate = 44100;
         p = std::make_unique<Player>(s, [this](Driver) {
@@ -526,6 +528,13 @@ TEST("player", "DSD out: remastered sound and untouched DSD files") {
     CHECK(h.opened.size() == 1 && h.opened[0].sampleRate == kDsd64);
     NEED(h.raw.size() >= blocks * 8192);
     CHECK(std::memcmp(h.raw.data(), g.raw.data(), blocks * 8192) == 0);
+    // A device that says no to it plays the same song as normal sound.
+    Rig no(d, true);
+    no.list = {t};
+    no.start();
+    no.finish();
+    CHECK(no.opened.size() == 1 && !isDsd(no.opened[0].format) && !no.raw.empty());
+    CHECK(no.p->status().state == PlayState::Stopped);
     // And as normal sound.
     PlayerSettings n;
     n.output.sampleRate = 48000;
@@ -535,6 +544,29 @@ TEST("player", "DSD out: remastered sound and untouched DSD files") {
     k.finish();
     NEAR(tone(k.l, 441, 48000, 24000, 96000), 0.25, 0.01);
     CHECK(tone(k.l, 5000, 48000, 24000, 96000) < 1e-5);
+}
+
+TEST("player", "lets go of the device while paused, and carries on from the same spot") {
+    Rig g;
+    g.list = {track("whole.wav", 1)};
+    g.stopAfter = 44100 * 2;
+    g.start();
+    const auto wait = [&](auto f) {
+        for (int i = 0; i < 3000 && !f(); ++i) std::this_thread::sleep_for(1ms);
+        CHECK(f());
+    };
+    wait([&] { return g.taken >= 44100; });
+    g.p->rest();  // playing: nothing happens
+    CHECK(g.p->status().state == PlayState::Playing);
+    g.p->pause();
+    wait([&] { return g.p->status().state == PlayState::Paused; });
+    g.p->rest();
+    const double at = g.p->status().positionSec;
+    CHECK(at > .5 && g.p->status().state == PlayState::Paused && g.opened.size() == 1);
+    g.stopAfter = 1ll << 60;
+    g.p->resume();
+    g.finish();
+    CHECK(g.opened.size() == 2);
 }
 
 TEST("player", "hammering every control") {

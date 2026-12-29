@@ -27,7 +27,7 @@ enum class Do {
     Shape, Cover, Lyrics, Duck, Backup, Restore,
     RenamePreset, ExportPresets, ImportPresets, Assign, Assigned, Device,
     PhonesLoad, PhonesFind, PhonesSuggest, PhonesUse, Tags, WriteTags,
-    Analyze, AnalyzeStop, AnalyzeNow, Score,
+    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest,
 }
 
 class PlayerProblem(message: String) : Exception(message)
@@ -119,6 +119,11 @@ object Native {
         if (best == null || !audio.setPreferredMixerAttributes(music, usb, best)) { audio.clearPreferredMixerAttributes(music, usb); return 0 }
         return bits.getValue(best.format.encoding)
     }
+
+    // ---- the straight way to a USB DAC
+    /** Hands over an opened DAC: file, name, what it says about itself, volume. Or -1 and the reason. */
+    @Keep @JvmStatic fun usbOpen(): ByteArray = Dac.open(app).bytes()
+    @Keep @JvmStatic fun usbHeld(message: ByteArray?) = Dac.held(message)
 
     // ---- internet stations
     private class Line(val c: HttpURLConnection, val stream: InputStream)

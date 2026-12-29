@@ -14,7 +14,7 @@ find_package(Threads REQUIRED)
 
 add_library(hem_playback STATIC
   src/analysis.cpp src/byte_source.cpp src/decoder.cpp src/dither.cpp src/dsd.cpp src/output.cpp src/player.cpp
-  src/renderer.cpp src/resampler.cpp src/sheets.cpp src/tags.cpp src/tempo.cpp)
+  src/renderer.cpp src/resampler.cpp src/sheets.cpp src/tags.cpp src/tempo.cpp src/usb_dac.cpp)
 target_compile_features(hem_playback PUBLIC cxx_std_23)
 set_target_properties(hem_playback PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 target_include_directories(hem_playback PUBLIC include PRIVATE src)
@@ -24,6 +24,9 @@ target_link_directories(hem_playback PUBLIC ${HEM_DEPS}/lib)
 target_link_libraries(hem_playback PUBLIC avformat avcodec swresample avutil soxr tag openmpt Threads::Threads)
 target_compile_options(hem_playback PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wshadow -Werror>)
 
+if(CMAKE_SYSTEM_NAME MATCHES "Linux|Android")
+  target_sources(hem_playback PRIVATE src/usb_port.cpp)
+endif()
 if(WIN32)
   target_sources(hem_playback PRIVATE src/win_wasapi.cpp src/win_web.cpp)
   target_compile_definitions(hem_playback PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)

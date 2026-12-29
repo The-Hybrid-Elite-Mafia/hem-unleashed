@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 
+#include "hem/playback/usb_dac.h"
 #include "hem/session/session.h"
 
 using namespace hem;
@@ -20,7 +22,7 @@ using library::Sort;
 namespace {
 JavaVM* vm;
 jclass host;  // Native.kt
-jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose, straight;
+jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose, straight, usbOpen, usbHeld;
 
 // Java for threads that were started here. Lets go when the thread ends.
 JNIEnv* env() {
@@ -260,6 +262,74 @@ private:
 
 std::mutex openM;
 std::unique_ptr<Session> live;
+
+// The USB DAC we took from the phone. Kept from song to song; given back when another output is used or on a pause.
+std::mutex dacM;
+std::shared_ptr<playback::UsbDac> dac;
+void tellDac(const std::string& message) {  // empty = given back
+    if (JNIEnv* e = env()) {
+        Frame f(e);
+        e->CallStaticVoidMethod(host, usbHeld, message.empty() ? nullptr : bytes(e, message));
+        threw(e);
+    }
+}
+void turnDac(double db) {  // 0 is the loudest
+    if (!dac || !live) return;
+    if (dac->hasVolume()) dac->setVolume(dac->loudestDb() + db);
+    live->player().setVolume(dac->hasVolume() ? 1.0f : db <= -90 ? 0.0f : float(std::pow(10, db / 20)));
+}
+void dropDac() {
+    std::lock_guard g(dacM);
+    if (!dac || dac.use_count() > 1) return;  // still sounding
+    dac.reset();
+    if (live) live->player().setVolume(1);
+    tellDac({});
+}
+class DacOutput : public playback::Output {
+public:
+    playback::Result<playback::OutputInfo> open(const playback::OutputRequest& q) override {
+        auto r = hold();
+        if (!r) return std::unexpected(r.error());
+        o_ = playback::makeUsb(*r);
+        return o_->open(q);
+    }
+    bool start(playback::RenderFn f, void* u) override { return o_ && o_->start(f, u); }
+    void stop() override { if (o_) o_->stop(); }
+    void close() override { if (o_) o_->close(); }
+    double latencySec() const override { return o_ ? o_->latencySec() : 0; }
+    bool lost() const override { return o_ && o_->lost(); }
+
+private:
+    static playback::Result<std::shared_ptr<playback::UsbDac>> hold() {
+        std::lock_guard g(dacM);
+        if (dac && dac->here()) return dac;
+        if (dac) {
+            dac.reset();
+            tellDac({});
+        }
+        JNIEnv* e = env();
+        if (!e) return playback::fail("no Java");
+        Frame f(e);
+        const auto a = static_cast<jbyteArray>(e->CallStaticObjectMethod(host, usbOpen));
+        if (threw(e) || !a) return playback::fail("The phone would not open the USB DAC");
+        In in{text(e, a)};
+        const int fd = in.i();
+        const auto said = in.s();  // the DAC's name, or why not
+        if (fd < 0) return playback::fail(said);
+        const auto parts = in.s();
+        const double db = in.d();
+        auto r = playback::UsbDac::open(playback::openUsbPort(fd), std::span(reinterpret_cast<const uint8_t*>(parts.data()), parts.size()), said);
+        if (!r) return r;
+        dac = std::move(*r);
+        turnDac(db);  // before the first note
+        Out o;
+        o.s(said).i(dac->hasVolume());
+        tellDac(o.b);
+        return dac;
+    }
+    std::unique_ptr<Output> o_;
+};
+
 std::atomic<bool> cancelScan{false}, cancelAnalysis{false};
 std::atomic<double> analyzed{0};
 std::mutex analyzeM;
@@ -290,7 +360,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest,
 };
 
 void act(int what, In& in, Out& o) {
@@ -301,6 +371,8 @@ void act(int what, In& in, Out& o) {
         h.open = openSource;
         h.web = openWeb;
         h.makeOutput = [](playback::Driver d) -> std::unique_ptr<playback::Output> {
+            if (d == playback::Driver::Usb) return std::make_unique<DacOutput>();
+            dropDac();
             auto o = playback::makeOutput(d);
             return o ? std::make_unique<PhoneOutput>(std::move(o)) : nullptr;
         };
@@ -537,6 +609,15 @@ void act(int what, In& in, Out& o) {
             }
             return;
         }
+        case kDacVolume: {
+            std::lock_guard g(dacM);
+            turnDac(in.d());
+            return;
+        }
+        case kDacRest:  // paused: the phone and other apps can have it
+            s.player().rest();
+            dropDac();
+            return;
         default: throw std::runtime_error("unknown request");
     }
 }
@@ -570,5 +651,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* v, void*) {
     webHeader = e->GetStaticMethodID(c, "webHeader", "(Ljava/lang/Object;[B)[B");
     webClose = e->GetStaticMethodID(c, "webClose", "(Ljava/lang/Object;)V");
     straight = e->GetStaticMethodID(c, "straight", "(I)I");
+    usbOpen = e->GetStaticMethodID(c, "usbOpen", "()[B");
+    usbHeld = e->GetStaticMethodID(c, "usbHeld", "([B)V");
     return e->ExceptionCheck() ? JNI_ERR : JNI_VERSION_1_6;
 }

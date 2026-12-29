@@ -16,6 +16,7 @@ enum class Driver {
     Auto,
     WasapiShared, WasapiExclusive, Asio,  // Windows
     AAudio, OpenSLES,                     // Android
+    Usb,                                  // straight to a USB DAC, see usb_dac.h
     Silent,                               // no device: keeps time, makes no sound
     Capture                               // tests and file rendering
 };
@@ -28,6 +29,8 @@ struct OutputRequest {
     SampleFormat format = SampleFormat::F32;
     bool straight = false;      // ask the system for its straight way to a USB device, when it has one
     bool exactRate = false;     // fail instead of picking the nearest the device allows
+    bool fixedLevel = false;    // nothing may change the sound, so nothing can turn it down either
+    bool fullLevelOk = false;   // and the listener is fine with that
     int bufferMs = 0;           // 0 = the driver's normal size
     int bufferCount = 2;
     void* window = nullptr;     // ASIO drivers want a window handle

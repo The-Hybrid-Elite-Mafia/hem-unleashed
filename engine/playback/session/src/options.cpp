@@ -29,7 +29,10 @@ const std::vector<Option>& all() {
         {"gain.preamp", "Even loudness", "Songs with a value", "", K::Number, "0", {}, -16, 16, .5, "dB"},
         {"gain.untagged", "Even loudness", "Songs without a value", "", K::Number, "0", {}, -16, 16, .5, "dB"},
 
-        {"out.driver", "Sound output", "Driver", "The way into the phone's sound. Try the other one if something sounds wrong", K::Choice, "0", {"Automatic", "AAudio", "OpenSL ES"}, 0, 0, 1, "", W::Phone},
+        {"out.driver", "Sound output", "Driver", "The way into the phone's sound. Try the other one if something sounds wrong", K::Choice, "0", {"Automatic", "AAudio", "OpenSL ES", "Straight to a USB DAC"}, 0, 0, 1, "", W::Phone},
+        {"out.dsd", "Sound output", "DSD songs", "Straight to a USB DAC only. DSD skips the equalizer and the app's volume", K::Choice, "0", {"Play as normal sound", "Hidden in PCM (DoP)", "Raw DSD"}, 0, 0, 1, "", W::Phone},
+        {"out.remaster", "Sound output", "Turn everything into DSD", "Straight to a USB DAC only, with DSD songs set to DoP or raw. Uses more battery", K::Choice, "0", {"No", "DSD64", "DSD128", "DSD256", "DSD512", "DSD1024"}, 0, 0, 1, "", W::Phone},
+        {"out.usbFull", "Sound output", "Allow full level to the USB DAC", "Untouched sound and DSD can not be turned down in the app. Turn this on only when your DAC or amp has its own knob", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"out.usbExact", "Sound output", "Exact USB sound", "Asks the phone to send a USB DAC each song at its own rate with nothing mixed in. Needs Android 14. The phone's volume may stop working, so start with the DAC turned down", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"out.rate", "Sound output", "Sample rate", "", K::Choice, "0",
          {"Automatic", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz", "192 kHz", "352.8 kHz", "384 kHz"}},

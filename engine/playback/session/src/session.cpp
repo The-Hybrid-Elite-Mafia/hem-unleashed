@@ -148,12 +148,20 @@ struct Session::Impl {
         s.gain.untaggedPreampDb = num("gain.untagged");
         constexpr int rates[] = {0, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
         s.output.sampleRate = rates[whole("out.rate")];
-        constexpr Driver drivers[] = {Driver::Auto, Driver::AAudio, Driver::OpenSLES};
+        constexpr Driver drivers[] = {Driver::Auto, Driver::AAudio, Driver::OpenSLES, Driver::Usb};
         s.output.driver = drivers[whole("out.driver")];
+        if (s.output.driver == Driver::Usb && kind != dsp::OutputKind::Usb) s.output.driver = Driver::Auto;
+        const bool usb = s.output.driver == Driver::Usb;
         s.output.exactUsb = kind == dsp::OutputKind::Usb && on("out.usbExact");
-        s.output.followTrackRate = on("out.follow") || s.output.exactUsb;
+        s.output.followTrackRate = on("out.follow") || s.output.exactUsb || (usb && !s.output.sampleRate);
         constexpr SampleFormat formats[] = {SampleFormat::F32, SampleFormat::S16, SampleFormat::S24, SampleFormat::S32};
         s.output.format = formats[whole("out.format")];
+        if (usb && whole("out.dsd")) {
+            s.output.format = whole("out.dsd") == 1 ? SampleFormat::DoP : SampleFormat::DsdMsb8;
+            s.output.dsdDirect = true;
+            if (const int n = whole("out.remaster")) s.output.remasterDsdRate = playback::kDsd64 << (n - 1);
+        }
+        s.output.fullLevelOk = on("out.usbFull");
         s.output.bufferMs = whole("out.buffer");
         s.output.dither = Dither(whole("out.dither"));
         s.output.perfect = on("out.perfect");

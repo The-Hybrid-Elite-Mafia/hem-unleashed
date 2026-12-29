@@ -170,6 +170,7 @@ object Core {
         }
         tell()
         if (n.sounding) PlayerService.wake(app)
+        Dac.pausedOrNot(n.sounding)
     }
     private fun tell() = watchers.toList().forEach { it() }
 
@@ -308,6 +309,12 @@ object Core {
         AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> 3
         else -> 5
     }
+    private var lookAgain: () -> Unit = {}
+    /** Our USB driver took the DAC, or gave it back. The phone needs a moment to notice. */
+    fun dacChanged() {
+        tell()
+        if (Dac.now == null) scope.launch { delay(4500); lookAgain() }
+    }
     private fun watchDevices() {
         val audio = app.getSystemService(AudioManager::class.java)
         fun look() {
@@ -318,6 +325,7 @@ object Core {
             val name = if (kind(d) == 1) "Phone speaker" else d.productName?.toString()?.ifEmpty { null } ?: kindNames[kind(d)]
             val new = Device("${kind(d)} $name", name, kind(d))
             if (new.id == device.id) return
+            if (Dac.ours() && device.kind == 3) return // we hold it, or it is just coming back
             device = new
             tell(Do.Device, Pack().s(new.id).i(new.kind))
         }
@@ -327,11 +335,12 @@ object Core {
                 look()
                 val was = first
                 first = false
-                if (was || now.sounding || song == null) return
+                if (was || now.sounding || song == null || Dac.ours()) return
                 if (added.any { it.isSink && (kind(it) == 0 || kind(it) == 3) } && on("phone.plug") || added.any { it.isSink && kind(it) == 2 } && on("phone.bt")) play()
             }
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = look()
         }, null)
+        lookAgain = ::look
         look()
     }
     fun get(name: String): String = Native.ask(Do.Get, Pack().s(name)).s()

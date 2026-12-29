@@ -393,6 +393,18 @@ TEST("session", "each kind of output can have its own settings") {
     r.open();
     CHECK(r.s->option("out.rate@3") == "2" && r.s->option("out.perfect@3") == "1" && r.s->option("out.perfect") == "0");
 }
+TEST("session", "straight to a USB DAC only when one is there") {
+    Room r;
+    r.trio();
+    using O = dsp::OutputKind;
+    const auto out = [&] { return r.s->player().settings().output; };
+    CHECK(r.s->setOption("out.driver", "3") && r.s->setOption("out.dsd@3", "2") && r.s->setOption("out.remaster@3", "2"));
+    r.s->setDevice("a", O::Speaker);
+    CHECK(r.until([&] { return out().driver == playback::Driver::Auto && !out().dsdDirect && !out().remasterDsdRate; }));
+    r.s->setDevice("b", O::Usb);
+    CHECK(r.until([&] { return out().driver == playback::Driver::Usb && out().followTrackRate && out().dsdDirect && out().format == playback::SampleFormat::DsdMsb8 && out().remasterDsdRate == playback::kDsd64 * 2; }));
+    CHECK(!out().fullLevelOk && r.s->setOption("out.usbFull", "1") && r.until([&] { return out().fullLevelOk; }));
+}
 TEST("session", "songs are measured, and the score gives its reasons") {
     Room r;
     r.trio();

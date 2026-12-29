@@ -33,7 +33,7 @@ class PlayerService : MediaBrowserService() {
     private var shown = "" // what the lock screen was last told
 
     private val unplugged = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && Core.on("phone.unplug")) { resumeAfter = false; Core.pause() } }
+        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !Dac.ours() && Core.on("phone.unplug")) { resumeAfter = false; Core.pause() } }
     }
 
     override fun onCreate() {
@@ -115,8 +115,15 @@ class PlayerService : MediaBrowserService() {
         }
     }
 
+    private var turned: Dac.Held? = null // the DAC the volume keys turn
     private fun update() {
         val n = Core.now
+        val d = Dac.now
+        if (d !== turned) {
+            turned = d
+            if (d != null) session.setPlaybackToRemote(Dac.volume(applicationContext, d))
+            else session.setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+        }
         val s = Core.song
         if (n.sounding) {
             if (!wake.isHeld) wake.acquire(12 * 3600_000L)

@@ -17,6 +17,7 @@ const char* name(Driver d) {
         case Driver::Asio: return "ASIO";
         case Driver::AAudio: return "AAudio";
         case Driver::OpenSLES: return "OpenSL ES";
+        case Driver::Usb: return "Straight to the USB DAC";
         case Driver::Silent: return "Silent";
         case Driver::Capture: return "File";
     }
