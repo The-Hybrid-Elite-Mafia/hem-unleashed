@@ -1,0 +1,247 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.equalizer.ui
+
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.hybridelitemafia.unleashed.equalizer.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/*
+ The owner's armor: metal frame, buttons, knobs, sliders and switches. The pictures are made by tools/armor.py.
+ Everything here counts in "units": the art is 1440 units wide, and LocalArmor says how many pixels one unit is.
+*/
+
+/** A picture of one part. `k`: its pixels for each pixel of the original artwork. */
+class Part(val image: ImageBitmap, val k: Float)
+
+/** Metal around a hole. The corners never stretch, only the straight stretches between them do. */
+class Rim(val part: Part, val cornerX: Float, val cornerY: Float, val margin: Float)
+
+class Armor(val unit: Float, private val load: (Int, Float) -> Part) {
+    private fun rim(id: Int, x: Float, y: Float, m: Float) = Rim(load(id, 1f), x, y, m)
+    val button = load(R.drawable.armor_button, .55f); val buttonCyan = load(R.drawable.armor_button_lit_cyan, .55f); val buttonOrange = load(R.drawable.armor_button_lit_orange, .55f)
+    val round = load(R.drawable.armor_round, .58f); val roundCyan = load(R.drawable.armor_round_lit_cyan, .58f); val roundOrange = load(R.drawable.armor_round_lit_orange, .58f)
+    val knob = load(R.drawable.armor_knob_body, .67f); val knobCyan = load(R.drawable.armor_knob_line_cyan, .67f); val knobOrange = load(R.drawable.armor_knob_line_orange, .67f)
+    val capCyan = load(R.drawable.armor_slider_cap_cyan, .54f); val capOrange = load(R.drawable.armor_slider_cap_orange, .54f)
+    val wideCyan = load(R.drawable.armor_slider_cap_wide_cyan, .42f); val wideOrange = load(R.drawable.armor_slider_cap_wide_orange, .42f)
+    val switchOn = load(R.drawable.armor_switch_on, .74f); val switchOff = load(R.drawable.armor_switch_off, .74f)
+    val rimButton = rim(R.drawable.armor_rim_button, 62f, 62f, 22f); val rimWindow = rim(R.drawable.armor_rim_window, 90f, 90f, 22f); val rimScreen = rim(R.drawable.armor_rim_screen, 70f, 70f, 16f)
+    val rimSlot = rim(R.drawable.armor_rim_slot, 46f, 60f, 18f); val rimSlotWide = rim(R.drawable.armor_rim_slot_wide, 60f, 40f, 18f)
+    val rimSquare = rim(R.drawable.armor_rim_square, 62f, 62f, 22f); val rimSwitch = rim(R.drawable.armor_rim_switch, 69f, 69f, 22f)
+    val rimRound = rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall = rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
+    val panel = load(R.drawable.armor_panel, 1f)
+
+    companion object {
+        /** Pictures in the graphics chip's own memory: drawn faster, and not kept twice. Off when drawing without one. */
+        var chip = true
+        private fun keep(b: Bitmap): Bitmap = if (chip) b.copy(Bitmap.Config.HARDWARE, false)?.also { b.recycle() } ?: b else b
+        /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
+        fun part(r: Resources, id: Int, k: Float, unit: Float): Part {
+            val o = BitmapFactory.Options()
+            val want = min(1f, unit) // the art is stored as a 1440 wide phone shows it
+            o.inSampleSize = if (want < .5f) 2 else 1
+            o.inScaled = true; o.inDensity = 10_000; o.inTargetDensity = (10_000 * min(1f, want * o.inSampleSize)).roundToInt()
+            val b = BitmapFactory.decodeResource(r, id, o)
+            return Part(keep(b).asImageBitmap(), k * want)
+        }
+        /** The frame for this screen, as four pictures around an empty middle. */
+        fun frame(r: Resources, f: Fit): FrameArt {
+            val art = part(r, R.drawable.armor_frame, 1f, f.unit).let { it.image.asAndroidBitmap() to it.k }
+            val whole = if (chip) art.first.copy(Bitmap.Config.ARGB_8888, false).also { art.first.recycle() } else art.first
+            fun cut(x: Int, y: Int, w: Int, h: Int): ImageBitmap {
+                val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(b)
+                val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                val k = art.second
+                for ((sy, dy) in f.rows) for ((sx, dx) in f.columns) {
+                    if (dy.second <= y || dy.first >= y + h || dx.second <= x || dx.first >= x + w) continue
+                    c.drawBitmap(whole, android.graphics.Rect((sx.first * k).roundToInt(), (sy.first * k).roundToInt(), min(whole.width, (sx.second * k).roundToInt()), min(whole.height, (sy.second * k).roundToInt())),
+                        android.graphics.Rect(dx.first - x, dy.first - y, dx.second - x, dy.second - y), paint)
+                }
+                return keep(b).asImageBitmap()
+            }
+            val side = f.px(230); val top = f.px(345); val low = f.px(300)
+            val middle = f.height - top - low
+            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle() }
+        }
+    }
+}
+class FrameArt(val fit: Fit, val top: ImageBitmap, val left: ImageBitmap, val right: ImageBitmap, val low: ImageBitmap, val side: Int, val topHeight: Int, val middle: Int)
+
+/** How the frame meets a screen: the difference goes into the plain stretches of the rails and bars, never into a corner, a light's end or the badge. */
+data class Fit(val width: Int, val height: Int, val unit: Float) {
+    fun px(units: Int) = (units * unit).roundToInt()
+    private fun spread(full: Int, size: Int, soft: List<Pair<Int, Int>>): List<Pair<Pair<Int, Int>, Pair<Int, Int>>> {
+        val loose = soft.sumOf { it.second - it.first }
+        val f = max(.02f, (size / unit - (full - loose)) / loose)
+        val out = ArrayList<Pair<Pair<Int, Int>, Pair<Int, Int>>>()
+        var at = 0; var y = 0f
+        fun piece(to: Int, k: Float) { if (to <= at) return; val n = y + (to - at) * k * unit; out += (at to to) to (y.roundToInt() to n.roundToInt()); at = to; y = n }
+        for ((a, b) in soft) { piece(a, 1f); piece(b, f) }
+        piece(full, 1f)
+        return out
+    }
+    val rows = spread(3120, height, listOf(560 to 810, 1070 to 1595, 1660 to 2450))
+    val columns = spread(1440, width, listOf(199 to 206, 1233 to 1238))
+}
+
+/** Pixels in one unit, for the parts. */
+val LocalUnit = staticCompositionLocalOf { 1f }
+val LocalArmor = staticCompositionLocalOf<Armor> { error("no armor here") }
+/** The colors behind glass. The metal plate stays dark in every skin. */
+val LocalGlass = staticCompositionLocalOf { DarkSkin }
+/** True when the screen is wider than high, so things sit side by side. */
+val LocalWide = staticCompositionLocalOf { false }
+
+/** Units to dp. */
+val Int.u: Dp @Composable get() = with(LocalDensity.current) { (this@u * LocalUnit.current).toDp() }
+
+private class Loaded(val fit: Fit, val parts: Armor, val frame: FrameArt)
+
+/** The frame around the whole app. Everything else is drawn on the plate inside it. */
+@Composable
+fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    val density = LocalDensity.current
+    val turned = LocalLayoutDirection.current
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val res = LocalContext.current.resources
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
+        val top = bars.getTop(density); val left = bars.getLeft(density, turned); val right = bars.getRight(density, turned)
+        // A thin gesture line may lie on the bottom bar; three real buttons may not.
+        val low = bars.getBottom(density).let { if (it > 36 * LocalConfiguration.current.densityDpi / 160f) it else 0 }
+        val w = constraints.maxWidth - left - right; val h = constraints.maxHeight - top - low
+        if (w <= 0 || h <= 0) return@BoxWithConstraints
+        val dp = LocalConfiguration.current.densityDpi / 160f
+        val wide = w > h
+        val part = min(min(w, h).toFloat(), 480 * dp) / 1440
+        val fit = Fit(w, h, if (wide || w > 480 * dp || h / part < 1900) min(part, h / 2100f) else part)
+        val got by produceState(if (now) load(res, fit, part) else null, fit) { value?.let { if (it.fit == fit) return@produceState }; value = withContext(Dispatchers.IO) { load(res, fit, part) } }
+        val a = got ?: return@BoxWithConstraints
+        Canvas(Modifier.fillMaxSize()) {
+            val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())
+            drawRect(Plate, o + Offset(f.side.toFloat(), f.topHeight.toFloat()), Size((f.fit.width - 2 * f.side).toFloat(), f.middle.toFloat()))
+            drawImage(f.top, o)
+            drawImage(f.left, o + Offset(0f, f.topHeight.toFloat()))
+            drawImage(f.right, o + Offset((f.fit.width - f.side).toFloat(), f.topHeight.toFloat()))
+            drawImage(f.low, o + Offset(0f, (f.topHeight + f.middle).toFloat()))
+        }
+        CompositionLocalProvider(LocalArmor provides a.parts, LocalUnit provides part, LocalSkin provides DarkSkin, LocalGlass provides glass, LocalWide provides wide) {
+            // The keyboard may cover the bottom bar, never what is being typed.
+            val keys = WindowInsets.ime.getBottom(density)
+            fun d(px: Float) = with(density) { px.toDp() }
+            val u = a.fit.unit
+            Box(Modifier.fillMaxSize().padding(start = d(left + 147 * u), end = d(right + 147 * u), top = d(top + (if (wide) 262 else 368) * u), bottom = d(max(low + (if (wide) 236 else 270) * u, keys + 12 * u))), content = content)
+        }
+    }
+}
+private val Plate = Color(0xFF02070A)
+private fun load(r: Resources, f: Fit, unit: Float) = Loaded(f, Armor(unit) { id, k -> Armor.part(r, id, k, unit) }, Armor.frame(r, f))
+
+// ---- drawing
+fun DrawScope.whole(p: Part, to: Rect, filter: ColorFilter? = null, alpha: Float = 1f) =
+    drawImage(p.image, dstOffset = IntOffset(to.left.roundToInt(), to.top.roundToInt()), dstSize = IntSize(to.width.roundToInt(), to.height.roundToInt()), alpha = alpha, colorFilter = filter)
+
+/** Nine pieces: corners at their own size, the rest stretched between them. Corner sizes: in the picture, and on the screen, in pixels. */
+fun DrawScope.nine(p: Part, to: Rect, sx: Float, sy: Float, dx: Float, dy: Float, filter: ColorFilter? = null, middle: Boolean = true, sLow: Float = sy, dLow: Float = dy) {
+    val iw = p.image.width; val ih = p.image.height
+    val shrink = min(1f, min(to.width / (2 * dx), to.height / (dy + dLow)))
+    val xs = intArrayOf(0, sx.roundToInt(), iw - sx.roundToInt(), iw); val ys = intArrayOf(0, sy.roundToInt(), ih - sLow.roundToInt(), ih)
+    val xd = intArrayOf(to.left.roundToInt(), (to.left + dx * shrink).roundToInt(), (to.right - dx * shrink).roundToInt(), to.right.roundToInt())
+    val yd = intArrayOf(to.top.roundToInt(), (to.top + dy * shrink).roundToInt(), (to.bottom - dLow * shrink).roundToInt(), to.bottom.roundToInt())
+    for (j in 0..2) for (i in 0..2) {
+        if (i == 1 && j == 1 && !middle) continue
+        val sw = xs[i + 1] - xs[i]; val sh = ys[j + 1] - ys[j]; val dw = xd[i + 1] - xd[i]; val dh = yd[j + 1] - yd[j]
+        if (sw > 0 && sh > 0 && dw > 0 && dh > 0) drawImage(p.image, IntOffset(xs[i], ys[j]), IntSize(sw, sh), IntOffset(xd[i], yd[j]), IntSize(dw, dh), colorFilter = filter)
+    }
+}
+fun DrawScope.rim(r: Rim, to: Rect, unit: Float) {
+    if (r.cornerX == 0f) whole(r.part, to)
+    else nine(r.part, to, r.cornerX * r.part.k, r.cornerY * r.part.k, r.cornerX * unit, r.cornerY * unit, middle = false)
+}
+/** What a pressed part looks like: a little darker. */
+val Dim: ColorFilter = ColorFilter.lighting(Color(0xFFB4B4B4), Color.Black)
+
+/** A metal button in its rim. */
+fun DrawScope.key(a: Armor, p: Part, unit: Float, down: Boolean) {
+    val r = a.rimButton
+    val m = (r.margin - 4) * unit
+    val hole = Rect(m, m, size.width - m, size.height - m).translate(0f, if (down) 4 * unit else 0f)
+    val c = min(46 * unit, hole.height * .32f)
+    nine(p, hole, 88 * p.k, 88 * p.k, c, c, if (down) Dim else null)
+    rim(r, Rect(Offset.Zero, size), unit)
+}
+
+/** Dark glass in a metal rim. What is inside may scroll; the light on the glass does not. */
+@Composable
+fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow, round: Int = 46, content: @Composable BoxScope.() -> Unit) {
+    val unit = LocalUnit.current
+    val s = LocalGlass.current
+    val m = (rim.margin - 4).roundToInt().u
+    Box(modifier) {
+        CompositionLocalProvider(LocalSkin provides s) {
+            Box(Modifier.matchParentSize().padding(m).clip(RoundedCornerShape(round.u)).background(Brush.verticalGradient(listOf(if (s.light) s.panel else Color(0xFF0C1016), s.well))))
+            Box(Modifier.padding(m).clip(RoundedCornerShape(round.u)), content = content)
+        }
+        val shine = remember { Path() }
+        Canvas(Modifier.matchParentSize()) {
+            val e = rim.margin * unit
+            val w = size.width - 2 * e; val h = size.height - 2 * e
+            shine.rewind(); shine.moveTo(e, e + 30 * unit); shine.lineTo(e + 30 * unit, e); shine.lineTo(e + w * .5f, e); shine.lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); shine.lineTo(e + 30 * unit, e + h); shine.lineTo(e, e + h - 30 * unit); shine.close()
+            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = .085f), Color.White.copy(alpha = .02f)), e, e + h))
+            rim(rim, Rect(Offset.Zero, size), unit)
+        }
+    }
+}
+
+/** A plate in its own thin rim, with the printed lines in the corners when it is big enough for them. Plain: without the lines, for panels full of numbers. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, plain: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    Box(modifier.drawBehind {
+        val p = a.panel
+        if (plain || size.width < 900 * unit || size.height < 360 * unit) { drawRect(Plate, Offset(16 * unit, 16 * unit), Size(size.width - 32 * unit, size.height - 32 * unit)); rim(a.rimScreen, Rect(Offset.Zero, size), unit) }
+        else nine(p, Rect(Offset.Zero, size), 365 * p.k, 145 * p.k, 365 * unit, 145 * unit, sLow = 200 * p.k, dLow = 200 * unit)
+    }, content = content)
+}
+
+/** The metal switch. It swings over in a moment. */
+@Composable
+fun SwitchArt(on: Boolean, modifier: Modifier = Modifier) {
+    val a = LocalArmor.current; val unit = LocalUnit.current
+    val t by animateFloatAsState(if (on) 1f else 0f, tween(90), label = "switch")
+    Canvas(modifier.size(258.u, 186.u)) {
+        rim(a.rimSwitch, Rect(0f, size.height - 143 * unit, 255 * unit, size.height - 4 * unit).translate(1 * unit, 0f), unit)
+        val k = .723f * unit
+        fun at(p: Part, slide: Float, alpha: Float) = whole(p, Rect(Offset(5 * unit + slide * 10 * unit, size.height - 2 * unit - 249 * k), Size(p.image.width / p.k * k, 249 * k)), alpha = alpha)
+        // The plate stays whole while the lever changes sides.
+        if (t < 1f) at(a.switchOff, 0f, 1f)
+        if (t > 0f) at(a.switchOn, 0f, t)
+    }
+}

@@ -6,12 +6,12 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -32,24 +32,26 @@ sealed class Over {
 fun Overlay(o: Over, close: () -> Unit) {
     val s = LocalSkin.current
     BackHandler(onBack = close)
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close).imePadding(), Alignment.BottomCenter) {
-        val round = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 60.dp).clip(round).background(s.panel).clickable(remember { MutableInteractionSource() }, null) {}.navigationBarsPadding().padding(vertical = 14.dp)) {
+    // The dark behind a pop-up reaches over the frame too.
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = .62f), Offset(-4000f, -4000f), Size(size.width + 8000f, size.height + 8000f)) }.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close), if (LocalWide.current) Alignment.Center else Alignment.BottomCenter) {
+        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().drawBehind { drawRect(Color(0xFF02070A), Offset(16f, 16f), Size(size.width - 32f, size.height - 32f)) }
+            .sheet().clickable(remember { MutableInteractionSource() }, null) {}.padding(24.u)) {
             when (o) {
                 is Over.Menu -> {
                     Head(o.title, o.detail)
-                    LazyColumn {
+                    Glass(Modifier.fillMaxWidth()) { LazyColumn(Modifier.fillMaxWidth()) {
                         items(o.choices) { c ->
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { close(); c.act() }.padding(horizontal = 20.dp, vertical = 8.dp).semantics { if (c.on != null) selected = c.on },
+                            val s = LocalSkin.current
+                            Row(Modifier.fillMaxWidth().ruled().background(if (c.on == true) s.meter.copy(alpha = .5f) else Color.Transparent).heightIn(min = 52.dp).clickable(role = Role.Button) { close(); c.act() }.padding(horizontal = 14.dp, vertical = 8.dp).semantics { if (c.on != null) selected = c.on },
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Txt(c.title, body(16, if (c.alarm) s.alarm else if (c.on == true) s.accent else s.text, FontWeight.Medium), lines = 2)
+                                    Txt(c.title, body(16, if (c.alarm) s.alarm else if (c.on == true) s.warm else s.text, FontWeight.Medium), lines = 2)
                                     if (c.detail.isNotEmpty()) Txt(c.detail, body(13, s.soft), lines = 3)
                                 }
-                                if (c.on == true) Icon(Icons.check, s.accent, 20.dp)
+                                if (c.on != null) Pick(c.on)
                             }
                         }
-                    }
+                    } }
                 }
                 is Over.Ask -> {
                     Head(o.title, "")
@@ -58,24 +60,25 @@ fun Overlay(o: Over, close: () -> Unit) {
                     val done = { close(); o.done(a.text.trim(), b.text.trim()) }
                     Field(a, { a = it }, o.title, o.number, true, if (o.second == null) done else null)
                     if (o.second != null) {
-                        Txt(o.second, body(14, s.soft), Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp))
+                        Txt(o.second, body(14, s.soft), Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp))
                         Field(b, { b = it }, o.second, false, false, done)
                     }
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Push("Cancel", close, Modifier.weight(1f))
                         Push(o.ok, done, Modifier.weight(1f), Look.Filled)
                     }
                 }
                 is Over.Facts -> {
                     Head(o.title, "")
-                    LazyColumn {
+                    Glass(Modifier.fillMaxWidth()) { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(o.facts()) { (k, v) ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                                Txt(k, body(14, s.soft), Modifier.width(140.dp), 2)
+                            val s = LocalSkin.current
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                Txt(k, body(14, s.soft), Modifier.width(112.dp), 2)
                                 Txt(v, body(14, s.text, FontWeight.Medium), Modifier.weight(1f), 6)
                             }
                         }
-                    }
+                    } }
                 }
             }
         }
@@ -83,30 +86,43 @@ fun Overlay(o: Over, close: () -> Unit) {
 }
 
 @Composable
-private fun Head(title: String, detail: String) = Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
+private fun Head(title: String, detail: String) = Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)) {
     val s = LocalSkin.current
-    Txt(title, display(22, s.text), lines = 2)
+    Txt(title, body(18, s.text, FontWeight.Bold), lines = 2)
     if (detail.isNotEmpty()) Txt(detail, body(13, s.soft), lines = 2)
 }
 
 @Composable
-fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier.padding(horizontal = 20.dp)) {
-    val s = LocalSkin.current
+fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier, lines: Int = 1) {
+    val s = LocalGlass.current
     val f = remember { FocusRequester() }
-    BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = true, cursorBrush = SolidColor(s.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (done != null) ImeAction.Done else ImeAction.Next),
+    BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(s.warm),
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (lines > 1) ImeAction.Default else if (done != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (done != null) KeyboardActions(onDone = { done() }) else KeyboardActions.Default,
-        decorationBox = { inner -> Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(10.dp)).background(s.well).border(1.dp, s.edge, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.CenterStart) { inner() } })
+        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { inner() } } })
     if (focus) LaunchedEffect(Unit) { f.requestFocus() }
 }
+
+/** Dark enough behind a pop-up to see only the pop-up, with its own rim around it. */
+@Composable
+private fun Modifier.sheet(): Modifier { val a = LocalArmor.current; val unit = LocalUnit.current; return drawBehind { rim(a.rimWindow, Rect(Offset.Zero, size), unit) } }
+
+/** A page with a title and a way back. What is on it lies behind glass. */
+@Composable
+fun Page(title: String, back: () -> Unit, tab: Tab, act: EqActions, top: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
+    Plate(tab, act::tab) {
+        TitleRow(title, back = back)
+        top()
+        Glass(Modifier.weight(1f).fillMaxWidth()) { Column(Modifier.fillMaxSize(), content = content) }
+    }
 
 @Composable
 fun MenuRow(title: String, detail: String = "", trailing: @Composable () -> Unit = {}, onClick: () -> Unit) {
     val s = LocalSkin.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Txt(title, body(16, s.text, FontWeight.Medium), lines = 2)
-            if (detail.isNotEmpty()) Txt(detail, body(13, s.soft), lines = 3)
+    Row(Modifier.fillMaxWidth().ruled().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Txt(title, body(16, s.text, FontWeight.Medium), lines = 3)
+            if (detail.isNotEmpty()) Txt(detail, body(13, s.soft), lines = 6)
         }
         trailing()
     }
