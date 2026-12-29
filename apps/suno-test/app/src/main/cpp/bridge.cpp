@@ -2,8 +2,10 @@
 #include <jni.h>
 
 #include <memory>
+#include <vector>
 
 #include "hem/dsp/engine.h"
+#include "hem/dsp/filters.h"
 #include "hem/dsp/presets.h"
 
 using namespace hem::dsp;
@@ -45,6 +47,21 @@ FN(void, set)(JNIEnv*, jobject, jlong p, jboolean on, jint preset) {
     // The device volume is not near the top as far as this test knows, so no easing of the tone.
     s.smoothToneGains = false;
     at(p)->engine.setSettings(s);
+}
+
+FN(jfloatArray, curve)(JNIEnv* env, jobject, jint preset, jfloatArray hz) {
+    Settings s;
+    const auto all = builtInPresets();
+    if (preset >= 0 && preset < jint(all.size())) all[preset].applyTo(s);
+    const jsize n = env->GetArrayLength(hz);
+    std::vector<float> f(n), v(n + 1);
+    env->GetFloatArrayRegion(hz, 0, n, f.data());
+    const EqCurve eq(s, 48000);
+    v[0] = float(s.preampDb - eqTrimDb(s, 48000));
+    for (jsize i = 0; i < n; ++i) v[i + 1] = float(eq.db(f[i], Side::Left) + toneResponseDb(s, 48000, f[i]));
+    auto a = env->NewFloatArray(n + 1);
+    env->SetFloatArrayRegion(a, 0, n + 1, v.data());
+    return a;
 }
 
 FN(jint, latencyFrames)(JNIEnv*, jobject, jlong p) { return at(p)->engine.latencyFrames(); }

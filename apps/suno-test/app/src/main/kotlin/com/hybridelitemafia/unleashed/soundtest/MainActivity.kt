@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var preset: Button
     private lateinit var way: Button
     private lateinit var permit: Button
+    private lateinit var method: Button
+    private val methods = arrayOf("Direct (no copy)", "Copy (our engine)")
     private lateinit var helper: Helper
     private lateinit var inBar: Bar
     private lateinit var outBar: Bar
@@ -69,6 +71,8 @@ class MainActivity : Activity() {
         }
         setContentView(build())
         findApps()
+        intent.getStringExtra("method")?.let { Live.wantDirect = it == "direct" }
+        intent.getIntExtra("preset", -1).let { if (it >= 0) Live.preset = it }
         intent.getStringExtra("way")?.let { w -> Live.way = MuteWay.valueOf(w) }  // used by the automatic test
         intent.getStringExtra("app")?.let { wanted -> apps.firstOrNull { it.pkg == wanted }?.let(::choose) }
     }
@@ -95,6 +99,11 @@ class MainActivity : Activity() {
         page.put(text(15f, GREY).apply { text = "Play a song in the app you pick, then come back here and press Start." }, 0)
         pick = button("Pick an app") { askApp() }
         page.put(pick, height = dp(52))
+        method = button("") {
+            if (Live.running) stopTest()
+            choice("Which way", methods, if (Live.wantDirect) 0 else 1) { Live.wantDirect = it == 0 }
+        }
+        page.put(method, height = dp(52))
         start = button("Start") { if (Live.running) stopTest() else begin() }.apply { id = R.id.start }
         page.put(start, height = dp(56))
         status = text(18f, bold = true)
@@ -193,6 +202,11 @@ class MainActivity : Activity() {
             Live.problem = "The phone needs your OK to record sound. Press Start and allow it."
             return
         }
+        if (Live.wantDirect) {
+            val a = picked ?: return
+            startForegroundService(Intent(this, DirectService::class.java).putExtra("uid", a.uid).putExtra("package", a.pkg).putExtra("label", a.label))
+            return
+        }
         val m = getSystemService(MediaProjectionManager::class.java)
         val ask = if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
         else m.createScreenCaptureIntent()
@@ -215,7 +229,10 @@ class MainActivity : Activity() {
         startForegroundService(Intent(this, SoundService::class.java).putExtra("consent", data)
             .putExtra("uid", a.uid).putExtra("package", a.pkg).putExtra("label", a.label))
     }
-    private fun stopTest() { stopService(Intent(this, SoundService::class.java)) }
+    private fun stopTest() {
+        stopService(Intent(this, SoundService::class.java))
+        stopService(Intent(this, DirectService::class.java))
+    }
 
     // ---- Live readings ----
     private val tick = object : Runnable {
@@ -229,6 +246,8 @@ class MainActivity : Activity() {
     private fun verdict(): Pair<String, Int> = when {
         Live.problem.isNotEmpty() -> Live.problem to RED
         !Live.running -> "Not running" to GREY
+        Live.direct && Live.directOn.isEmpty() -> "Starting..." to GREY
+        Live.direct -> "Our curve is on ${Live.directOn}." to GREEN
         soundNow() && Live.mutedBy.isEmpty() -> "Getting sound from ${Live.target}, but the original is not muted. You will hear it twice." to ORANGE
         soundNow() -> "Getting sound from ${Live.target}, playing it through our EQ." to GREEN
         Live.heardAnySound -> "${Live.target} went quiet." to GREY
@@ -241,14 +260,18 @@ class MainActivity : Activity() {
         val (words, color) = verdict()
         status.show(words)
         status.setTextColor(color)
-        val delayText = if (Live.running && !Live.delayMs.isNaN()) String.format(Locale.US, "Delay: %.0f ms", Live.delayMs) else "Delay: not measured"
+        val delayText = if (Live.wantDirect) "No copy is made, so nothing to hear twice" else if (Live.running && !Live.delayMs.isNaN()) String.format(Locale.US, "Delay: %.0f ms", Live.delayMs) else "Delay: not measured"
         delay.show(delayText)
         start.show(if (Live.running) "Stop" else "Start")
         preset.show("Sound: ${presets[Live.preset]}")
         permit.show(if (Helper.given(this)) "One-time permission: given" else "Give one-time permission")
+        method.show("Way: ${methods[if (Live.wantDirect) 0 else 1]}")
+        way.visibility = if (Live.wantDirect) View.GONE else View.VISIBLE
+        val bars = if (Live.wantDirect) View.GONE else View.VISIBLE
+        inBar.visibility = bars; outBar.visibility = bars; limit.visibility = bars
         way.show("Mute: ${ways[Live.way.ordinal]}")
         volumeControlStream = if (Live.mutedBy == "volume swap") AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
-        val m = if (Live.running) SoundService.meters() else floatArrayOf(-120f, -120f, 0f, 0f)
+        val m = if (Live.running && !Live.direct) SoundService.meters() else floatArrayOf(-120f, -120f, 0f, 0f)
         inBar.db = if (Live.running) Live.inDb else -120f
         Live.inDb = -120f
         outBar.db = maxOf(m[0], m[1])
@@ -262,7 +285,17 @@ class MainActivity : Activity() {
 
     private fun volume(stream: Int) = getSystemService(AudioManager::class.java).getStreamVolume(stream)
 
-    private fun report(): String = String.format(
+    private fun report(): String = if (Live.direct) directReport() else copyReport()
+
+    private fun directReport() = "App: ${Live.target}\nWay: direct, on ${(if (Live.running) Live.directOn else Live.directWasOn).ifEmpty { "nothing" }}\n" +
+        "Curve taken by the phone: ${if (Live.directOk) "yes" else "no"}, ${Live.directPoints} points\nHeard: $ears\n" +
+        "Phone's output level: ${if (Live.directDb.isNaN()) "not given" else String.format(Locale.US, "%.1f dB", Live.directDb)}\n" +
+        "Sound sessions found: ${Live.sessions}\nEQ ${if (Live.eqOn) "on" else "off"}, sound ${presets[Live.preset]}\n" +
+        (if (Live.problem.isEmpty()) "" else "Problem: ${Live.problem}\n") +
+        "Volume: media ${volume(AudioManager.STREAM_MUSIC)}\nSpecial permission: ${if (Live.specialPermission) "given" else "not given"}\n" +
+        "Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+
+    private fun copyReport(): String = String.format(
         Locale.US,
         "App: %s\nSound came through: %s\nOriginal muted by: %s\nHeard once: %s\nDelay now %s, longest %.0f ms, our engine's part %.1f ms\n" +
             "Gaps: %d, jumps: %d\nPlaying on: %s\nSpecial permission: %s\nPhone: %s %s, Android %s\nSound sessions found: %d\nMute choice: %s, EQ %s, sound %s\nVolume: media %d, alarm %d",

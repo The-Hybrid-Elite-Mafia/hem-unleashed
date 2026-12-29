@@ -11,6 +11,8 @@ played back with the original muted, and how big is the delay?
   - swapping volumes (media to zero, our copy on the alarm channel). Phone speaker only: with headphones connected Android
     limits the alarm channel to the media volume, which makes our copy nearly vanish.
   Volumes are put back on Stop and on the next start.
+- Can also work directly, with no capture and no copy: our curve is loaded into the phone's own filter, on the app's sound
+  session if known, otherwise on everything the phone plays (many phones allow that, not all).
 - Shows live levels, the delay the phone reports from capture to output, gaps, and a report to send.
 
 `tone/` is a stand-in music app used only by `emulator-test.sh`.

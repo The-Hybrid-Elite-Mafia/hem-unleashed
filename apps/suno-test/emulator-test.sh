@@ -7,7 +7,7 @@ APP=com.hybridelitemafia.unleashed.soundtest
 TONE=com.hybridelitemafia.unleashed.tone
 WAIT=${WAIT:-12}   # seconds to let things settle; more on slow machines
 bad=0
-ROUNDS=${ROUNDS:-1 2 3 4 5}
+ROUNDS=${ROUNDS:-1 2 3 4 5 6 7}
 want() { [[ " $ROUNDS " == *" $1 "* ]]; }
 adb root >/dev/null; adb wait-for-device
 adb install -r -g "$1" >/dev/null && adb install -r "$2" >/dev/null || { echo "install failed"; exit 1; }
@@ -29,10 +29,10 @@ press_start() {  # the same button starts and stops
 expect() {  # name, pattern, text
   if grep -qE "$2" <<<"$3"; then echo "  ok: $1"; else echo "  FAIL: $1 (wanted: $2)"; bad=1; fi
 }
-round() {  # title, tone extras, mute way
+round() {  # title, tone extras, mute way, copy or direct, preset number
   echo "$1"
   adb shell am force-stop $APP; adb shell am force-stop $TONE
-  adb shell am start -W -n $APP/.MainActivity --es app $TONE --es way "${3:-AUTO}" >/dev/null
+  adb shell am start -W -n $APP/.MainActivity --es app $TONE --es way "${3:-AUTO}" --es method "${4:-copy}" --ei preset "${5:-2}" >/dev/null
   press_start; sleep 3
   adb shell am start -n $TONE/.ToneActivity $2 >/dev/null
   for _ in $(seq 40); do  # until it really plays
@@ -95,6 +95,24 @@ adb shell dumpsys media.audio_flinger > "${FLINGER:-/dev/null}"
 press_start; sleep 3
 expect "results kept after Stop" "muted by: main output" "$(screen)"
 fi
+
+level() { grep -oE "output level: -?[0-9.]+" <<<"$seen" | grep -oE -- "-?[0-9.]+$"; }
+for n in 6 7; do want $n || continue
+adb shell pm revoke $APP android.permission.DUMP
+if [ $n = 6 ]; then who="everything the phone plays"; tone=""; else who="only Test tone"; tone="--ez announce true"; fi
+round "$n. Direct, on $who, Flat" "$tone" AUTO direct 0
+flat=$(level)
+expect "on the right sound" "direct, on $who" "$seen"
+expect "phone took the curve" "Curve taken by the phone: yes" "$seen"
+round "$n. Direct, on $who, Bass Heavy" "$tone" AUTO direct 2
+heavy=$(level)
+expect "phone took the curve" "Curve taken by the phone: yes" "$seen"
+# The tone is 1000 Hz, where that preset sits 11 dB down.
+if [ $n = 6 ]; then expect "no level shown, because the phone reads it before our curve" "output level: not given" "$seen"
+elif awk -v a="$flat" -v b="$heavy" 'BEGIN{d=a-b; exit !(a!="" && b!="" && d>10 && d<12)}'; then echo "  ok: the phone's own meter shows the drop ($flat to $heavy dB)"
+else echo "  FAIL: meter went from $flat to $heavy dB, expected 11 less"; bad=1; fi
+expect "volume left alone" "^8$" "$(media)"
+done
 
 adb shell am force-stop $TONE; press_start
 crash=$(adb logcat -d -b crash | grep -A8 "$APP" | head -30)

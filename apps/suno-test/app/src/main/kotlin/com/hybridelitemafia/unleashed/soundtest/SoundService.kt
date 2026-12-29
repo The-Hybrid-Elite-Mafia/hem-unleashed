@@ -58,7 +58,14 @@ object Live {
     @Volatile var specialPermission = false
     @Volatile var othersPlaying = false
     @Volatile var eqOn = true
-    @Volatile var preset = 2
+    @Volatile var preset = 0            // Flat, so the first listen is a fair one
+    @Volatile var wantDirect = true     // what the screen is set to
+    @Volatile var direct = false        // what is running or ran last
+    @Volatile var directOn = ""
+    @Volatile var directWasOn = ""
+    @Volatile var directOk = false      // the phone gave back the same curve we loaded
+    @Volatile var directPoints = 0
+    @Volatile var directDb = Float.NaN
     @Volatile var way = MuteWay.AUTO
 }
 
@@ -112,7 +119,7 @@ class SoundService : Service() {
         projection = p
         Live.apply {
             problem = ""; lastSoundAt = 0; heardAnySound = false; delayMs = Double.NaN; worstDelayMs = 0.0; gaps = 0; skips = 0; mutedBy = ""; wasMutedBy = ""
-            running = true
+            running = true; direct = false
         }
         alive = true
         worker = thread(name = "sound") { soundLoop(p) }

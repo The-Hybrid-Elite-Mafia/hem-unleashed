@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The one-time special permission. Only used if it has been given. -->
     <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
@@ -32,6 +33,10 @@
             android:name=".SoundService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".DirectService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- Lets the free helper app Shizuku reach us, for the one-time permission. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
