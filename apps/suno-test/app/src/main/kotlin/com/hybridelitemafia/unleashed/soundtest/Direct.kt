@@ -54,10 +54,12 @@ class DirectEq(session: Int) {
     }
 
     /** True if the phone really took every point; read back, not assumed. */
-    fun load(preset: Int): Boolean {
+    fun load(preset: Int, drop: Int): Boolean {
         // Each point holds from the last edge up to its own, so ask for the curve in the middle.
         val middle = FloatArray(points) { kotlin.math.sqrt((if (it == 0) 20f else top[it - 1]) * top[it]) }
         val v = Native.curve(preset, middle)
+        // Presets come down first so a boost has room. Keeping less of that is louder, and the limiter catches the peaks.
+        if (v[0] < 0) v[0] *= 1 - drop / 2f
         val eq = DynamicsProcessing.Eq(true, true, points)
         for (i in 0 until points) eq.setBand(i, DynamicsProcessing.EqBand(true, top[i], v[i + 1]))
         fx.setPreEqAllChannelsTo(eq)
@@ -81,6 +83,7 @@ class DirectService : Service() {
     private var uid = -1
     private var pkg = ""
     private var preset = -1
+    private var drop = -1
     private var alive = false
     private var meter: Visualizer? = null
 
@@ -131,14 +134,15 @@ class DirectService : Service() {
         Live.sessions = found.size
         val want = if (found.isEmpty()) setOf(0) else found  // 0 is everything the phone plays
         (on.keys - want).toList().forEach { on.remove(it)?.release() }
-        var fresh = preset != Live.preset
+        var fresh = preset != Live.preset || drop != Live.drop
         preset = Live.preset
+        drop = Live.drop
         try {
             for (id in want) {
                 if (on[id]?.held() == false) on.remove(id)?.release()
                 if (id !in on) { on[id] = DirectEq(id); fresh = true }
             }
-            if (fresh) Live.directOk = on.values.map { it.load(preset) }.all { it }
+            if (fresh) Live.directOk = on.values.map { it.load(preset, drop) }.all { it }
             on.values.forEach { it.power(Live.eqOn) }
             Live.problem = ""
         } catch (e: RuntimeException) {

@@ -29,10 +29,10 @@ press_start() {  # the same button starts and stops
 expect() {  # name, pattern, text
   if grep -qE "$2" <<<"$3"; then echo "  ok: $1"; else echo "  FAIL: $1 (wanted: $2)"; bad=1; fi
 }
-round() {  # title, tone extras, mute way, copy or direct, preset number
+round() {  # title, tone extras, mute way, copy or direct, preset number, drop
   echo "$1"
   adb shell am force-stop $APP; adb shell am force-stop $TONE
-  adb shell am start -W -n $APP/.MainActivity --es app $TONE --es way "${3:-AUTO}" --es method "${4:-copy}" --ei preset "${5:-2}" >/dev/null
+  adb shell am start -W -n $APP/.MainActivity --es app $TONE --es way "${3:-AUTO}" --es method "${4:-copy}" --ei preset "${5:-2}" --ei drop "${6:-0}" >/dev/null
   press_start; sleep 3
   adb shell am start -n $TONE/.ToneActivity $2 >/dev/null
   for _ in $(seq 40); do  # until it really plays
@@ -112,6 +112,12 @@ if [ $n = 6 ]; then expect "no level shown, because the phone reads it before ou
 elif awk -v a="$flat" -v b="$heavy" 'BEGIN{d=a-b; exit !(a!="" && b!="" && d>10 && d<12)}'; then echo "  ok: the phone's own meter shows the drop ($flat to $heavy dB)"
 else echo "  FAIL: meter went from $flat to $heavy dB, expected 11 less"; bad=1; fi
 expect "volume left alone" "^8$" "$(media)"
+if [ $n = 7 ]; then for d in 1:6 2:1; do  # half the drop leaves the tone 6 dB down, none leaves 1
+round "7. Bass Heavy, drop setting ${d%:*}" "$tone" AUTO direct 2 ${d%:*}
+now=$(level)
+if awk -v a="$flat" -v b="$now" -v w="${d#*:}" 'BEGIN{d=a-b; exit !(b!="" && d>w-.7 && d<w+.7)}'; then echo "  ok: $flat to $now dB"
+else echo "  FAIL: $flat to $now dB, expected ${d#*:} less"; bad=1; fi
+done; fi
 done
 
 adb shell am force-stop $TONE; press_start

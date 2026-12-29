@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     private lateinit var way: Button
     private lateinit var permit: Button
     private lateinit var method: Button
+    private lateinit var room: Button
+    private val rooms = arrayOf("Full drop (cleanest)", "Half drop", "No drop (loudest)")
     private val methods = arrayOf("Direct (no copy)", "Copy (our engine)")
     private lateinit var helper: Helper
     private lateinit var inBar: Bar
@@ -73,6 +75,7 @@ class MainActivity : Activity() {
         findApps()
         intent.getStringExtra("method")?.let { Live.wantDirect = it == "direct" }
         intent.getIntExtra("preset", -1).let { if (it >= 0) Live.preset = it }
+        intent.getIntExtra("drop", -1).let { if (it >= 0) Live.drop = it }
         intent.getStringExtra("way")?.let { w -> Live.way = MuteWay.valueOf(w) }  // used by the automatic test
         intent.getStringExtra("app")?.let { wanted -> apps.firstOrNull { it.pkg == wanted }?.let(::choose) }
     }
@@ -120,6 +123,8 @@ class MainActivity : Activity() {
         }, height = dp(52))
         preset = button("") { choice("Sound", presets, Live.preset) { Live.preset = it } }
         page.put(preset, height = dp(52))
+        room = button("") { choice("When a sound boosts, how far the rest drops", rooms, Live.drop) { Live.drop = it } }
+        page.put(room, height = dp(52))
         way = button("") { choice("How to mute the original", ways, Live.way.ordinal) { Live.way = MuteWay.entries[it] } }
         page.put(way, height = dp(52))
         permit = button("") { askPermit() }
@@ -266,6 +271,8 @@ class MainActivity : Activity() {
         preset.show("Sound: ${presets[Live.preset]}")
         permit.show(if (Helper.given(this)) "One-time permission: given" else "Give one-time permission")
         method.show("Way: ${methods[if (Live.wantDirect) 0 else 1]}")
+        room.show("Rest of the music: ${rooms[Live.drop]}")
+        room.visibility = if (Live.wantDirect) View.VISIBLE else View.GONE
         way.visibility = if (Live.wantDirect) View.GONE else View.VISIBLE
         val bars = if (Live.wantDirect) View.GONE else View.VISIBLE
         inBar.visibility = bars; outBar.visibility = bars; limit.visibility = bars
@@ -290,7 +297,7 @@ class MainActivity : Activity() {
     private fun directReport() = "App: ${Live.target}\nWay: direct, on ${(if (Live.running) Live.directOn else Live.directWasOn).ifEmpty { "nothing" }}\n" +
         "Curve taken by the phone: ${if (Live.directOk) "yes" else "no"}, ${Live.directPoints} points\nHeard: $ears\n" +
         "Phone's output level: ${if (Live.directDb.isNaN()) "not given" else String.format(Locale.US, "%.1f dB", Live.directDb)}\n" +
-        "Sound sessions found: ${Live.sessions}\nEQ ${if (Live.eqOn) "on" else "off"}, sound ${presets[Live.preset]}\n" +
+        "Sound sessions found: ${Live.sessions}\nEQ ${if (Live.eqOn) "on" else "off"}, sound ${presets[Live.preset]}, ${rooms[Live.drop]}\n" +
         (if (Live.problem.isEmpty()) "" else "Problem: ${Live.problem}\n") +
         "Volume: media ${volume(AudioManager.STREAM_MUSIC)}\nSpecial permission: ${if (Live.specialPermission) "given" else "not given"}\n" +
         "Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"

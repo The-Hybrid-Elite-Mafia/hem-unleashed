@@ -61,6 +61,7 @@ object Live {
     @Volatile var preset = 0            // Flat, so the first listen is a fair one
     @Volatile var wantDirect = true     // what the screen is set to
     @Volatile var direct = false        // what is running or ran last
+    @Volatile var drop = 1              // how much of the preset's safety drop is kept: 0 all, 1 half, 2 none
     @Volatile var directOn = ""
     @Volatile var directWasOn = ""
     @Volatile var directOk = false      // the phone gave back the same curve we loaded
