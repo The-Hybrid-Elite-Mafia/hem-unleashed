@@ -782,7 +782,8 @@ struct Player::Impl {
     bool holdForNext() {
         if (!cur || settings.fade.preload == Preload::None) return false;
         const double rem = cur->remaining();
-        if (rem < 0 || rem > engineRate / 4.0 || cur->inputDone()) return false;
+        const double fade = settings.fade.autoAdvance == AutoFade::None ? 0 : settings.fade.crossfadeMs / 1000.0;
+        if (rem < 0 || rem > engineRate * (fade + 0.25) || cur->inputDone()) return false;
         if (nextState == Next::Unasked) askNext();
         return nextState == Next::Loading && (shape.driver == Driver::Capture || queue->queued() > keepFrames() * 2);
     }

@@ -115,6 +115,16 @@ struct ScanReport {
 struct Limits {
     int listSize = 500;                 // most played, recently added and so on
     int64_t longMs = 45 * 60 * 1000;    // what counts as a long song
+    bool joinAlbums = true;             // off: without an album artist, each artist gets an album of their own
+};
+
+// How names in tags are read. Changing them works on the whole library at once, without reading files again.
+struct NameRules {
+    std::string splitArtists = ";", splitGenres = ";", splitComposers = ";";  // any of these letters parts two names
+    std::vector<std::string> keepWhole = {};  // names that are never parted
+    bool showWhole = false;     // also list the names as they were written together
+    bool keepArticles = false;  // sort "The Beat" under T
+    bool operator==(const NameRules&) const = default;
 };
 
 enum BackupPart : unsigned {
@@ -139,6 +149,8 @@ public:
 
     // Lists
     void setLimits(const Limits&);
+    void setNameRules(const NameRules&);  // remembered
+    NameRules nameRules() const;
     std::vector<int64_t> songIds(const ListRef&) const;
     std::vector<Song> songs(std::span<const int64_t> ids) const;  // same order; unknown ids are left out
     std::optional<Song> song(int64_t id) const;
@@ -163,7 +175,8 @@ public:
     Result<void> renamePlaylist(int64_t, const std::string& name);
     void removePlaylist(int64_t);
     enum class Place { End, Start, Shuffled };
-    void addTo(int64_t playlist, std::span<const int64_t> songs, Place = Place::End, uint64_t seed = 0);
+    void addTo(int64_t playlist, std::span<const int64_t> songs, Place = Place::End, uint64_t seed = 0, bool skipDoubles = false);
+    int removeDoubles(int64_t playlist);  // keeps the first of each song, says how many went
     void setItems(int64_t playlist, std::span<const int64_t> songs);
     // Moves the picked places as one block so that the block starts before place `to` (places counted before the move).
     void moveItems(int64_t playlist, std::vector<int> places, int to);
@@ -207,6 +220,6 @@ private:
 
 std::string searchText(const std::string& utf8);  // small letters, accents dropped
 std::string foldText(const std::string& utf8);    // the same, with numbers padded so that 2 comes before 10
-std::string sortKey(const std::string& utf8);  // the same, without a leading "The", "A" or "An"
+std::string sortKey(const std::string& utf8, bool keepArticles = false);  // the same, without a leading "The", "A" or "An"
 
 }  // namespace hem::library

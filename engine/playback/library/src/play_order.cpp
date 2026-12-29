@@ -19,7 +19,7 @@ uint64_t mix(uint64_t seed, const std::string& s) {
     for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211u;
     return mix(seed, h);
 }
-bool songsMixed(Shuffle s) { return s == Shuffle::Songs || s == Shuffle::SongsAndLists; }
+bool songsMixed(Shuffle s) { return s == Shuffle::Songs || s == Shuffle::SongsAndLists || s == Shuffle::Everything; }
 bool listsMixed(Shuffle s) { return s == Shuffle::Lists || s == Shuffle::SongsAndLists; }
 
 }  // namespace
@@ -32,7 +32,7 @@ bool PlayOrder::tooShort(int64_t id) const {
 
 // `first` goes to the front of a mix.
 void PlayOrder::fill(State& s, int64_t first) const {
-    s.order = lib_.songIds(s.list);
+    s.order = lib_.songIds(shuffle_ == Shuffle::Everything ? ListRef{} : s.list);
     if (songsMixed(shuffle_)) {
         std::ranges::stable_sort(s.order, {}, [&](int64_t id) { return id == first ? 0 : std::max<uint64_t>(1, mix(s.seed, uint64_t(id))); });
         s.at = s.order.empty() ? -1 : 0;
@@ -54,6 +54,7 @@ std::optional<Pick> PlayOrder::start(const ListRef& list, int64_t song, uint64_t
     State s;
     s.list = list;
     s.seed = seed;
+    s.waiting = s_.waiting;
     if (list.kind == Kind::Queue) {
         const auto q = lib_.items(Library::kQueueId);
         const auto i = std::ranges::find(q, song);
@@ -72,8 +73,14 @@ std::optional<Pick> PlayOrder::startQueue(int place) {
     if (place < 0 || place >= int(q.size())) return {};
     s_.queueAt = place;
     s_.queueSong = q[size_t(place)];
+    s_.waiting = 0;
     return pick(s_, false);
 }
+void PlayOrder::queueAdded(QueueStart w) {
+    std::lock_guard l(m_);
+    if (s_.queueAt < 0) s_.waiting = w == QueueStart::AfterSong ? 1 : w == QueueStart::AfterList ? 2 : 0;
+}
+void PlayOrder::repeatQueue(bool on) { std::lock_guard l(m_); repeatQueue_ = on; }
 std::optional<Pick> PlayOrder::current() const {
     std::lock_guard l(m_);
     return pick(s_, false);
@@ -81,7 +88,7 @@ std::optional<Pick> PlayOrder::current() const {
 
 std::vector<std::string> PlayOrder::neighbors(const State& s) const {
     std::vector<std::string> keys;
-    if (!isGroup(s.list.kind)) return keys;
+    if (!isGroup(s.list.kind) || shuffle_ == Shuffle::Everything) return keys;
     // The folder tree walks through real folders one after the other.
     const Kind k = s.list.kind == Kind::FolderTree ? Kind::Folder : s.list.kind;
     for (const auto& g : lib_.groups(k))
@@ -120,9 +127,21 @@ bool PlayOrder::moveList(State& s, int by, bool wrap, uint64_t seed) const {
     return false;
 }
 
+bool PlayOrder::enterQueue(State& s, const std::vector<int64_t>& q) const {
+    s.waiting = 0;
+    for (size_t i = 0; i < q.size(); ++i)
+        if (!tooShort(q[i])) {
+            s.queueAt = int(i);
+            s.queueSong = q[i];
+            return true;
+        }
+    return false;
+}
+
 // One step forward. False = nothing more to play.
 bool PlayOrder::step(State& s, bool byItself) const {
     if (byItself && repeat_ == Repeat::Song && pick(s, false)) return true;
+    if (byItself && repeat_ == Repeat::SongThenStop) return false;
     const auto q = lib_.items(Library::kQueueId);
     if (s.queueAt >= 0) {
         // The song may have been moved or taken out while it played.
@@ -137,15 +156,17 @@ bool PlayOrder::step(State& s, bool byItself) const {
                 s.queueSong = q[size_t(at)];
                 return true;
             }
+        if (repeatQueue_ && enterQueue(s, q)) return true;
         s.queueAt = -1;  // back to the list, one song after the one it was left at
         s.queueSong = 0;
-    }
+    } else if (s.waiting == 1 && enterQueue(s, q)) return true;
     if (s.order.empty()) return false;
     for (int i = s.at + 1; i < int(s.order.size()); ++i)
         if (!tooShort(s.order[size_t(i)])) {
             s.at = i;
             return true;
         }
+    if (s.waiting == 2 && enterQueue(s, q)) return true;
     const auto again = [&] {
         for (int i = 0; i < int(s.order.size()); ++i)
             if (!tooShort(s.order[size_t(i)])) {
@@ -158,6 +179,7 @@ bool PlayOrder::step(State& s, bool byItself) const {
     switch (repeat_) {
         case Repeat::ListThenStop: return byItself ? false : again();
         case Repeat::Song:  // the Next button
+        case Repeat::SongThenStop:
         case Repeat::List:
             if (songsMixed(shuffle_)) {
                 const int64_t last = s.order[size_t(s.at)];
@@ -186,9 +208,8 @@ std::optional<Pick> PlayOrder::peek() const {
 std::optional<Pick> PlayOrder::advance() {
     std::lock_guard l(m_);
     const auto p = peek();
-    if (!p) return {};
     const bool wasQueue = s_.queueAt >= 0;
-    step(s_, true);
+    step(s_, true);  // also leaves a finished queue when nothing comes after it
     if (wasQueue && s_.queueAt < 0) lib_.setItems(Library::kQueueId, {});  // played through: empty again
     return p;
 }
@@ -237,7 +258,7 @@ void PlayOrder::setRepeat(Repeat r) { std::lock_guard l(m_); repeat_ = r; }
 void PlayOrder::setShuffle(Shuffle sh, uint64_t seed) {
     std::lock_guard l(m_);
     if (sh == shuffle_) return;
-    const bool changed = songsMixed(sh) != songsMixed(shuffle_);
+    const bool changed = songsMixed(sh) != songsMixed(shuffle_) || (sh == Shuffle::Everything) != (shuffle_ == Shuffle::Everything);
     const int64_t now = s_.at >= 0 && s_.at < int(s_.order.size()) ? s_.order[size_t(s_.at)] : 0;
     shuffle_ = sh;
     s_.seed = seed;
@@ -250,7 +271,7 @@ void PlayOrder::listsChanged() {
     const std::vector<int64_t> old = s_.order;
     const int at = s_.at;
     const int64_t now = at < int(old.size()) ? old[size_t(at)] : 0;
-    std::vector<int64_t> fresh = lib_.songIds(s_.list);
+    std::vector<int64_t> fresh = lib_.songIds(shuffle_ == Shuffle::Everything ? ListRef{} : s_.list);
     if (songsMixed(shuffle_)) {
         // Songs already placed keep their place; new ones go somewhere after the one playing.
         std::vector<int64_t> have = fresh, keep;
@@ -281,7 +302,7 @@ int PlayOrder::count() const {
 std::string PlayOrder::save() const {
     std::lock_guard l(m_);
     std::ostringstream o;
-    o << "1 " << int(repeat_) << ' ' << int(shuffle_) << ' ' << s_.at << ' ' << s_.queueAt << ' ' << s_.queueSong << ' ' << s_.seed << ' ' << s_.order.size();
+    o << "2 " << int(repeat_) << ' ' << int(shuffle_) << ' ' << s_.at << ' ' << s_.queueAt << ' ' << s_.queueSong << ' ' << s_.waiting << ' ' << s_.seed << ' ' << s_.order.size();
     for (const int64_t id : s_.order) o << ' ' << id;
     o << '\n' << s_.list.text();
     return o.str();
@@ -293,7 +314,7 @@ bool PlayOrder::load(const std::string& text) {
     int version = 0, r = 0, sh = 0;
     size_t n = 0;
     State s;
-    if (!(in >> version >> r >> sh >> s.at >> s.queueAt >> s.queueSong >> s.seed >> n) || version != 1 || r < 0 || r > 4 || sh < 0 || sh > 3 || n > 10'000'000) return false;
+    if (!(in >> version >> r >> sh >> s.at >> s.queueAt >> s.queueSong >> s.waiting >> s.seed >> n) || version != 2 || r < 0 || r > 5 || sh < 0 || sh > 4 || n > 10'000'000) return false;
     for (int64_t id; n && in >> id; --n) s.order.push_back(id);
     const auto list = ListRef::parse(text.substr(nl + 1));
     if (n || !list || s.at < -1 || s.at >= int(s.order.size())) return false;

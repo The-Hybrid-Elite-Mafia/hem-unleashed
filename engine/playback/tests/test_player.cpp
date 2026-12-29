@@ -259,6 +259,13 @@ TEST("player", "automatic crossfade: right length, right shape, right songs") {
         g.list = {track("dc1.flac", 1), track("dc3.flac", 2)};
         g.list[1].followsPrevious = c.follows;
         g.list[1].shuffled = c.shuffled;
+        if (c.mode == AutoFade::All) {  // the fade keeps its full length even when the next song is slow to open
+            g.list[1].nameHint = "dc3.flac";
+            g.list[1].open = [] {
+                std::this_thread::sleep_for(600ms);
+                return openFile(fixture("dc3.flac"));
+            };
+        }
         g.start();
         g.finish();
         const double sec = double(g.l.size()) / 44100;

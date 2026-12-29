@@ -29,6 +29,8 @@ CREATE TABLE songs(id INTEGER PRIMARY KEY AUTOINCREMENT, uri TEXT NOT NULL, cue 
   liked INTEGER NOT NULL DEFAULT 0, stars INTEGER NOT NULL DEFAULT 0, resumeMs INTEGER NOT NULL DEFAULT 0, UNIQUE(uri,cue));
 CREATE INDEX songFolder ON songs(folder);
 CREATE INDEX songName ON songs(nameKey,missing);
+CREATE TABLE names(kind INTEGER NOT NULL, key TEXT NOT NULL, song INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(kind,key,song)) WITHOUT ROWID;
+CREATE INDEX nameSong ON names(song);
 CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, nameKey TEXT NOT NULL, uri TEXT NOT NULL DEFAULT '',
   sign TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '');
 CREATE TABLE items(list INTEGER NOT NULL, pos INTEGER NOT NULL, song INTEGER NOT NULL, line TEXT NOT NULL DEFAULT '', PRIMARY KEY(list,pos)) WITHOUT ROWID;
@@ -72,18 +74,41 @@ Song readSong(const Statement& q) {
 struct GroupBy {
     const char *key, *title, *sub, *sort;
 };
-GroupBy groupBy(Kind k) {
+GroupBy groupBy(Kind k, bool joinAlbums = true) {
     switch (k) {
         case Kind::Album:
-            return {"(s.albumKey||char(31)||CASE WHEN s.albumArtist='' THEN '' ELSE s.albumArtistKey END)", "s.album",
+            return {joinAlbums ? "(s.albumKey||char(31)||CASE WHEN s.albumArtist='' THEN '' ELSE s.albumArtistKey END)" : "(s.albumKey||char(31)||s.albumArtistKey)", "s.album",
                     "CASE WHEN min(s.artist)=max(s.artist) THEN s.artist WHEN s.albumArtist<>'' THEN s.albumArtist ELSE 'Various artists' END", "s.albumKey"};
-        case Kind::Artist: return {"s.artistKey", "s.artist", "''", "s.artistKey"};
-        case Kind::AlbumArtist: return {"s.albumArtistKey", "CASE WHEN s.albumArtist='' THEN s.artist ELSE s.albumArtist END", "''", "s.albumArtistKey"};
-        case Kind::Genre: return {"s.genreKey", "s.genre", "''", "s.genreKey"};
+        case Kind::Artist:
+        case Kind::AlbumArtist:
+        case Kind::Genre:
+        case Kind::Composer: return {"n.key", "n.name", "''", "n.key"};
         case Kind::Year: return {"CAST(s.year AS TEXT)", "CASE WHEN s.year=0 THEN '' ELSE CAST(s.year AS TEXT) END", "''", "s.year"};
-        case Kind::Composer: return {"s.composerKey", "s.composer", "''", "s.composerKey"};
         default: return {"s.folder", "f.name", "f.path", "f.nameKey"};
     }
+}
+// One song can have several artists, genres and composers: those are looked up in their own table.
+bool byName(Kind k) { return k == Kind::Artist || k == Kind::AlbumArtist || k == Kind::Genre || k == Kind::Composer; }
+std::string songsOf(Kind k) { return byName(k) ? "names n JOIN songs s ON s.id=n.song AND n.kind=" + std::to_string(int(k)) : "songs s"; }
+std::vector<std::string> part(const std::string& text, const std::string& at, const NameRules& r) {
+    if (at.empty() || text.find_first_of(at) == std::string::npos) return {text};
+    // Names that must stay whole are hidden behind a mark while the rest is cut.
+    std::string t = text;
+    std::vector<std::string> kept;
+    for (const auto& w : r.keepWhole)
+        for (size_t p; !w.empty() && kept.size() < 30 && (p = t.find(w)) != std::string::npos;) t.replace(p, w.size(), std::string{'\1', char(kept.size() + 1 + 64)}), kept.push_back(w);
+    std::vector<std::string> out;
+    const auto add = [&](std::string x) {
+        for (size_t p; (p = x.find('\1')) != std::string::npos && p + 1 < x.size();) x.replace(p, 2, kept[size_t(x[p + 1] - 65)]);
+        const size_t a = x.find_first_not_of(" \t"), b = x.find_last_not_of(" \t");
+        if (a != std::string::npos && std::ranges::find(out, x.substr(a, b - a + 1)) == out.end()) out.push_back(x.substr(a, b - a + 1));
+    };
+    size_t from = 0;
+    for (size_t p; (p = t.find_first_of(at, from)) != std::string::npos; from = p + 1) add(t.substr(from, p - from));
+    add(t.substr(from));
+    if (out.empty()) return {text};
+    if (r.showWhole && out.size() > 1) out.push_back(text);
+    return out;
 }
 const char* kThere = "s.missing=0 AND s.stream=0";
 
@@ -170,7 +195,14 @@ Result<std::unique_ptr<Library>> Library::open(const std::string& path) {
             p->db.run(("PRAGMA user_version=" + std::to_string(kVersion)).c_str());
             tx.commit();
         }
-        return std::unique_ptr<Library>(new Library(std::move(p)));
+        auto lib = std::unique_ptr<Library>(new Library(std::move(p)));
+        if (const auto t = lib->get("library.names")) {
+            std::vector<std::string> v;
+            std::istringstream in(*t);
+            for (std::string x; std::getline(in, x);) v.push_back(unescape(x));
+            if (v.size() >= 4 && v[3].size() == 2) lib->p_->rules = {v[0], v[1], v[2], {v.begin() + 4, v.end()}, v[3][0] == '1', v[3][1] == '1'};
+        }
+        return lib;
     } catch (const DbError& e) {
         return playback::fail(e.what());
     }
@@ -248,12 +280,50 @@ void Library::forget(int64_t id) {
     std::lock_guard l(p_->m);
     Transaction tx(p_->db);
     p_->db("DELETE FROM files WHERE uri=(SELECT uri FROM songs WHERE id=?)").with(id).run();
-    for (const char* t : {"DELETE FROM items WHERE song=?", "DELETE FROM bookmarks WHERE song=?", "DELETE FROM shapes WHERE song=?", "DELETE FROM songs WHERE id=?"})
+    for (const char* t : {"DELETE FROM items WHERE song=?", "DELETE FROM bookmarks WHERE song=?", "DELETE FROM shapes WHERE song=?", "DELETE FROM names WHERE song=?", "DELETE FROM songs WHERE id=?"})
         p_->db(t).with(id).run();
     tx.commit();
 }
 
 // --- lists
+
+void Library::Impl::nameSong(int64_t id, const std::string& artist, const std::string& albumArtist, const std::string& genre, const std::string& composer) {
+    db("DELETE FROM names WHERE song=?").with(id).run();
+    const auto put = [&](Kind k, const std::string& text, const std::string& at) {
+        for (const auto& n : part(text, at, rules))
+            db("INSERT OR IGNORE INTO names(kind,key,song,name) VALUES(?,?,?,?)").with(int(k), sortKey(n, rules.keepArticles), id, n).run();
+    };
+    put(Kind::Artist, artist, rules.splitArtists);
+    put(Kind::AlbumArtist, albumArtist.empty() ? artist : albumArtist, rules.splitArtists);
+    put(Kind::Genre, genre, rules.splitGenres);
+    put(Kind::Composer, composer, rules.splitComposers);
+}
+NameRules Library::nameRules() const { std::lock_guard l(p_->m); return p_->rules; }
+void Library::setNameRules(const NameRules& r) {
+    std::lock_guard l(p_->m);
+    if (r == p_->rules) return;
+    const NameRules old = p_->rules;
+    p_->rules = r;
+    try {
+        Transaction tx(p_->db);
+        std::string text;
+        for (const auto* x : {&r.splitArtists, &r.splitGenres, &r.splitComposers}) text += escape(*x) + "\n";
+        text += std::string(r.showWhole ? "1" : "0") + (r.keepArticles ? "1" : "0");
+        for (const auto& w : r.keepWhole) text += "\n" + escape(w);
+        set("library.names", text);
+        for (auto q = p_->db("SELECT id,title,artist,album,albumArtist,genre,composer FROM songs WHERE stream=0"); q.next();) {
+            const std::string by = q.text(4).empty() ? q.text(2) : q.text(4);
+            p_->nameSong(q.num(0), q.text(2), q.text(4), q.text(5), q.text(6));
+            if (r.keepArticles != old.keepArticles)
+                p_->db("UPDATE songs SET titleKey=?,artistKey=?,albumKey=?,albumArtistKey=? WHERE id=?")
+                    .with(sortKey(q.text(1), r.keepArticles), sortKey(q.text(2), r.keepArticles), sortKey(q.text(3), r.keepArticles), sortKey(by, r.keepArticles), q.num(0)).run();
+        }
+        tx.commit();
+    } catch (...) {
+        p_->rules = old;
+        throw;
+    }
+}
 
 void Library::setLimits(const Limits& l) {
     std::lock_guard g(p_->m);
@@ -302,7 +372,8 @@ std::vector<int64_t> Library::Impl::ids(const ListRef& r) const {
         default: order = std::string("s.artistKey,") + album; break;
     }
     if (r.kind == Kind::Album || r.kind == Kind::Artist || r.kind == Kind::AlbumArtist || r.kind == Kind::Genre || r.kind == Kind::Year || r.kind == Kind::Composer) {
-        where += std::string(" AND ") + groupBy(r.kind).key + "=?";
+        if (byName(r.kind)) from.replace(from.find("songs s"), 7, songsOf(r.kind));
+        where += std::string(" AND ") + groupBy(r.kind, limits.joinAlbums).key + "=?";
         keys = {r.key};
     }
     switch (r.sort) {
@@ -382,11 +453,11 @@ std::vector<GroupRow> Library::groups(Kind k, const std::string& search, GroupSo
               "coalesce(min(s.id),0),p.id AS ad FROM playlists p LEFT JOIN items i ON i.list=p.id LEFT JOIN songs s ON s.id=i.song AND s.missing=0"
               " WHERE p.id<>1" + matches(w.size(), "p.nameKey") + " GROUP BY p.id ORDER BY " + by("p.nameKey") + ",p.id";
     } else {
-        const GroupBy g = groupBy(k);
+        const GroupBy g = groupBy(k, p_->limits.joinAlbums);
         // Groups are found by their own names, not by the songs in them.
         const char* look = k == Kind::Album ? "(s.albumKey||char(10)||s.artistKey||char(10)||s.albumArtistKey)" : g.sort;
         sql = std::string("SELECT ") + g.key + " AS k," + g.title + "," + g.sub + " AS sub,count(*) AS n,sum(s.lengthMs) AS len,max(s.year) AS y,"
-              "min(s.id),max(s.added) AS ad FROM songs s LEFT JOIN folders f ON f.uri=s.folder WHERE " + kThere + matches(w.size(), look) +
+              "min(s.id),max(s.added) AS ad FROM " + songsOf(k) + " LEFT JOIN folders f ON f.uri=s.folder WHERE " + kThere + matches(w.size(), look) +
               " GROUP BY k ORDER BY " + by(g.sort) + ",k";
     }
     auto q = p_->db(sql);
@@ -428,7 +499,7 @@ std::map<Kind, int> Library::counts() const {
             q.next();
             out[k] = q.small(0);
         } else if (isGroup(k)) {
-            auto q = p_->db(std::string("SELECT count(DISTINCT ") + groupBy(k).key + ") FROM songs s WHERE " + kThere);
+            auto q = p_->db(std::string("SELECT count(DISTINCT ") + groupBy(k, p_->limits.joinAlbums).key + ") FROM " + songsOf(k) + " WHERE " + kThere);
             q.next();
             out[k] = q.small(0);
         } else out[k] = int(p_->ids({k}).size());
@@ -493,11 +564,22 @@ void store(Db& db, int64_t list, const std::vector<Item>& v) {
 }
 }  // namespace
 
-void Library::addTo(int64_t list, std::span<const int64_t> songs, Place place, uint64_t seed) {
+int Library::removeDoubles(int64_t list) {
+    std::lock_guard l(p_->m);
+    auto v = load(p_->db, list);
+    std::unordered_set<int64_t> seen;
+    const auto n = std::erase_if(v, [&](const Item& i) { return i.song && !seen.insert(i.song).second; });
+    if (n) store(p_->db, list, v);
+    return int(n);
+}
+void Library::addTo(int64_t list, std::span<const int64_t> songs, Place place, uint64_t seed, bool skipDoubles) {
     std::lock_guard l(p_->m);
     auto v = load(p_->db, list);
     std::vector<Item> add;
-    for (const int64_t s : songs) add.push_back({s, "", true});
+    std::unordered_set<int64_t> have;
+    if (skipDoubles) for (const auto& i : v) have.insert(i.song);
+    for (const int64_t s : songs)
+        if (!skipDoubles || have.insert(s).second) add.push_back({s, "", true});
     if (place == Place::Shuffled) {
         std::mt19937_64 rng(seed);
         for (size_t i = add.size(); i > 1; --i) std::swap(add[i - 1], add[rng() % i]);

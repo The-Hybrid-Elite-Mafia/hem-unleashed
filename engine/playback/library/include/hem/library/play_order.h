@@ -17,13 +17,16 @@ enum class Repeat : uint8_t {
     ListThenStop, // stop at the end of this list
     List,         // this list again and again
     Song,         // this song again and again
+    SongThenStop, // one song, then silence
 };
 enum class Shuffle : uint8_t {
     Off,
     Songs,          // songs mixed inside the list, lists in order
     Lists,          // songs in order, lists mixed
     SongsAndLists,  // both mixed
+    Everything,     // the whole library mixed, whatever list was picked
 };
+enum class QueueStart : uint8_t { Now, AfterSong, AfterList };
 
 struct Pick {
     int64_t song = 0;
@@ -39,6 +42,10 @@ public:
     // Starts a list at a song (0 = its first, or a random one when shuffling). Nothing when the list is empty.
     std::optional<Pick> start(const ListRef&, int64_t song, uint64_t seed);
     std::optional<Pick> startQueue(int place = 0);  // plays the queue now; the list waits
+
+    // Songs were added to the queue: when should it take over? Now = the caller uses startQueue().
+    void queueAdded(QueueStart);
+    void repeatQueue(bool);  // at its end the queue starts again, instead of emptying and going back to the list
 
     std::optional<Pick> current() const;
     // What follows by itself. Stays the same until advance() or a change; safe to ask as often as needed.
@@ -70,10 +77,12 @@ private:
         uint64_t seed = 0;
         int queueAt = -1;  // 0 or more: playing the queue, `at` marks where the list was left
         int64_t queueSong = 0;
+        int waiting = 0;  // 1 = queue comes after this song, 2 = after this list
     };
     std::optional<Pick> pick(const State&, bool natural) const;
     void fill(State&, int64_t first) const;
     bool step(State&, bool byItself) const;
+    bool enterQueue(State&, const std::vector<int64_t>& queue) const;
     bool moveList(State&, int by, bool wrap, uint64_t seed) const;
     std::vector<std::string> neighbors(const State&) const;
     bool tooShort(int64_t song) const;
@@ -84,6 +93,7 @@ private:
     Repeat repeat_ = Repeat::Advance;
     Shuffle shuffle_ = Shuffle::Off;
     int64_t shortest_ = 0;
+    bool repeatQueue_ = false;
 };
 
 }  // namespace hem::library

@@ -64,9 +64,10 @@ static std::string fold(const std::string& s, bool pad) {
 std::string foldText(const std::string& s) { return fold(s, true); }
 std::string searchText(const std::string& s) { return fold(s, false); }
 
-std::string sortKey(const std::string& s) {
+std::string sortKey(const std::string& s, bool keepArticles) {
     std::string k = foldText(s);
     k.erase(0, k.find_first_not_of(" \t\"'([.") == std::string::npos ? 0 : k.find_first_not_of(" \t\"'([."));
+    if (keepArticles) return k;
     for (const char* a : {"the ", "a ", "an "}) {
         const std::string w = a;
         if (k.size() > w.size() && k.starts_with(w)) return k.substr(w.size());

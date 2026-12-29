@@ -322,6 +322,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                 const std::string who = !artist.empty() ? artist : cue && !r.sheet.artist.empty() ? r.sheet.artist : t.artist;
                 const std::string genre = cue && !r.sheet.genre.empty() ? r.sheet.genre : t.genre;
                 const int year = cue && r.sheet.year ? r.sheet.year : t.year;
+                const auto key = [&](const std::string& x) { return sortKey(cap(x, 500), rules.keepArticles); };
                 bool isNew;
                 { auto q = db("SELECT 1 FROM songs WHERE uri=? AND cue=?"); isNew = !q.with(uri, cue).next(); }
                 if (isNew) {
@@ -348,12 +349,15 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                    "nameKey=excluded.nameKey,find=excluded.find,missing=0")
                     .with(uri, cue, f.file.name, f.folder, cap(name, 2000), cap(who, 2000), cap(album, 2000), cap(by, 2000), cap(composer, 2000),
                           cap(genre, 2000), year, track, t.disc, len, start, end, t.bitRateKbps, t.sampleRate, t.channels, f.file.size,
-                          f.file.modified, now, g.trackDb, g.albumDb, g.trackPeak, g.albumPeak, f.lyrics, sortKey(cap(name, 500)),
-                          sortKey(cap(who, 500)), sortKey(cap(album, 500)), sortKey(cap(by.empty() ? who : by, 500)), sortKey(cap(genre, 500)),
+                          f.file.modified, now, g.trackDb, g.albumDb, g.trackPeak, g.albumPeak, f.lyrics, key(name),
+                          key(who), key(album), key(by.empty() ? who : by), sortKey(cap(genre, 500)),
                           sortKey(cap(composer, 500)), foldText(f.file.name),
                           searchText(cap(name, 500) + "\n" + cap(who, 500) + "\n" + cap(album, 500) + "\n" + cap(by, 500) + "\n" + cap(composer, 500) +
                                    "\n" + f.file.name))
                     .run();
+                int64_t id = 0;
+                { auto q = db("SELECT id FROM songs WHERE uri=? AND cue=?"); if (q.with(uri, cue).next()) id = q.num(0); }
+                nameSong(id, cap(who, 2000), cap(by, 2000), cap(genre, 2000), cap(composer, 2000));
                 // A rating written in the file counts only until the listener rates the song.
                 if (isNew && t.rating > 0) db("UPDATE songs SET stars=? WHERE uri=? AND cue=?").with(t.rating, uri, cue).run();
                 ++(isNew ? report.added : report.changed);

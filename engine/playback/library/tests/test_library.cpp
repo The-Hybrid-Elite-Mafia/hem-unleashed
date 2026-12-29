@@ -542,7 +542,81 @@ TEST("order", "short songs are skipped, edits keep the place, and a restart carr
     PlayOrder again(*x.b.lib);
     CHECK(again.load(saved));
     CHECK(x.t(again.current()) == "Bravo" && again.peek() == x.o.peek() && again.shuffle() == Shuffle::Songs && again.list() == x.o.list());
-    CHECK(!again.load("nonsense") && !again.load("1 0 0 5 -1 0 0 1 7\n0\t0\t0\t\t"));
+    CHECK(!again.load("nonsense") && !again.load("2 0 0 5 -1 0 0 0 1 7\n0\t0\t0\t\t"));
+}
+TEST("library", "several artists on one song, and names that stay whole") {
+    Box b;
+    b.wav("1.wav", 1, tag("Duet", "Ann; Bob", "Both", 1, 2020, "Rock;Pop"));
+    b.wav("2.wav", 1, tag("Solo", "Bob", "Both", 2, 2020, "Pop"));
+    b.wav("3.wav", 1, tag("Loud", "Day/Night / The Cat", "Other", 1));
+    b.scan();
+    auto& l = *b.lib;
+    const auto names = [&](Kind k) {
+        std::string o;
+        for (const auto& g : l.groups(k)) o += g.title + ":" + std::to_string(g.songs) + " ";
+        return o;
+    };
+    CHECK(names(Kind::Artist) == "Ann:1 Bob:2 Day/Night / The Cat:1 ");
+    CHECK(names(Kind::Genre) == "Pop:2 Rock:2 ");
+    CHECK(b.titles(l.songIds({Kind::Artist, "bob"})) == "Duet,Solo");
+    CHECK(l.counts().at(Kind::Artist) == 3);
+    auto r = l.nameRules();
+    r.splitArtists = ";/";
+    r.keepWhole = {"Day/Night"};
+    l.setNameRules(r);
+    CHECK(names(Kind::Artist) == "Ann:1 Bob:2 The Cat:1 Day/Night:1 ");
+    r.keepArticles = r.showWhole = true;
+    l.setNameRules(r);
+    CHECK(names(Kind::Artist) == "Ann:1 Ann; Bob:1 Bob:2 Day/Night:1 Day/Night / The Cat:1 The Cat:1 ");
+    b.open();
+    CHECK(b.lib->nameRules() == r);
+    b.lib->setNameRules({});
+    CHECK(b.lib->groups(Kind::Artist).size() == 3);
+    CHECK(b.lib->groups(Kind::Album).size() == 2);
+    Limits m;
+    m.joinAlbums = false;
+    b.lib->setLimits(m);
+    CHECK(b.lib->groups(Kind::Album).size() == 3 && b.lib->counts().at(Kind::Album) == 3);
+    const auto p = b.lib->makePlaylist("P");
+    const std::vector<int64_t> two{b.id("Duet"), b.id("Solo"), b.id("Duet")};
+    b.lib->addTo(*p, two);
+    CHECK(b.lib->removeDoubles(*p) == 1 && b.titles(b.lib->items(*p)) == "Duet,Solo");
+    b.lib->addTo(*p, two, Library::Place::End, 0, true);
+    CHECK(b.lib->items(*p).size() == 2);
+}
+TEST("order", "one song then stop, shuffle everything, and when the queue takes over") {
+    Order x;
+    auto& l = *x.b.lib;
+    x.o.start(x.album("One"), 0, 1);
+    x.o.setRepeat(Repeat::SongThenStop);
+    CHECK(!x.o.peek() && x.t(x.o.next()) == "Bravo");
+    x.o.setRepeat(Repeat::ListThenStop);
+    const auto echo = std::vector{x.b.id("Echo")};
+    l.addTo(Library::kQueueId, echo);
+    x.o.queueAdded(QueueStart::AfterSong);
+    CHECK(x.run(3) == "Echo,Charlie,-");
+    x.o.start(x.album("One"), 0, 1);
+    l.addTo(Library::kQueueId, echo);
+    x.o.queueAdded(QueueStart::AfterList);
+    PlayOrder again(l);
+    CHECK(again.load(x.o.save()));
+    CHECK(x.run(4) == "Bravo,Charlie,Echo,-");
+    CHECK(x.t(again.advance()) == "Bravo");
+    l.addTo(Library::kQueueId, std::vector{x.b.id("Echo"), x.b.id("Delta")});
+    CHECK(l.items(Library::kQueueId).size() == 2);
+    x.o.repeatQueue(true);
+    x.o.startQueue();
+    CHECK(x.run(3) == "Delta,Echo,Delta");
+    x.o.repeatQueue(false);
+    l.setItems(Library::kQueueId, {});
+    x.o.start(x.album("Three"), x.b.id("Golf 2"), 1);
+    x.o.setShuffle(Shuffle::Everything, 8);
+    CHECK(x.o.count() == 8 && x.t(x.o.current()) == "Golf 2");
+    std::set<std::string> heard{"Golf 2"};
+    for (int i = 0; i < 7; ++i) heard.insert(x.t(x.o.advance()));
+    CHECK(heard.size() == 8 && !x.o.peek());
+    x.o.setShuffle(Shuffle::Off, 8);
+    CHECK(x.o.count() == 2);
 }
 TEST("library", "fifty thousand songs stay quick") {
     // Rows go in through a pretend folder, so no files are needed.
