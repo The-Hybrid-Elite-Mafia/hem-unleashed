@@ -49,6 +49,7 @@ if(HEM_SANITIZE)
 endif()
 
 add_subdirectory(library)
+add_subdirectory(session)
 
 if(HEM_PLAYBACK_TESTS)
   enable_testing()

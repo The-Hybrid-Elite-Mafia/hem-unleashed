@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The outside parts, made by engine/playback/deps/{build,sqlite,equalizer}.sh, one folder per kind of phone.
+val deps: String = System.getenv("HEM_DEPS_DIR") ?: rootDir.resolve("../../engine/playback/.deps").canonicalPath
+val abis = mapOf("arm64-v8a" to "android-arm64", "armeabi-v7a" to "android-arm", "x86_64" to "android-x86_64")
+    .filterKeys { a -> System.getenv("HEM_ABIS")?.split(",")?.contains(a) ?: true }
+
+val sharedParts = tasks.register<Sync>("sharedParts") {
+    abis.forEach { (abi, folder) -> from("$deps/$folder/lib") { include("*.so"); into(abi) } }
+    into(layout.buildDirectory.dir("sharedParts"))
+}
+tasks.named("preBuild") { dependsOn(sharedParts) }
+
 android {
     namespace = "com.hybridelitemafia.unleashed.player"
     compileSdk = 36
@@ -14,13 +25,20 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild { cmake { arguments("-DHEM_DEPS_ALL=$deps", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release"); targets("hemplayer") } }
+        ndk { abiFilters += abis.keys }
     }
-    buildFeatures { compose = true }
+    ndkVersion = "29.0.14206865"
+    System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1+" } }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions { unitTests { isIncludeAndroidResources = true } }
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("sharedParts"))
     lint { abortOnError = true }
 }
 
@@ -34,6 +52,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 

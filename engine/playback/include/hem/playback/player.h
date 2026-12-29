@@ -24,6 +24,7 @@ struct Track {
     ReplayGainInfo gain;
     bool followsPrevious = false;         // next track of the same album or CUE sheet
     bool shuffled = false;                // picked by shuffle
+    uint64_t mark = 0;                    // the app's own note, handed back in the events
 };
 
 enum class AutoFade { None, NonGapless, All, Shuffled };

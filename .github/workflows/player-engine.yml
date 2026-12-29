@@ -26,7 +26,7 @@ jobs:
         with:
           path: deps-out/linux
           key: player-deps-linux-${{ runner.arch }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh linux && engine/playback/deps/sqlite.sh
+      - run: engine/playback/deps/build.sh linux && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
       - run: engine/playback/tests/make_fixtures.sh "$PWD/fixtures"
       - run: |
           cmake -S engine/playback -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_DEPS="$HEM_DEPS_DIR/linux" \
@@ -49,7 +49,7 @@ jobs:
         with:
           path: deps-out/windows
           key: player-deps-windows-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh windows && engine/playback/deps/sqlite.sh
+      - run: engine/playback/deps/build.sh windows && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
       - run: |
           engine/playback/deps/asio.sh "$RUNNER_TEMP/asio"
           cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/engine/playback/cmake/mingw.cmake" \
@@ -71,7 +71,7 @@ jobs:
         with: { name: fixtures, path: fixtures }
       - run: |
           export HEM_FIXTURES="$(cygpath -m "$PWD/fixtures")"
-          bad=0; for g in sheets tags decode sound queue player stream library order windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
+          bad=0; for g in sheets tags decode sound queue player stream library order session windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
 
   android-build:
     runs-on: ubuntu-24.04
@@ -93,7 +93,7 @@ jobs:
         with:
           path: deps-out/${{ matrix.t }}
           key: player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh ${{ matrix.t }} && engine/playback/deps/sqlite.sh
+      - run: engine/playback/deps/build.sh ${{ matrix.t }} && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
       - run: |
           cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DHEM_DEPS="$HEM_DEPS_DIR/${{ matrix.t }}"
@@ -117,3 +117,48 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: fixtures, path: fixtures }
       - run: engine/playback/tests/run_on_emulator.sh ${{ matrix.api }} t fixtures
+
+  app-build:
+    needs: android-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with: { path: deps-out/android-arm64, key: "player-deps-android-arm64-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
+      - uses: actions/cache@v4
+        with: { path: deps-out/android-arm, key: "player-deps-android-arm-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
+      - uses: actions/cache@v4
+        with: { path: deps-out/android-x86_64, key: "player-deps-android-x86_64-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
+      - run: |
+          for t in android-arm64 android-arm android-x86_64; do engine/playback/deps/build.sh $t; done
+          engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - working-directory: apps/player-android
+        run: |
+          ./gradlew --console=plain assembleDebug assembleDebugAndroidTest lintDebug
+          mkdir out && cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: apps/player-android/out, retention-days: 3 }
+
+  app-run:
+    needs: app-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: a }
+      - run: apps/player-android/tests/run_app.sh ${{ matrix.api }} a
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.api }}", path: shots, retention-days: 3 }

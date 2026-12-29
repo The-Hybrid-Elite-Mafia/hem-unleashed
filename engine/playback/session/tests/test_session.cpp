@@ -1,0 +1,300 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+#include <set>
+#include <thread>
+
+#include "../../tests/test.h"
+#include "hem/session/session.h"
+
+using namespace hem;
+using namespace hem::session;
+using library::Kind;
+using library::Library;
+using playback::PlayState;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+// A whole player in a folder of its own, with a recorder for a sound device.
+struct Room {
+    fs::path at;
+    std::unique_ptr<Session> s;
+    std::mutex m;
+    std::vector<std::string> heard, problems;
+    std::vector<float> out;
+    std::atomic<bool> hold{false};
+    std::atomic<Session*> live{nullptr};
+
+    Room() {
+        static std::atomic<int> n{0};
+        at = fs::temp_directory_path() / ("hem-ses-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(++n));
+        fs::create_directories(at / "music");
+    }
+    ~Room() {
+        close();
+        std::error_code e;
+        fs::remove_all(at, e);
+    }
+    void add(const std::string& file, const std::string& title, int track) {
+        const auto to = at / "music" / (title + fs::path(file).extension().string());
+        fs::copy_file(fixture(file), to);
+        playback::TagEdit t;
+        t.title = title, t.album = "A", t.artist = "B", t.track = track;
+        CHECK(playback::writeTags(to.string(), t).has_value());
+    }
+    void open() {
+        Host h;
+        h.now = [] { return int64_t(1000); };
+        h.makeOutput = [this](playback::Driver) {
+            return std::make_unique<playback::CaptureOutput>(
+                [this](const void* d, int f) {
+                    std::lock_guard l(m);
+                    const auto* v = static_cast<const float*>(d);
+                    if (out.size() < 8'000'000) out.insert(out.end(), v, v + f * 2);
+                },
+                [this](int f) {
+                    auto* x = live.load();
+                    return x && !hold && x->player().readyFor(f);
+                });
+        };
+        auto r = Session::open((at / "lib.db").string(), h);
+        CHECK(r.has_value());
+        s = std::move(*r);
+        s->setListener([this](Event e, const std::string& t) {
+            auto* x = live.load();
+            if (!x) return;
+            if (e == Event::Problem) {
+                std::lock_guard l(m);
+                problems.push_back(t);
+            }
+            if (e == Event::Song) {
+                const auto now = x->now();
+                const auto song = x->library().song(now.song);
+                std::lock_guard l(m);
+                heard.push_back(now.sound.state == PlayState::Stopped || !song ? "-" : song->title);
+            }
+        });
+        live = s.get();
+    }
+    void close() {
+        if (!s) return;
+        s->player().stop();
+        while (s->player().status().state != PlayState::Stopped) std::this_thread::sleep_for(1ms);
+        live = nullptr;
+        s.reset();
+    }
+    void scan() {
+        s->library().setRoots({(at / "music").generic_string()});
+        const auto t = library::diskTree();
+        CHECK(s->scan(*t, false, nullptr, {}).has_value());
+    }
+    int64_t id(const std::string& title) {
+        for (const auto& x : s->library().songs(s->library().songIds({}))) if (x.title == title) return x.id;
+        return 0;
+    }
+    std::string story() {
+        std::lock_guard l(m);
+        std::string o;
+        for (const auto& x : heard) o += (o.empty() ? "" : ",") + x;
+        return o;
+    }
+    bool until(const std::function<bool()>& f, std::chrono::milliseconds t = 15000ms) {
+        const auto end = std::chrono::steady_clock::now() + t;
+        while (!f()) {
+            if (std::chrono::steady_clock::now() > end) return false;
+            std::this_thread::sleep_for(2ms);
+        }
+        return true;
+    }
+    bool told(const std::string& want) {
+        const bool ok = until([&] { return story() == want; });
+        if (!ok) std::printf("  heard: %s\n", story().c_str());
+        return ok;
+    }
+    void trio() {
+        add("dc1.flac", "One", 1);
+        add("dc2.flac", "Two", 2);
+        add("dc3.flac", "Three", 3);
+        open();
+        scan();
+        CHECK(s->library().songIds({}).empty());  // 3 seconds each: shorter than the standard setting
+        s->setOption("lib.shortest", "0");
+        scan();
+        s->setRepeat(Repeat::ListThenStop);
+    }
+    ListRef album() { return {Kind::Album, s->library().groups(Kind::Album).at(0).key}; }
+};
+}  // namespace
+
+TEST("session", "a list plays through, is counted, and the queue cuts in") {
+    Room r;
+    r.trio();
+    CHECK(!r.s->playList({Kind::Genre, "nothing"}));
+    r.hold = true;
+    CHECK(r.s->playList(r.album()));
+    const std::vector<int64_t> three{r.id("Three")};
+    r.s->enqueue(three, false);
+    r.hold = false;
+    CHECK(r.told("One,Three,Two,Three,-"));
+    CHECK(r.s->library().song(r.id("One"))->plays == 1);
+    CHECK(r.s->library().song(r.id("Three"))->plays == 2);
+    CHECK(r.s->library().song(r.id("Three"))->lastPlayed == 1000);
+    CHECK(r.s->library().items(Library::kQueueId).empty());
+    CHECK(r.s->now().sound.state == PlayState::Stopped);
+}
+TEST("session", "a broken song is stepped over and named, even while one song repeats") {
+    Room r;
+    r.trio();
+    fs::resize_file(r.at / "music" / "Two.flac", 10);
+    CHECK(r.s->playList(r.album()));
+    CHECK(r.told("One,Three,-"));
+    CHECK(r.problems.size() == 1 && r.problems[0].starts_with("Two: "));
+    CHECK(r.s->playList(r.album(), r.id("Two")));
+    CHECK(r.told("One,Three,-,Three,-"));
+    r.s->setRepeat(Repeat::Song);
+    r.s->playList(r.album(), r.id("Two"));
+    CHECK(r.until([&] { return r.story().starts_with("One,Three,-,Three,-,Three,Three"); }));
+}
+TEST("session", "next, previous, and starting where it was left") {
+    Room r;
+    r.trio();
+    r.hold = true;
+    r.s->playList(r.album());
+    r.s->next();
+    CHECK(r.until([&] { return r.s->now().sound.trackId == r.id("Two"); }));
+    r.s->previous();
+    CHECK(r.until([&] { return r.s->now().sound.trackId == r.id("One"); }));
+    r.s->next();
+    CHECK(r.until([&] { return r.s->now().sound.trackId == r.id("Two"); }));
+    r.s->seek(1000);
+    CHECK(r.until([&] { return std::abs(r.s->now().sound.positionSec - 1) < .1; }));
+    r.s->pause();
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Paused; }));
+    r.s->setShuffle(Shuffle::Songs);
+    const auto two = r.id("Two");
+    r.live = nullptr;
+    r.s->save();
+    r.s.reset();
+    r.open();
+    CHECK(r.s->now().song == two && r.s->now().shuffle == Shuffle::Songs && r.s->now().repeat == Repeat::ListThenStop);
+    CHECK(r.until([&] { const auto n = r.s->now(); return n.sound.trackId == two && n.sound.state == PlayState::Paused; }));
+    const double at = r.s->now().sound.positionSec;
+    if (std::abs(at - 1) > .15) std::printf("  came back at %.3f\n", at);
+    CHECK(std::abs(at - 1) <= .15);
+    if (r.s->now().format() != "FLAC, 48 kHz, 24 bit") std::printf("  format: %s\n", r.s->now().format().c_str());
+    CHECK(r.s->now().format() == "FLAC, 48 kHz, 24 bit");
+    r.s->play();
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Playing; }));
+}
+TEST("session", "sleep now, and sleep after this song") {
+    Room r;
+    r.trio();
+    r.hold = true;
+    r.s->playList(r.album());
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Playing; }));
+    r.s->sleep(1, true);
+    CHECK(r.s->now().sleepSec == 1);
+    CHECK(r.until([&] { return r.s->now().sleepAfterSong; }));
+    r.hold = false;
+    CHECK(r.told("One,-"));
+    r.hold = true;
+    r.s->playList(r.album());
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Playing; }));
+    r.s->sleep(1, false);
+    CHECK(r.until([&] { return r.s->now().sound.state == PlayState::Paused; }));
+    CHECK(r.s->now().sleepSec == -1);
+}
+TEST("session", "settings are checked, kept, and reach the player") {
+    std::set<std::string> ids;
+    for (const auto& o : options()) {
+        CHECK(ids.insert(o.id).second);
+        CHECK(o.clean(o.standard) == o.standard);
+        CHECK(o.kind != Option::Kind::Choice || o.choices.size() > 1);
+        CHECK(o.kind != Option::Kind::Number || (o.least < o.most && o.step > 0));
+    }
+    Room r;
+    r.open();
+    CHECK(!r.s->setOption("nonsense", "1"));
+    CHECK(r.s->option("fade.cross") == "5000");
+    CHECK(r.s->setOption("fade.cross", "999999") && r.s->option("fade.cross") == "15000");
+    CHECK(r.s->setOption("fade.cross", "banana") && r.s->option("fade.cross") == "5000");
+    CHECK(r.s->setOption("fade.auto", "2") && r.s->setOption("gain.preamp", "-3.5") && r.s->setOption("out.rate", "4"));
+    const auto check = [&] {
+        const auto p = r.s->player().settings();
+        return p.fade.autoAdvance == playback::AutoFade::All && p.gain.preampDb == -3.5 && p.output.sampleRate == 96000;
+    };
+    CHECK(r.until(check));
+    r.close();
+    r.open();
+    CHECK(check());
+    // What a fresh start uses must be what the list says is standard.
+    Room fresh;
+    fresh.open();
+    const auto a = fresh.s->player().settings();
+    CHECK(a.fade.crossfadeMs == 5000 && a.fade.shortMs == 400 && a.resampler.cutoff == .97 && a.decoder.moduleGainDb == 3 && a.stream.bufferBytes == 1 << 20);
+}
+TEST("session", "the equalizer is in the sound, and is remembered") {
+    Room r;
+    r.trio();
+    r.s->setOption("out.rate", "1");
+    r.s->turn(Knob::Preamp, -6.0206);
+    r.s->playList(r.album());
+    CHECK(r.told("One,Two,Three,-"));
+    {
+        // dc1 is a steady 0.25; with -6 dB it has to leave as 0.125.
+        std::lock_guard l(r.m);
+        const float v = r.out.at(44100 * 2 * 2);
+        if (std::abs(v - .125f) > .001f) std::printf("  level %f\n", double(v));
+        CHECK(std::abs(v - .125f) <= .001f);
+    }
+    r.s->turn(Knob::Parametric, 1);
+    CHECK(r.s->addBand() == 0);
+    r.s->turn(Knob::BandFreq, 1000, 0);
+    r.s->turn(Knob::BandGain, 6, 0);
+    const auto c = r.s->curve(301);
+    CHECK(c.size() == 301 && *std::ranges::max_element(c) > 4 && std::abs(c[0]) < .5f);
+    CHECK(r.s->savePreset("Mine") && !r.s->presetChanged());
+    CHECK(!r.s->savePreset(r.s->presets()[0].name) && !r.s->savePreset(""));
+    r.s->turn(Knob::BandGain, 900, 0);
+    CHECK(r.s->knob(Knob::BandGain, 0) == 15 && r.s->presetChanged());
+    r.s->turn(Knob::BandGain, NAN, 0);
+    r.s->turn(Knob::BandGain, 3, 77);
+    r.close();
+    r.open();
+    CHECK(r.s->preset() == "Mine" && r.s->presetChanged() && r.s->knob(Knob::Parametric) == 1);
+    CHECK(r.s->loadPreset("Mine") && r.s->knob(Knob::BandGain, 0) == 6 && !r.s->presetChanged());
+    CHECK(r.s->removePreset("Mine") && !r.s->loadPreset("Mine") && r.s->preset().empty());
+    r.s->removeBand(0);
+    CHECK(r.s->sound().parametricCount == 0);
+    for (int i = 0; i < 64; ++i) CHECK(r.s->addBand() == i);
+    CHECK(r.s->addBand() == -1);
+    // Changing the number of sliders keeps the shape.
+    r.s->turn(Knob::Parametric, 0);
+    for (int i = 0; i < 5; ++i) r.s->turn(Knob::SliderGain, 6, i);
+    r.s->turn(Knob::Sliders, 31);
+    CHECK(r.s->knob(Knob::Sliders) == 31 && std::abs(r.s->knob(Knob::SliderGain, 0) - 6) < .01 && std::abs(r.s->knob(Knob::SliderGain, 30)) < .01);
+    for (const auto& p : r.s->reverbs()) CHECK(r.s->loadReverb(p.name) && r.s->knob(Knob::ReverbOn) == 1);
+}
+TEST("session", "meters and the song shape show the real sound") {
+    Room r;
+    r.trio();
+    CHECK(r.s->meters(32).bars.empty());
+    r.s->playList(r.album());
+    bool level = false;
+    CHECK(r.until([&] {
+        const auto x = r.s->meters(32);
+        level = level || x.level.peakLeftDb > -20;
+        return level && x.bars.size() == 32;
+    }));
+    const auto a = r.s->shape(r.id("One")), b = r.s->shape(r.id("One"));
+    CHECK(a.size() == 400 && b.size() == 400);
+    float worst = 0;
+    for (size_t i = 0; i < a.size() && i < b.size(); ++i) worst = std::max(worst, std::abs(a[i] - b[i]));
+    CHECK(worst < .003f);
+    CHECK(r.s->shape(99999).empty());
+}

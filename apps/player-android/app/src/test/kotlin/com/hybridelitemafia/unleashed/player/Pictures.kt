@@ -41,7 +41,7 @@ class Pictures {
         val part = when (i * 70 / 400) { in 0..7 -> .35f; in 8..21 -> .6f; in 22..35 -> .95f; in 36..47 -> .62f; in 48..61 -> 1f; else -> .45f }
         val n = abs(sin(i * 12.9898) * 43758.5453 % 1).toFloat()
         part * (.55f + .45f * n)
-    }, Rate.Like, shuffleOn = true)
+    }, Rate.Like, hasVisuals = true, shuffleOn = true)
 
     private fun shot(name: String, skin: Skin = DarkSkin, content: @Composable () -> Unit) {
         assumeTrue(out != null)
@@ -83,10 +83,10 @@ class Pictures {
     private val db = listOf(6f, 5f, 3f, 0f, -2f, -3f, -1f, 2f, 4f, 5f)
     private val sliders = EqState(sliderHz = iso, sliderDb = db, preamp = -5f, preset = "My sound", limiting = true, spectrum = spectrum,
         curve = curve(iso.zip(db) { f, g -> BandView("Peak", "", f, g * .8f, 1.4f, BandColors[0]) }))
-    private val lib = LibraryState(groups = listOf("All Songs", "Albums", "Artists", "Folders", "Playlists", "Queue", "Genres", "Streams"), songs = songs, playingId = 1)
+    private val lib = LibraryState(groups = listOf("All Songs", "Albums", "Artists", "Folders", "Playlists", "Queue", "Genres", "Streams"), group = 0, count = songs.size, row = { songs[it] }, playingId = 1)
 
     @Test fun player() = shot("phone-1-player") { PlayerScreen(now, P) }
-    @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P) {} }
+    @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P, {}) }
     @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
     @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
     @Test fun light() = shot("phone-5-light", LightSkin) { PlayerScreen(now, P) }

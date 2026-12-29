@@ -1,0 +1,448 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+// Joins the phone screens (Kotlin) to the shared player (C++). One entry point: a number that says what
+// to do, a packed message in, a packed message out. Native.kt holds the other half, in the same order.
+#include <jni.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cstring>
+#include <mutex>
+
+#include "hem/session/session.h"
+
+using namespace hem;
+using namespace hem::session;
+using library::Kind;
+using library::Library;
+using library::Sort;
+
+namespace {
+JavaVM* vm;
+jclass host;  // Native.kt
+jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose;
+
+// Java for threads that were started here. Lets go when the thread ends.
+JNIEnv* env() {
+    struct Held {
+        JNIEnv* e = nullptr;
+        bool mine = false;
+        ~Held() { if (mine) vm->DetachCurrentThread(); }
+    };
+    thread_local Held h;
+    if (!h.e && vm->GetEnv(reinterpret_cast<void**>(&h.e), JNI_VERSION_1_6) != JNI_OK) h.mine = vm->AttachCurrentThread(&h.e, nullptr) == JNI_OK;
+    return h.e;
+}
+bool threw(JNIEnv* e) {
+    if (!e->ExceptionCheck()) return false;
+    e->ExceptionClear();
+    return true;
+}
+// Text crosses as UTF-8 bytes: Java's own "modified" UTF-8 breaks on emoji.
+jbyteArray bytes(JNIEnv* e, const std::string& s) {
+    jbyteArray a = e->NewByteArray(jsize(s.size()));
+    if (a) e->SetByteArrayRegion(a, 0, jsize(s.size()), reinterpret_cast<const jbyte*>(s.data()));
+    return a;
+}
+std::string text(JNIEnv* e, jbyteArray a) {
+    if (!a) return {};
+    std::string s(size_t(e->GetArrayLength(a)), '\0');
+    e->GetByteArrayRegion(a, 0, jsize(s.size()), reinterpret_cast<jbyte*>(s.data()));
+    return s;
+}
+struct Frame {  // frees what a call left behind, on threads that never return to Java
+    explicit Frame(JNIEnv* x) : e(x) { e->PushLocalFrame(16); }
+    ~Frame() { e->PopLocalFrame(nullptr); }
+    JNIEnv* e;
+};
+
+struct Out {
+    std::string b;
+    template <class T>
+    Out& raw(T v) { b.append(reinterpret_cast<const char*>(&v), sizeof v); return *this; }
+    Out& i(int64_t v) { return raw(int32_t(v)); }
+    Out& l(int64_t v) { return raw(v); }
+    Out& d(double v) { return raw(v); }
+    Out& f(float v) { return raw(v); }
+    Out& s(const std::string& v) { i(int64_t(v.size())); b += v; return *this; }
+};
+struct In {
+    std::string b;
+    size_t at = 0;
+    template <class T>
+    T raw() {
+        T v{};
+        if (b.size() - at < sizeof v) throw std::runtime_error("short message");
+        std::memcpy(&v, b.data() + at, sizeof v);
+        at += sizeof v;
+        return v;
+    }
+    int i() { return raw<int32_t>(); }
+    int64_t l() { return raw<int64_t>(); }
+    double d() { return raw<double>(); }
+    std::string s() {
+        const auto n = size_t(i());
+        if (b.size() - at < n) throw std::runtime_error("short message");
+        at += n;
+        return b.substr(at - n, n);
+    }
+    std::vector<int64_t> ls() { std::vector<int64_t> v(size_t(std::max(0, i()))); for (auto& x : v) x = l(); return v; }
+    std::vector<int> is() { std::vector<int> v(size_t(std::max(0, i()))); for (auto& x : v) x = i(); return v; }
+    ListRef list() {
+        auto r = ListRef::parse(s());
+        return r ? *r : ListRef{};
+    }
+};
+
+bool document(const std::string& uri) { return uri.starts_with("content:"); }
+int descriptor(const std::string& uri, const char* mode) {
+    JNIEnv* e = env();
+    if (!e) return -1;
+    Frame f(e);
+    const int fd = e->CallStaticIntMethod(host, openFile, bytes(e, uri), bytes(e, mode));
+    return threw(e) ? -1 : fd;
+}
+playback::Result<playback::SourcePtr> openSource(const std::string& uri) {
+    if (!document(uri)) return playback::openFile(uri);
+    const int fd = descriptor(uri, "r");
+    if (fd < 0) return playback::fail("the file is gone or the phone took back permission");
+    auto r = playback::openFd(fd);
+    ::close(fd);
+    return r;
+}
+
+// Folders picked in the phone's own chooser, and plain folders.
+class PhoneTree : public library::FileTree {
+public:
+    playback::Result<std::vector<Entry>> list(const std::string& uri) override {
+        if (!document(uri)) return disk_->list(uri);
+        JNIEnv* e = env();
+        if (!e) return playback::fail("no Java");
+        Frame f(e);
+        const auto a = static_cast<jbyteArray>(e->CallStaticObjectMethod(host, listFolder, bytes(e, uri)));
+        if (threw(e) || !a) return playback::fail("the phone would not open this folder");
+        In in{text(e, a)};
+        std::vector<Entry> v(size_t(in.i()));
+        for (auto& x : v) {
+            x.uri = in.s();
+            x.name = in.s();
+            x.folder = in.i() != 0;
+            x.size = in.l();
+            x.modified = in.l();
+        }
+        return v;
+    }
+    playback::Result<playback::Tags> tags(const Entry& x) override {
+        if (!document(x.uri)) return disk_->tags(x);
+        const int fd = descriptor(x.uri, "r");
+        if (fd < 0) return playback::fail("the phone would not open this file");
+        auto r = playback::readTagsFd(fd, x.name);
+        ::close(fd);
+        return r;
+    }
+    playback::Result<std::string> text(const std::string& uri, size_t most) override {
+        if (!document(uri)) return disk_->text(uri, most);
+        auto s = openSource(uri);
+        if (!s) return std::unexpected(s.error());
+        std::string o(most, '\0');
+        size_t n = 0;
+        while (n < most) {
+            const auto got = (*s)->read(o.data() + n, int64_t(most - n));
+            if (got < 0) return playback::fail("read error");
+            if (!got) break;
+            n += size_t(got);
+        }
+        o.resize(n);
+        return o;
+    }
+
+private:
+    static std::string text(JNIEnv* e, jbyteArray a) { return ::text(e, a); }
+    std::unique_ptr<FileTree> disk_ = library::diskTree();
+};
+
+// The phone's own web client, so that certificates are checked by the phone.
+class Web : public playback::ByteSource {
+public:
+    explicit Web(jobject o) : o_(o) {}
+    ~Web() override {
+        interrupt();
+        if (JNIEnv* e = env()) {
+            if (buf_) e->DeleteGlobalRef(buf_);
+            e->DeleteGlobalRef(o_);
+        }
+    }
+    int64_t read(void* to, int64_t n) override {
+        JNIEnv* e = env();
+        if (!e) return -1;
+        if (!buf_) {
+            jbyteArray a = e->NewByteArray(kBlock);
+            buf_ = static_cast<jbyteArray>(e->NewGlobalRef(a));
+            e->DeleteLocalRef(a);
+        }
+        const jint got = e->CallStaticIntMethod(host, webRead, o_, buf_, jint(std::min<int64_t>(n, kBlock)));
+        if (threw(e)) return -1;
+        if (got > 0) e->GetByteArrayRegion(buf_, 0, got, static_cast<jbyte*>(to));
+        return got;
+    }
+    std::string header(const std::string& name) const override {
+        JNIEnv* e = env();
+        if (!e) return {};
+        Frame f(e);
+        const auto a = static_cast<jbyteArray>(e->CallStaticObjectMethod(host, webHeader, o_, bytes(e, name)));
+        return threw(e) ? std::string() : text(e, a);
+    }
+    int64_t size() const override {
+        const auto n = header("content-length");
+        return n.empty() ? -1 : std::atoll(n.c_str());
+    }
+    void interrupt() override {
+        if (closed_.exchange(true)) return;
+        if (JNIEnv* e = env()) {
+            e->CallStaticVoidMethod(host, webClose, o_);
+            threw(e);
+        }
+    }
+
+private:
+    static constexpr jint kBlock = 16384;
+    jobject o_;
+    jbyteArray buf_ = nullptr;
+    std::atomic<bool> closed_{false};
+};
+playback::Result<playback::SourcePtr> openWeb(const playback::WebRequest& q) {
+    JNIEnv* e = env();
+    if (!e) return playback::fail("no Java");
+    Frame f(e);
+    jobject o = e->CallStaticObjectMethod(host, webOpen, bytes(e, q.url), jlong(q.offset), bytes(e, q.userAgent), jint(q.timeoutMs));
+    if (threw(e) || !o) return playback::fail("the station did not answer");
+    return std::make_shared<Web>(e->NewGlobalRef(o));
+}
+
+std::mutex openM;
+std::unique_ptr<Session> live;
+std::atomic<bool> cancelScan{false};
+std::mutex scanM;
+library::ScanProgress scanNow;
+
+void putSong(Out& o, const library::Song& s) {
+    o.l(s.id).s(s.title).s(s.artist).s(s.album).s(s.albumArtist).s(s.composer).s(s.genre).i(s.year).i(s.track).i(s.disc).l(s.lengthMs)
+        .s(s.type()).i(s.liked).i(s.stars).i(s.plays).i(s.kbps).i(s.sampleRate).i(s.channels).l(s.size).l(s.added).l(s.lastPlayed)
+        .s(s.uri).s(s.name).s(s.folder).s(s.coverUri).s(s.lyricsUri).i(s.stream);
+}
+void putGroups(Out& o, const std::vector<library::GroupRow>& v) {
+    o.i(int64_t(v.size()));
+    for (const auto& g : v) o.s(g.key).s(g.title).s(g.subtitle).i(g.songs).i(g.groups).l(g.lengthMs).i(g.year).l(g.coverSong);
+}
+template <class T>
+void need(const playback::Result<T>& r) {
+    if (!r) throw std::runtime_error(r.error().message);
+}
+
+enum Do {
+    kOpen, kNow, kPlayList, kPlayQueue, kTransport, kSeek, kSkip, kRepeat, kShuffle, kSleep, kEnqueue, kSave,
+    kIds, kSongs, kGroups, kFolders, kCounts, kLike, kStars, kResetStats, kForget, kBookmark, kBookmarks, kDropBookmark,
+    kRoots, kSetRoots, kScan, kScanStop, kScanNow, kSongByUri,
+    kNewPlaylist, kRenamePlaylist, kDropPlaylist, kAddTo, kItems, kMoveItems, kRemoveItems, kSortItems, kNoDoubles, kExport, kImport, kAddStream, kEditStream,
+    kOptions, kOption, kSetOption, kGet, kSet,
+    kKnobs, kTurn, kAddBand, kRemoveBand, kPresets, kLoadPreset, kSavePreset, kDropPreset, kReverbs, kLoadReverb, kCurve, kMeters,
+    kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
+};
+
+void act(int what, In& in, Out& o) {
+    if (what == kOpen) {
+        std::lock_guard g(openM);
+        if (live) return;
+        Host h;
+        h.open = openSource;
+        h.web = openWeb;
+        auto r = Session::open(in.s(), std::move(h));
+        need(r);
+        live = std::move(*r);
+        live->setListener([](Event ev, const std::string& t) {
+            if (JNIEnv* e = env()) {
+                Frame f(e);
+                e->CallStaticVoidMethod(host, onEvent, jint(ev), bytes(e, t));
+                threw(e);
+            }
+        });
+        return;
+    }
+    if (!live) throw std::runtime_error("the player is not open");
+    Session& s = *live;
+    Library& lib = s.library();
+    switch (what) {
+        case kNow: {
+            const auto n = s.now();
+            const auto& t = n.sound;
+            o.l(n.song).i(int(t.state)).l(int64_t(t.positionSec * 1000)).l(t.durationSec < 0 ? -1 : int64_t(t.durationSec * 1000)).s(n.format())
+                .s(n.list.text()).i(n.place).i(n.count).i(n.queue).i(int(n.repeat)).i(int(n.shuffle)).i(n.sleepSec).i(n.sleepAfterSong)
+                .s(t.streamTitle).s(t.stationName).l(int64_t(t.trackSerial))
+                .s(playback::name(t.output.driver)).s(t.output.deviceName).i(t.output.sampleRate).s(playback::name(t.output.format)).i(t.engineRate)
+                .i(t.resampling).i(t.untouched).d(t.gainDb).d(t.latencySec).l(t.underruns).i(t.source.sampleRate).i(t.source.bits).i(t.source.channels)
+                .s(t.source.codec).l(t.source.bitRate).i(t.output.bufferFrames).i(t.output.lowLatency).i(t.output.exclusive);
+            return;
+        }
+        case kPlayList: { const auto r = in.list(); o.i(s.playList(r, in.l())); return; }
+        case kPlayQueue: o.i(s.playQueue(in.i())); return;
+        case kTransport:
+            switch (in.i()) {
+                case 0: return s.playPause();
+                case 1: return s.play();
+                case 2: return s.pause();
+                case 3: return s.stop();
+                case 4: return s.next();
+                case 5: return s.previous();
+                case 6: return s.nextList();
+                case 7: return s.previousList();
+            }
+            return;
+        case kSeek: return s.seek(in.l());
+        case kSkip: return s.skip(in.l());
+        case kRepeat: return s.setRepeat(Repeat(std::clamp(in.i(), 0, 5)));
+        case kShuffle: return s.setShuffle(Shuffle(std::clamp(in.i(), 0, 4)));
+        case kSleep: { const int sec = in.i(); return s.sleep(sec, in.i()); }
+        case kEnqueue: { const auto v = in.ls(); return s.enqueue(v, in.i()); }
+        case kSave: return s.save();
+
+        case kIds: { const auto v = lib.songIds(in.list()); o.i(int64_t(v.size())); for (const auto x : v) o.l(x); return; }
+        case kSongs: { const auto v = lib.songs(in.ls()); o.i(int64_t(v.size())); for (const auto& x : v) putSong(o, x); return; }
+        case kGroups: { const auto k = Kind(in.i()); const auto q = in.s(); const auto by = library::GroupSort(in.i()); return putGroups(o, lib.groups(k, q, by, in.i())); }
+        case kFolders: return putGroups(o, lib.foldersIn(in.s()));
+        case kCounts: { const auto c = lib.counts(); o.i(library::kKinds); for (int i = 0; i < library::kKinds; ++i) o.i(c.contains(Kind(i)) ? c.at(Kind(i)) : 0); return; }
+        case kLike: { const auto id = in.l(); lib.like(id, in.i()); return; }
+        case kStars: { const auto id = in.l(); lib.setStars(id, in.i()); return; }
+        case kResetStats: lib.resetStats(); return s.listsChanged();
+        case kForget: lib.forget(in.l()); return s.listsChanged();
+        case kBookmark: { const auto id = in.l(), at = in.l(); const auto note = in.s(); lib.addBookmark(id, at, note, in.l()); return; }
+        case kBookmarks: { const auto v = lib.bookmarks(); o.i(int64_t(v.size())); for (const auto& b : v) o.l(b.id).l(b.song).l(b.positionMs).l(b.made).s(b.note); return; }
+        case kDropBookmark: lib.removeBookmark(in.l()); return;
+
+        case kRoots: { const auto v = lib.roots(); o.i(int64_t(v.size())); for (const auto& x : v) o.s(x); return; }
+        case kSetRoots: { std::vector<std::string> v(size_t(in.i())); for (auto& x : v) x = in.s(); return lib.setRoots(v); }
+        case kScan: {
+            cancelScan = false;
+            PhoneTree tree;
+            auto r = s.scan(tree, in.i(), &cancelScan, [](const library::ScanProgress& p) { std::lock_guard g(scanM); scanNow = p; });
+            need(r);
+            o.i(r->songs).i(r->added).i(r->changed).i(r->gone).i(int64_t(r->unreadableRoots.size())).i(int64_t(r->problems.size())).i(r->canceled);
+            for (const auto& [f, why] : r->problems) o.s(f).s(why);
+            return;
+        }
+        case kScanStop: cancelScan = true; return;
+        case kScanNow: { std::lock_guard g(scanM); o.i(scanNow.found).i(scanNow.read).s(scanNow.now); return; }
+        case kSongByUri: { const auto x = lib.songByUri(in.s()); o.l(x ? x->id : 0); return; }
+
+        case kNewPlaylist: { auto r = lib.makePlaylist(in.s()); need(r); o.l(*r); return; }
+        case kRenamePlaylist: { const auto id = in.l(); need(lib.renamePlaylist(id, in.s())); return; }
+        case kDropPlaylist: lib.removePlaylist(in.l()); return s.listsChanged();
+        case kAddTo: { const auto id = in.l(); const auto v = in.ls(); lib.addTo(id, v, Library::Place::End, 0, s.option("list.doubles") == "1"); return s.listsChanged(); }
+        case kItems: { const auto v = lib.items(in.l()); o.i(int64_t(v.size())); for (const auto x : v) o.l(x); return; }
+        case kMoveItems: { const auto id = in.l(); const auto v = in.is(); lib.moveItems(id, v, in.i()); return s.listsChanged(); }
+        case kRemoveItems: { const auto id = in.l(); lib.removeItems(id, in.is()); return s.listsChanged(); }
+        case kSortItems: { const auto id = in.l(); const auto by = Sort(in.i()); lib.sortItems(id, by, in.i()); return s.listsChanged(); }
+        case kNoDoubles: o.i(lib.removeDoubles(in.l())); return s.listsChanged();
+        case kExport: o.s(lib.exportPlaylist(in.l())); return;
+        case kImport: { const auto name = in.s(); auto r = lib.importPlaylist(name, playback::toUtf8(in.s())); need(r); o.l(r->playlist).i(r->found).i(int64_t(r->notFound.size())); return; }
+        case kAddStream: { const auto url = in.s(); auto r = lib.addStream(url, in.s()); need(r); o.l(*r); return; }
+        case kEditStream: { const auto id = in.l(); const auto url = in.s(); lib.editStream(id, url, in.s()); return; }
+
+        case kOptions:
+            o.i(int64_t(options().size()));
+            for (const auto& x : options()) {
+                o.s(x.id).s(x.page).s(x.title).s(x.help).i(int(x.kind)).s(x.standard).s(s.option(x.id)).i(int64_t(x.choices.size()));
+                for (const auto* c : x.choices) o.s(c);
+                o.d(x.least).d(x.most).d(x.step).s(x.unit);
+            }
+            return;
+        case kOption: o.s(s.option(in.s())); return;
+        case kSetOption: { const auto id = in.s(); o.i(s.setOption(id, in.s())); return; }
+        case kGet: o.s(lib.get("ui." + in.s()).value_or("")); return;
+        case kSet: { const auto k = in.s(); lib.set("ui." + k, in.s()); return; }
+
+        case kKnobs: {
+            const int sliders = int(s.knob(Knob::Sliders)), bands = s.sound().parametricCount;
+            o.s(s.preset()).i(s.presetChanged()).i(sliders).i(bands).i(int(Knob::SliderFreq));
+            for (int k = 0; k < int(Knob::SliderFreq); ++k) o.d(s.knob(Knob(k)));
+            for (int i = 0; i < sliders; ++i) o.d(s.knob(Knob::SliderFreq, i)).d(s.knob(Knob::SliderGain, i));
+            for (int i = 0; i < bands; ++i) for (int k = int(Knob::BandType); k < kKnobs; ++k) o.d(s.knob(Knob(k), i));
+            return;
+        }
+        case kTurn: { const int k = in.i(); const double v = in.d(); if (k >= 0 && k < kKnobs) s.turn(Knob(k), v, in.i()); return; }
+        case kAddBand: o.i(s.addBand()); return;
+        case kRemoveBand: return s.removeBand(in.i());
+        case kPresets: { const auto v = s.presets(); o.i(s.builtIns()).i(int64_t(v.size())); for (const auto& p : v) o.s(p.name); return; }
+        case kLoadPreset: o.i(s.loadPreset(in.s())); return;
+        case kSavePreset: o.i(s.savePreset(in.s())); return;
+        case kDropPreset: o.i(s.removePreset(in.s())); return;
+        case kReverbs: { const auto v = s.reverbs(); o.i(int64_t(v.size())); for (const auto& p : v) o.s(p.name); return; }
+        case kLoadReverb: o.i(s.loadReverb(in.s())); return;
+        case kCurve: { const auto v = s.curve(in.i()); o.i(int64_t(v.size())); for (const float x : v) o.f(x); return; }
+        case kMeters: {
+            const auto m = s.meters(in.i());
+            o.f(m.level.peakLeftDb).f(m.level.peakRightDb).f(m.level.limiterDb).f(m.level.compressorDb).i(m.level.limitLight).i(int64_t(m.bars.size()));
+            for (const float x : m.bars) o.f(x);
+            return;
+        }
+        case kShape: { const auto v = s.shape(in.l()); o.i(int64_t(v.size())); for (const float x : v) o.f(x); return; }
+        case kCover: {  // picture inside the file, or else the one in its folder
+            const auto x = lib.song(in.l());
+            if (!x || x->stream) return void(o.s(""));
+            std::optional<playback::Picture> p;
+            if (!document(x->uri)) p = playback::readPicture(x->uri);
+            else if (const int fd = descriptor(x->uri, "r"); fd >= 0) {
+                p = playback::readPictureFd(fd, x->name);
+                ::close(fd);
+            }
+            if (p && !p->data.empty()) return void(o.s(p->data));
+            if (x->coverUri.empty()) return void(o.s(""));
+            auto t = PhoneTree().text(x->coverUri, 20 << 20);
+            o.s(t ? *t : "");
+            return;
+        }
+        case kLyrics: {
+            const auto x = lib.song(in.l());
+            std::string t;
+            if (x && !x->lyricsUri.empty()) if (auto r = PhoneTree().text(x->lyricsUri, 2 << 20)) t = playback::toUtf8(*r);
+            if (x && t.empty() && !x->stream) if (auto r = PhoneTree().tags({x->uri, x->name})) t = r->lyrics;
+            const auto y = playback::parseLyrics(t);
+            o.i(y.synced).i(int64_t(y.lines.size()));
+            for (const auto& z : y.lines) o.l(z.ms).s(z.text);
+            return;
+        }
+        case kDuck: { const double v = in.d(); s.player().setDuck(float(v)); return; }
+        case kBackup: { const auto path = in.s(); s.save(); need(lib.backup(path, unsigned(in.i()))); return; }
+        case kRestore: { const auto path = in.s(); auto r = lib.restore(path, unsigned(in.i())); need(r); o.i(*r); return s.listsChanged(); }
+        default: throw std::runtime_error("unknown request");
+    }
+}
+}  // namespace
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_hybridelitemafia_unleashed_player_Native_call(JNIEnv* e, jclass, jint what, jbyteArray message) {
+    Out o;
+    o.i(0);
+    try {
+        In in{text(e, message)};
+        act(what, in, o);
+    } catch (const std::exception& x) {
+        o = {};
+        o.i(1).s(x.what());
+    }
+    return bytes(e, o.b);
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* v, void*) {
+    vm = v;
+    JNIEnv* e;
+    if (v->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    jclass c = e->FindClass("com/hybridelitemafia/unleashed/player/Native");
+    if (!c) return JNI_ERR;
+    host = static_cast<jclass>(e->NewGlobalRef(c));
+    onEvent = e->GetStaticMethodID(c, "onEvent", "(I[B)V");
+    listFolder = e->GetStaticMethodID(c, "listFolder", "([B)[B");
+    openFile = e->GetStaticMethodID(c, "openFile", "([B[B)I");
+    webOpen = e->GetStaticMethodID(c, "webOpen", "([BJ[BI)Ljava/lang/Object;");
+    webRead = e->GetStaticMethodID(c, "webRead", "(Ljava/lang/Object;[BI)I");
+    webHeader = e->GetStaticMethodID(c, "webHeader", "(Ljava/lang/Object;[B)[B");
+    webClose = e->GetStaticMethodID(c, "webClose", "(Ljava/lang/Object;)V");
+    return e->ExceptionCheck() ? JNI_ERR : JNI_VERSION_1_6;
+}

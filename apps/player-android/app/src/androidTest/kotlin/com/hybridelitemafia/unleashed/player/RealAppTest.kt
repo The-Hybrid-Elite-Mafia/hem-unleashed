@@ -1,0 +1,167 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.player
+
+import android.app.NotificationManager
+import android.graphics.Bitmap
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import kotlinx.coroutines.runBlocking
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.*
+
+/** The real app on a real Android system: real files, the real engine and the phone's own sound driver. */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class RealAppTest {
+    @get:Rule(order = 0) val allow: GrantPermissionRule = if (android.os.Build.VERSION.SDK_INT >= 33) GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS) else GrantPermissionRule.grant()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    // The screen redraws itself all the time while music plays, so nothing here may wait for it to go quiet.
+    private fun until(what: String, ms: Long = 20_000, f: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!f()) {
+            if (System.currentTimeMillis() > end) { shot("failed"); fail("Waited too long: $what. Now: ${Core.now.play} ${Core.now.positionMs} ${Core.song?.title} message=${Core.message} broken=${Core.broken}") }
+            Thread.sleep(30)
+        }
+    }
+    private fun tap(label: String, description: Boolean = false) {
+        val m = if (description) hasContentDescription(label) else hasText(label)
+        until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(m and hasClickAction()).onFirst().performClick()
+    }
+    private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun shot(name: String) {
+        val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private fun wav(f: File, seconds: Int, hz: Double, title: String, artist: String) {
+        val n = seconds * 44100
+        fun tag(id: String, v: String): ByteArray { val t = (v + "\u0000").toByteArray().let { if (it.size % 2 == 1) it + 0 else it }; return id.toByteArray() + ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(t.size).array() + t }
+        val info = "INFO".toByteArray() + tag("INAM", title) + tag("IART", artist) + tag("IPRD", "Test album")
+        val b = ByteBuffer.allocate(44 + n * 2 + 8 + info.size).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(b.capacity() - 8).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(44100).putInt(88200).putShort(2).putShort(16).put("data".toByteArray()).putInt(n * 2)
+        for (i in 0 until n) b.putShort((sin(2 * PI * hz * i / 44100) * 9000).toInt().toShort())
+        b.put("LIST".toByteArray()).putInt(info.size).put(info)
+        f.writeBytes(b.array())
+    }
+
+    @Before fun music() {
+        until("the player to open") { Core.ready }
+        val dir = File(app.filesDir, "music")
+        if (dir.exists()) return
+        dir.mkdirs()
+        wav(File(dir, "1.wav"), 20, 440.0, "First 🎵 tone", "Tester")
+        wav(File(dir, "2.wav"), 20, 660.0, "Second tone", "Tester")
+        wav(File(dir, "3.wav"), 20, 880.0, "Third tone", "Someone")
+        File(dir, "1.lrc").writeText("[00:00.00]Line one\n[00:02.00]Line two\n")
+        rule.runOnUiThread { Core.setRoots(listOf(dir.path)) }
+        until("the scan to find three songs") { runBlocking { Core.io { Core.ids(ListRef()).size } } == 3 && Core.scanning == null }
+    }
+
+    @Test fun a_plays_from_the_list_and_the_buttons_work() {
+        tap("Library")
+        sees("First 🎵 tone")
+        shot("1-library")
+        tap("First 🎵 tone")
+        until("sound") { Core.now.play == Play.Playing && Core.now.positionMs > 1500 }
+        assertEquals("First 🎵 tone", Core.song?.title)
+        assertTrue("runs dry ${Core.now.gaps}", Core.now.gaps < 50)
+        assertTrue(Core.now.driver.isNotEmpty() && Core.now.deviceRate > 0)
+        println("driver ${Core.now.driver}, ${Core.now.deviceRate} Hz, ${Core.now.deviceFormat}, gaps ${Core.now.gaps}, delay ${Core.now.latencySec}")
+        tap("Pause", true)
+        until("pause") { Core.now.play == Play.Paused }
+        val at = Core.now.positionMs
+        Thread.sleep(700)
+        assertTrue("moved while paused", abs(Core.now.positionMs - at) < 700)
+        tap("Play", true)
+        until("play again") { Core.now.play == Play.Playing }
+        tap("Next song", true)
+        until("the next song") { Core.now.song != 0L && Core.song?.title == "Second tone" && Core.now.positionMs > 300 }
+        rule.onAllNodesWithText("Second tone").onLast().performClick()
+        until("the song's shape") { Core.shape != null }
+        Thread.sleep(500)
+        shot("2-player")
+        rule.runOnUiThread { Core.seek(15_000) }
+        until("the seek") { Core.now.positionMs in 15_000..17_500 }
+        until("the third song by itself", 15_000) { Core.song?.title == "Third tone" }
+    }
+
+    @Test fun b_the_phone_knows_what_is_playing() {
+        rule.runOnUiThread { Core.playList(ListRef()) }
+        until("sound") { Core.now.play == Play.Playing }
+        val nm = app.getSystemService(NotificationManager::class.java)
+        until("the notification") { nm.activeNotifications.any { it.notification.extras.getCharSequence("android.title")?.toString() == Core.song?.title } }
+        val token = nm.activeNotifications.first().notification.extras.get("android.mediaSession") as android.media.session.MediaSession.Token
+        val c = MediaController(app, token)
+        until("the lock screen state") { c.playbackState?.state == PlaybackState.STATE_PLAYING && c.metadata?.description?.title.toString() == Core.song?.title }
+        c.transportControls.pause()
+        until("pause from outside") { Core.now.play == Play.Paused }
+        c.transportControls.play()
+        until("play from outside") { Core.now.play == Play.Playing }
+        val was = Core.now.song
+        c.transportControls.skipToNext()
+        until("next from outside") { Core.now.song != was && Core.now.play == Play.Playing }
+        // The music must go on when the app leaves the screen.
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        val a = Native.ask(Do.Now).let { Now(it, true) }
+        Thread.sleep(1500)
+        val b = Native.ask(Do.Now).let { Now(it, true) }
+        assertTrue("stopped in the background: ${a.positionMs} to ${b.positionMs}", b.play == Play.Playing && (b.positionMs - a.positionMs > 800 || b.song != a.song))
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.runOnUiThread { Core.pause() }
+    }
+
+    @Test fun c_equalizer_settings_and_lists() {
+        rule.runOnUiThread { Core.playList(ListRef()) }
+        until("sound") { Core.now.play == Play.Playing }
+        tap("EQ")
+        sees("Preamp")
+        until("the live spectrum") { Native.ask(Do.Meters, Pack().i(64)).run { f() } > -40 }
+        tap("Tone"); sees("Compressor"); shot("4-tone")
+        tap("Reverb"); sees("Pre-delay")
+        rule.onAllNodesWithText("EQ").onFirst().performClick()
+        val before = Tone(Native.ask(Do.Knobs)).on(K.Limiter)
+        tap("Limit")
+        until("the limiter switch") { Tone(Native.ask(Do.Knobs)).on(K.Limiter) != before }
+        tap("Limit")
+        shot("3-eq")
+        tap("Menu"); tap("Fades and gaps"); sees("Crossfade length"); shot("5-settings")
+        tap("Fade on play and pause")
+        until("the setting") { Native.ask(Do.Option, Pack().s("fade.pause")).s() == "0" }
+        tap("Fade on play and pause")
+        until("the setting back") { Native.ask(Do.Option, Pack().s("fade.pause")).s() == "1" }
+        tap("Search")
+        rule.onNode(hasSetTextAction()).performTextInput("someone")
+        sees("Third tone")
+        tap("Library"); tap("Artists"); sees("Someone"); tap("Tester"); sees("Second tone")
+        rule.runOnUiThread { Core.pause() }
+    }
+
+    @Test fun d_playlists_and_queue() {
+        val ids = runBlocking { Core.io { Core.ids(ListRef()).toList() } }
+        val list = Native.ask(Do.NewPlaylist, Pack().s("Mix 🎧")).l()
+        Native.ask(Do.AddTo, Pack().l(list).ls(ids + ids.first()))
+        assertEquals(4, Core.items(list).size)
+        assertEquals("Mix 🎧", Core.groups(Kind.Playlist).single().title)
+        assertEquals(1, Native.ask(Do.NoDoubles, Pack().l(list)).i())
+        assertTrue(Native.ask(Do.Export, Pack().l(list)).s().contains("Second tone"))
+        assertEquals(2, Core.lyrics(runBlocking { Core.io { Core.songs(ids).first { it.name == "1.wav" }.id } }).lines.size)
+        rule.runOnUiThread { Core.enqueue(ids.take(2), false) }
+        until("two in the queue") { Core.items(1).size == 2 }
+        Native.ask(Do.DropPlaylist, Pack().l(list))
+        try { Native.ask(Do.NewPlaylist, Pack().s("")); fail("a playlist without a name") } catch (_: PlayerProblem) {}
+    }
+}

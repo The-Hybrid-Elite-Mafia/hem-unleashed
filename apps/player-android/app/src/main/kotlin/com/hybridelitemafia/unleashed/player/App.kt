@@ -1,0 +1,420 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.player
+
+import android.graphics.Bitmap
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.hybridelitemafia.unleashed.player.ui.*
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+sealed class Place {
+    object Player : Place()
+    object Eq : Place()
+    object Search : Place()
+    object Menu : Place()
+    object Folders : Place()
+    object Lyrics : Place()
+    data class Settings(val page: String) : Place()
+    /** A list of songs, or a list of groups when `key` is null for a kind that has groups. */
+    data class Library(val kind: Kind, val key: String? = null, val title: String = "") : Place()
+}
+
+private val Chips = listOf(Kind.AllSongs to "All Songs", Kind.Album to "Albums", Kind.Artist to "Artists", Kind.Folder to "Folders", Kind.Playlist to "Playlists", Kind.Queue to "Queue", Kind.Genre to "Genres", Kind.Streams to "Streams")
+private val More = listOf(Kind.FolderTree, Kind.AlbumArtist, Kind.Composer, Kind.Year, Kind.RecentlyAdded, Kind.RecentlyPlayed, Kind.MostPlayed, Kind.TopRated, Kind.LowRated, Kind.Long, Kind.Bookmarks)
+private const val QUEUE = 1L
+
+/** Song rows, read from the library a hundred at a time as they scroll into view. */
+class Rows(val ids: LongArray) {
+    private val pages = mutableStateMapOf<Int, List<Song>>()
+    private val asked = HashSet<Int>()
+    fun song(i: Int): Song? {
+        val p = i / 100
+        val got = pages[p]
+        if (got == null && asked.add(p)) Core.go { pages[p] = Core.io { Core.songs(ids.slice(p * 100 until minOf(ids.size, p * 100 + 100))) } }
+        return got?.getOrNull(i % 100)
+    }
+}
+
+class Screens(val host: MainActivity) {
+    val trail = mutableStateListOf<Place>(Place.Player)
+    var over by mutableStateOf<Over?>(null)
+    var picking by mutableStateOf(false)
+    var picked by mutableStateOf(emptySet<Int>())
+    val sorts = mutableStateMapOf<Kind, Pair<Sort, Boolean>>()
+    val eq = EqModel { over = it }
+    val here get() = trail.last()
+
+    fun go(p: Place) { picking = false; picked = emptySet(); trail.remove(p); trail.add(p) }
+    fun back(): Boolean { picking = false; picked = emptySet(); if (trail.size < 2) return false; trail.removeAt(trail.lastIndex); return true }
+    fun menu(title: String, detail: String = "", vararg c: Choice?) { over = Over.Menu(title, detail, c.filterNotNull()) }
+    fun ask(title: String, start: String = "", number: Boolean = false, ok: String = "Save", done: (String) -> Unit) { over = Over.Ask(title, start, number, ok) { a, _ -> done(a) } }
+
+    fun tab(t: Tab) = go(when (t) { Tab.Library -> trail.lastOrNull { it is Place.Library } ?: Place.Library(Kind.AllSongs); Tab.Eq -> Place.Eq; Tab.Search -> Place.Search; Tab.Menu -> Place.Menu })
+
+    fun addTo(ids: List<Long>) = Core.go {
+        val lists = Core.io { Core.groups(Kind.Playlist) }
+        over = Over.Menu("Add to a playlist", choices = listOf(Choice("New playlist") { newPlaylist(ids) }) + lists.map { g -> Choice(g.title, Core.songs(g.songs)) { Core.change(Do.AddTo, Pack().l(g.key.toLong()).ls(ids), "Added to ${g.title}") } })
+    }
+    fun newPlaylist(ids: List<Long>) = ask("Name of the playlist") { n -> Core.go {
+        val id = Core.io { Native.ask(Do.NewPlaylist, Pack().s(n)).l() }
+        if (ids.isNotEmpty()) Core.io { Native.ask(Do.AddTo, Pack().l(id).ls(ids)) }
+        Core.changed(); Core.message = "$n is ready"
+    } }
+
+    fun songMenu(s: Song, list: ListRef? = null, at: Int = -1) {
+        val mine = if (list?.kind == Kind.Playlist) list.key.toLongOrNull() else if (list?.kind == Kind.Queue) QUEUE else null
+        val hand = mine != null && list?.sort == Sort.Natural && list.search.isEmpty() && !list.down
+        menu(s.title, s.artist,
+            Choice("Play next") { Core.enqueue(listOf(s.id), true) },
+            Choice("Add to the queue") { Core.enqueue(listOf(s.id), false) },
+            Choice("Add to a playlist") { addTo(listOf(s.id)) },
+            if (mine != null && hand) Choice("Remove from this list") { Core.change(Do.RemoveItems, Pack().l(mine).list(listOf(at))) } else null,
+            if (mine != null && hand && at > 0) Choice("Move up") { Core.change(Do.MoveItems, Pack().l(mine).list(listOf(at)).i(at - 1)) } else null,
+            if (mine != null && hand && at > 0) Choice("Move to the top") { Core.change(Do.MoveItems, Pack().l(mine).list(listOf(at)).i(0)) } else null,
+            if (mine != null && hand) Choice("Move down") { Core.change(Do.MoveItems, Pack().l(mine).list(listOf(at)).i(at + 2)) } else null,
+            Choice(if (s.liked == 1) "Remove the like" else "Like") { Core.like(s.id, if (s.liked == 1) 0 else 1) },
+            Choice("Stars", if (s.stars > 0) "${s.stars} of 5" else "None yet") { menu("Stars for ${s.title}", "", *(5 downTo 0).map { n -> Choice(if (n == 0) "None" else "★".repeat(n), on = n == s.stars) { Core.change(Do.Stars, Pack().l(s.id).i(n)) } }.toTypedArray()) },
+            if (s.album.isNotEmpty()) Choice("Go to the album", s.album) { find(Kind.Album, s) } else null,
+            if (s.artist.isNotEmpty()) Choice("Go to the artist", s.artist) { find(Kind.Artist, s) } else null,
+            if (!s.stream) Choice("Go to the folder") { go(Place.Library(Kind.Folder, s.folder, folderName(s.folder))) } else null,
+            if (!s.stream) Choice("Lyrics") { if (Core.song?.id == s.id) go(Place.Lyrics) else showLyrics(s) } else null,
+            Choice("About this file") { about(s) },
+            if (!s.stream) Choice("Share") { host.share(listOf(s)) } else null,
+            if (s.stream) Choice("Change this station") { station(s) } else null,
+            if (s.stream) Choice("Remove this station", alarm = true) { Core.change(Do.Forget, Pack().l(s.id)) } else null)
+    }
+    private fun showLyrics(s: Song) = Core.go { val l = Core.io { Core.lyrics(s.id) }; over = Over.Facts(s.title) { if (l.lines.isEmpty()) listOf("" to "This song has no lyrics with it") else l.lines.map { "" to it.second } } }
+    /** The album or artist a song belongs to, by asking the library which group holds it. */
+    private fun find(k: Kind, s: Song) = Core.go {
+        val want = if (k == Kind.Album) s.album else s.artist
+        val g = Core.io { Core.groups(k, want).firstOrNull { g -> s.id in Core.ids(ListRef(k, g.key)) } }
+        if (g != null) go(Place.Library(k, g.key, g.title)) else Core.message = "Not in the library any more"
+    }
+    fun station(s: Song? = null) { over = Over.Ask("Web address", s?.uri ?: "https://", ok = "Save", second = "Name", secondStart = s?.title ?: "") { url, name ->
+        if (s == null) Core.change(Do.AddStream, Pack().s(url).s(name), "Added") else Core.change(Do.EditStream, Pack().l(s.id).s(url).s(name), "Saved")
+    } }
+    fun about(s: Song) { over = Over.Facts(s.title) {
+        val day = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        listOf("Artist" to s.artist, "Album" to s.album, "Album artist" to s.albumArtist, "Composer" to s.composer, "Genre" to s.genre, "Year" to (if (s.year > 0) "${s.year}" else ""),
+            "Track" to (if (s.track > 0) "${s.track}" else ""), "Length" to (if (s.lengthMs > 0) clock(s.lengthMs) else ""), "Kind" to s.type,
+            "Sound" to listOfNotNull(if (s.sampleRate > 0) "${s.sampleRate / 1000.0} kHz" else null, if (s.kbps > 0) "${s.kbps} kbps" else null, when (s.channels) { 0 -> null; 1 -> "mono"; 2 -> "stereo"; else -> "${s.channels} channels" }).joinToString(", "),
+            "Size" to (if (s.size > 0) "%.1f MB".format(s.size / 1048576.0) else ""), "Played" to "${s.plays} times", "Last played" to (if (s.lastPlayed > 0) day.format(Date(s.lastPlayed * 1000)) else "Never"),
+            "Added" to day.format(Date(s.added * 1000)), "File" to s.name, "Where" to (if (s.stream) s.uri else Uri(s.folder))).filter { it.second.isNotEmpty() }
+    } }
+    fun audioInfo() { over = Over.Facts("What the sound goes through") {
+        val n = Core.now
+        listOf("File" to n.format, "Decoder" to n.codec, "Sound engine" to (if (n.engineRate > 0) "${n.engineRate / 1000.0} kHz, 64 bit" else ""), "Rate conversion" to (if (n.resampling) "${n.fileRate / 1000.0} to ${n.engineRate / 1000.0} kHz" else "None"),
+            "Equalizer" to (if (n.untouched) "Passed by, untouched sound is on" else if (eq.tone?.on(K.Power) == true) "On" else "Off"), "Loudness change" to (if (n.gainDb != 0.0) "%+.1f dB".format(n.gainDb) else "None"),
+            "Driver" to n.driver, "Device" to n.device, "Sent to the phone as" to (if (n.deviceRate > 0) "${n.deviceRate / 1000.0} kHz, ${n.deviceFormat}" else ""), "Buffer" to (if (n.bufferFrames > 0) "${n.bufferFrames} frames" else ""),
+            "Delay" to (if (n.latencySec > 0) "${(n.latencySec * 1000).toInt()} ms" else ""), "Times the sound ran dry" to "${n.gaps}").filter { it.second.isNotEmpty() }
+    } }
+    fun sleepMenu() {
+        val n = Core.now
+        menu("Stop the music", if (n.sleepSec > 0) "${clock(n.sleepSec * 1000L)} left" else if (n.sleepAfterSong) "After this song" else "",
+            if (n.sleepSec > 0 || n.sleepAfterSong) Choice("Never mind") { Core.sleep(0, false) } else null,
+            Choice("After this song") { Core.sleep(1, true) },
+            *listOf(15, 30, 45, 60, 90, 120).map { m -> Choice("In $m minutes") { Core.sleep(m * 60, false) } }.toTypedArray(),
+            Choice("Another time") { ask("Minutes", "20", true, "Start") { t -> t.toDoubleOrNull()?.let { m -> Core.sleep((m * 60).toInt(), false) } } },
+            Choice("Another time, and finish the song") { ask("Minutes", "20", true, "Start") { t -> t.toDoubleOrNull()?.let { m -> Core.sleep((m * 60).toInt(), true) } } })
+    }
+
+    val player = object : PlayerActions {
+        override fun playPause() { Core.playPause() }
+        override fun next() { Core.next() }
+        override fun previous() { Core.previous() }
+        override fun nextGroup() { Core.nextList() }
+        override fun previousGroup() { Core.previousList() }
+        override fun seek(to: Float) { Core.seek((to * Core.now.lengthMs).toLong()) }
+        override fun rate(r: Rate) { Core.song?.let { Core.like(it.id, when (r) { Rate.None -> 0; Rate.Like -> 1; Rate.Dislike -> -1 }) } }
+        override fun sleep() = sleepMenu()
+        override fun repeat() = menu("When it ends", "", *RepeatMode.entries.map { m -> Choice(m.title, on = m == Core.now.repeat) { Core.repeat(m) } }.toTypedArray())
+        override fun shuffle() = menu("Shuffle", "", *ShuffleMode.entries.map { m -> Choice(m.title, on = m == Core.now.shuffle) { Core.shuffle(m) } }.toTypedArray())
+        override fun lyrics() { if (Core.song != null) go(Place.Lyrics) }
+        override fun songMenu() { val s = Core.song ?: return; menu(s.title, s.artist, Choice("Bookmark this place", clock(Core.now.positionMs)) { Core.change(Do.Bookmark, Pack().l(s.id).l(Core.now.positionMs).s("").l(System.currentTimeMillis() / 1000), "Bookmark made") },
+            Choice("Back 10 seconds") { Core.skip(-10_000) }, Choice("Forward 10 seconds") { Core.skip(10_000) }, Choice("More about this song") { songMenu(s) }) }
+        override fun audioInfo() = this@Screens.audioInfo()
+        override fun tab(t: Tab) = this@Screens.tab(t)
+    }
+}
+private fun Uri(s: String) = android.net.Uri.decode(s).substringAfterLast("document/")
+fun folderName(uri: String): String = android.net.Uri.decode(uri).trimEnd('/').substringAfterLast('/').substringAfterLast(':').ifEmpty { "Storage" }
+
+fun playerState(): PlayerState {
+    val n = Core.now
+    val s = Core.song
+    val row = s?.row()?.let { r -> if (s.stream && n.streamTitle.isNotEmpty()) r.copy(title = n.streamTitle, artist = n.station.ifEmpty { s.title }) else r }
+    return PlayerState(row, n.sounding, n.positionMs, if (n.lengthMs > 0) n.lengthMs else s?.lengthMs ?: 0, n.format, Core.shape, when (s?.liked) { 1 -> Rate.Like; -1 -> Rate.Dislike; else -> Rate.None },
+        sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
+        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = "${n.place + 1} of ${n.count}")
+}
+
+@Composable
+private fun art(key: String?, small: Boolean): ImageBitmap? {
+    if (key == null) return null
+    val b by produceState<Bitmap?>(null, key, small) { value = null; value = Core.io { Core.cover(key, small) } }
+    return remember(b) { b?.asImageBitmap() }
+}
+
+@Composable
+fun App(host: MainActivity) {
+    val x = remember { Screens(host) }
+    val dark = isSystemInDarkTheme()
+    var look by remember { mutableStateOf("") }
+    LaunchedEffect(Core.ready, x.here, x.over) { if (Core.ready) look = Core.io { Core.get("skin") } }
+    val skin = if (look == "light" || (look == "phone" && !dark)) LightSkin else DarkSkin
+    val live = LocalLifecycleOwner.current
+    LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
+    LaunchedEffect(x.here) { if (x.here == Place.Lyrics) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    CompositionLocalProvider(LocalSkin provides skin, LocalArt provides { k, small -> art(k, small) }) {
+        Box(Modifier.fillMaxSize().background(skin.page)) {
+            BackHandler(x.trail.size > 1) { x.back() }
+            val open = { x.go(Place.Player) }
+            val broken = Core.broken
+            if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp).statusBarsPadding())
+            else if (Core.ready) when (val at = x.here) {
+                Place.Player -> PlayerScreen(playerState(), x.player)
+                Place.Eq -> EqPlace(x, open)
+                Place.Search -> SearchPlace(x, open)
+                Place.Menu -> MenuPlace(x, open)
+                Place.Folders -> FoldersPlace(x, open)
+                Place.Lyrics -> LyricsPlace(x, open)
+                is Place.Settings -> SettingsPlace(x, at.page, open)
+                is Place.Library -> key(at) { LibraryPlace(x, at, open) }
+            }
+            x.over?.let { o -> Overlay(o) { if (x.over === o) x.over = null } }
+            Core.message?.let { m ->
+                LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
+                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 80.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
+                    .border(1.dp, skin.edge, RoundedCornerShape(12.dp)).clickable { Core.message = null }.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Txt(m, body(14, skin.text), lines = 4) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EqPlace(x: Screens, open: () -> Unit) {
+    val live = LocalLifecycleOwner.current
+    remember(Core.sound) { x.eq.read(); 0 }
+    LaunchedEffect(Unit) { live.repeatOnLifecycle(Lifecycle.State.STARTED) { x.eq.watch() } }
+    EqScreen(x.eq.state(), x.eq, playerState(), x.player, open) { p -> if (p == EqPage.Knobs) TonePage(x.eq) else ReverbPage(x.eq) { x.over = it } }
+}
+
+private fun line(k: Kind, g: Group) = GroupLine(g.key, g.title.ifEmpty { if (k == Kind.Year) "No year" else "Unknown" },
+    listOf(g.subtitle, if (g.groups > 0) "${g.groups} folders" else "", Core.songs(g.songs), if (g.year > 0 && k == Kind.Album) "${g.year}" else "").filter { it.isNotEmpty() }.joinToString(", "),
+    if (g.coverSong > 0) g.coverSong.toString() else null, k == Kind.Folder || k == Kind.FolderTree)
+
+@Composable
+private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
+    val k = at.kind
+    val listing = k.group && at.key == null
+    val (sort, down) = x.sorts[k] ?: (Sort.Natural to false)
+    val ref = ListRef(k, at.key ?: "", "", sort, down)
+    var rows by remember { mutableStateOf<Rows?>(null) }
+    var lines by remember { mutableStateOf<List<Group>?>(null) }
+    var roots by remember { mutableIntStateOf(1) }
+    LaunchedEffect(Core.lists, ref) {
+        Core.go {
+            roots = Core.io { Core.roots().size }
+            lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k) else emptyList() }
+            // A folder in the tree shows only its own songs; the ones below are behind their folders.
+            rows = if (listing) Rows(LongArray(0)) else Rows(Core.io { Core.ids(if (k == Kind.FolderTree) ref.copy(kind = Kind.Folder) else ref) })
+        }
+    }
+    val r = rows; val g = lines
+    val top = at.key == null
+    val playRef = if (k == Kind.FolderTree) ref else ref
+    val bookmarks = k == Kind.Bookmarks
+    val state = LibraryState(
+        title = if (!top) at.title else Chips.firstOrNull { it.first == k }?.let { "Library" } ?: k.title, back = !top || Chips.none { it.first == k },
+        detail = if (r == null || (top && Chips.any { it.first == k })) "" else listOf(if (r.ids.isNotEmpty()) Core.songs(r.ids.size) else "", if (!g.isNullOrEmpty()) "${g.size} folders" else "").filter { it.isNotEmpty() }.joinToString(", "),
+        groups = if (top) Chips.map { it.second } else emptyList(), group = Chips.indexOfFirst { it.first == k },
+        lines = g?.map { line(k, it) } ?: emptyList(), count = r?.ids?.size ?: 0, row = { i -> r?.song(i)?.row() }, playingId = Core.now.song.takeIf { it > 0 }, picked = x.picked, picking = x.picking,
+        empty = if (r == null || g == null) "" else if (roots == 0 && k != Kind.Streams && k != Kind.Playlist) "No music here yet. Tap \"Folders and list options\", then \"Music folders\", and show the app where your songs are."
+            else when (k) { Kind.Queue -> "The queue is empty. Add songs from the menu next to any song."; Kind.Playlist -> "No playlists yet. Make one under \"Folders and list options\"."; Kind.Streams -> "No stations yet. Add one under \"Folders and list options\"."; Kind.Bookmarks -> "No bookmarks yet. Make one from the menu on the player."; else -> "Nothing here yet." },
+        note = Core.scanning)
+    val act = object : LibraryActions {
+        override fun back() { x.back() }
+        override fun group(i: Int) { x.trail.removeAll { it is Place.Library }; x.go(Place.Library(Chips[i].first)) }
+        override fun open(line: GroupLine) = x.go(Place.Library(k, line.key, line.title))
+        override fun lineMenu(line: GroupLine) {
+            val list = ListRef(k, line.key)
+            fun songs(f: (List<Long>) -> Unit) = Core.go { f(Core.io { Core.ids(list).toList() }) }
+            val id = if (k == Kind.Playlist) line.key.toLongOrNull() else null
+            x.menu(line.title, line.detail, Choice("Play") { Core.playList(list) }, Choice("Play next") { songs { Core.enqueue(it, true) } }, Choice("Add to the queue") { songs { Core.enqueue(it, false) } }, Choice("Add to a playlist") { songs { x.addTo(it) } },
+                if (id != null) Choice("Rename") { x.ask("New name", line.title) { n -> Core.change(Do.RenamePlaylist, Pack().l(id).s(n)) } } else null,
+                if (id != null) Choice("Save as a file") { x.host.exportList(line.title, id) } else null,
+                if (id != null) Choice("Remove songs that are in it twice") { Core.go { val n = Core.io { Native.ask(Do.NoDoubles, Pack().l(id)).i() }; Core.changed(); Core.message = "$n removed" } } else null,
+                if (id != null) Choice("Delete this playlist", "The songs stay on the phone", alarm = true) { Core.change(Do.DropPlaylist, Pack().l(id)) } else null)
+        }
+        override fun play(i: Int, row: SongRow) { if (k == Kind.Queue) Core.playQueue(i) else if (bookmarks) playMark(row.id) else Core.playList(playRef, row.id) }
+        override fun rowMenu(i: Int, row: SongRow) { r?.song(i)?.let { x.songMenu(it, ref, i) } }
+        override fun pick(i: Int) { x.picked = if (i in x.picked) x.picked - i else x.picked + i }
+        override fun select() { x.picking = !x.picking; x.picked = emptySet() }
+        override fun shuffleAll() { if (Core.now.shuffle == ShuffleMode.Off || Core.now.shuffle == ShuffleMode.Everything) Core.shuffle(ShuffleMode.Songs); Core.playList(playRef) }
+        override fun playAll() { if (k == Kind.Queue) Core.playQueue(0) else { Core.shuffle(ShuffleMode.Off); Core.playList(playRef) } }
+        override fun pickedMenu() {
+            val spots = x.picked.sorted(); if (r == null || spots.isEmpty()) return
+            val ids = spots.map { r.ids[it] }
+            val mine = if (k == Kind.Playlist) at.key?.toLongOrNull() else if (k == Kind.Queue) QUEUE else null
+            fun done() { x.picking = false; x.picked = emptySet() }
+            x.menu(Core.songs(ids.size), "", Choice("Play next") { Core.enqueue(ids, true); done() }, Choice("Add to the queue") { Core.enqueue(ids, false); done() }, Choice("Add to a playlist") { x.addTo(ids); done() },
+                Choice("Like") { ids.forEach { Core.like(it, 1) }; done() }, Choice("Share") { Core.go { val s = Core.io { Core.songs(ids) }; x.host.share(s) }; done() },
+                Choice("Pick all") { x.picked = r.ids.indices.toSet() },
+                if (mine != null && sort == Sort.Natural && !down) Choice("Move to the top") { Core.change(Do.MoveItems, Pack().l(mine).list(spots).i(0)); done() } else null,
+                if (mine != null && sort == Sort.Natural && !down) Choice("Remove from this list", alarm = true) { Core.change(Do.RemoveItems, Pack().l(mine).list(spots)); done() } else null)
+        }
+        override fun options() = x.menu(if (top) "Library" else at.title, "",
+            if (top) Choice("Music folders", "Where your songs are") { x.go(Place.Folders) } else null,
+            if (!listing && !bookmarks) Choice("Sort by", sort.title + if (down) ", backwards" else "") { x.menu("Sort by", "", *Sort.entries.map { s -> Choice(s.title, on = s == sort) { x.sorts[k] = s to false } }.toTypedArray(), Choice("Backwards", on = down) { x.sorts[k] = sort to !down }) } else null,
+            if (top) Choice("More lists") { x.menu("More lists", "", *More.map { m -> Choice(m.title) { x.go(Place.Library(m)) } }.toTypedArray()) } else null,
+            if (k == Kind.Playlist && top) Choice("New playlist") { x.newPlaylist(emptyList()) } else null,
+            if (k == Kind.Playlist && top) Choice("Open a playlist file") { x.host.pickList() } else null,
+            if (k == Kind.Streams) Choice("Add a station") { x.station() } else null,
+            if (k == Kind.Queue && state.count > 0) Choice("Empty the queue", alarm = true) { Core.change(Do.RemoveItems, Pack().l(QUEUE).list(List(state.count) { it })) } else null,
+            if (top) Choice("Look for new songs") { Core.scan(false) } else null)
+    }
+    LibraryScreen(state, act, playerState(), x.player, open)
+}
+/** Plays a song from its newest bookmark. */
+private fun playMark(song: Long) = Core.go {
+    val at = Core.io { Native.ask(Do.Bookmarks).list { l(); val s = l(); val p = l(); val made = l(); s(); Triple(s, p, made) }.filter { it.first == song }.maxByOrNull { it.third }?.second ?: 0 }
+    Core.playList(ListRef(Kind.Bookmarks), song).join()
+    Core.seek(at)
+}
+
+@Composable
+private fun SearchPlace(x: Screens, open: () -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(lastSearch)) }
+    var rows by remember { mutableStateOf(Rows(LongArray(0))) }
+    var groups by remember { mutableStateOf(emptyList<Pair<Kind, Group>>()) }
+    val q = text.text.trim()
+    LaunchedEffect(q, Core.lists) {
+        lastSearch = q
+        delay(120)
+        if (q.isEmpty()) { rows = Rows(LongArray(0)); groups = emptyList(); return@LaunchedEffect }
+        Core.go {
+            groups = Core.io { listOf(Kind.Artist, Kind.Album, Kind.Playlist, Kind.Folder, Kind.Genre).flatMap { k -> Core.groups(k, q).take(4).map { k to it } } }
+            rows = Rows(Core.io { Core.ids(ListRef(search = q)) })
+        }
+    }
+    val s = LocalSkin.current
+    Page("Search", null, Tab.Search, playerState(), x.player, open) {
+        Field(text, { text = it }, "Search songs, artists, albums, folders", focus = q.isEmpty())
+        val act = object : LibraryActions {
+            override fun open(line: GroupLine) { val k = Kind.entries[line.key.substringBefore('|').toInt()]; x.go(Place.Library(k, line.key.substringAfter('|'), line.title)) }
+            override fun lineMenu(line: GroupLine) { val k = Kind.entries[line.key.substringBefore('|').toInt()]; val l = ListRef(k, line.key.substringAfter('|')); x.menu(line.title, line.detail, Choice("Play") { Core.playList(l) }, Choice("Add to the queue") { Core.go { Core.enqueue(Core.io { Core.ids(l).toList() }, false) } }) }
+        }
+        LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+            items(groups) { (k, g) -> GroupRowLine(line(k, g).let { it.copy(key = "${k.ordinal}|${g.key}", detail = "${k.title.trimEnd('s')}, ${it.detail}") }, act) }
+            items(rows.ids.size) { i ->
+                val song = rows.song(i)
+                if (song == null) Spacer(Modifier.height(62.dp)) else SongLine(song.row(), song.id == Core.now.song, null, { Core.playList(ListRef(search = q), song.id) }, { x.songMenu(song) })
+            }
+            if (q.isNotEmpty() && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
+        }
+    }
+}
+private var lastSearch = ""
+
+@Composable
+private fun MenuPlace(x: Screens, open: () -> Unit) = Page("Menu", null, Tab.Menu, playerState(), x.player, open) {
+    val pages = remember { Core.settings().map { it.page }.distinct() }
+    LazyColumn(Modifier.weight(1f)) {
+        item { MenuRow("Music folders", "Where your songs are") { x.go(Place.Folders) } }
+        item { MenuRow("Look", when (Core.get("skin")) { "light" -> "Light"; "phone" -> "Like the phone"; else -> "Dark" }) {
+            val now = Core.get("skin").ifEmpty { "dark" }
+            x.menu("Look", "", *listOf("dark" to "Dark", "light" to "Light", "phone" to "Like the phone").map { (id, t) -> Choice(t, on = id == now) { Core.set("skin", id) } }.toTypedArray()) } }
+        items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
+        item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
+        item { MenuRow("Clear play counts and history") { x.menu("Clear play counts and history?", "Likes and stars stay", Choice("Clear them", alarm = true) { Core.change(Do.ResetStats, Pack(), "Cleared") }) } }
+        item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later",
+            "Built with" to "FFmpeg, TagLib, soxr, libopenmpt, SQLite, Kotlin, Jetpack Compose, and the Saira letters") } } }
+    }
+}
+
+@Composable
+private fun FoldersPlace(x: Screens, open: () -> Unit) = Page("Music folders", { x.back() }, Tab.Library, playerState(), x.player, open) {
+    val s = LocalSkin.current
+    val roots by produceState(emptyList<String>(), Core.lists) { value = Core.io { Core.roots() } }
+    LazyColumn(Modifier.weight(1f)) {
+        items(roots) { r -> MenuRow(if (r.startsWith("content:")) folderName(r) else "All music on this phone", Uri(r), { Icon(Icons.close, s.soft, 20.dp) }) {
+            x.menu("Take this folder out?", "The files stay on the phone. Likes and counts come back if you add it again.", Choice("Take it out", alarm = true) { Core.setRoots(roots - r) }) } }
+        item {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Push("Find all music on this phone", { x.host.findAll() }, Modifier.fillMaxWidth(), Look.Filled)
+                Push("Add a folder", { x.host.pickFolder() }, Modifier.fillMaxWidth())
+                if (roots.isNotEmpty()) {
+                    if (Core.scanning == null) Push("Look for new songs", { Core.scan(false) }, Modifier.fillMaxWidth()) else Push("Stop looking", { Core.stopScan() }, Modifier.fillMaxWidth())
+                    if (Core.scanning == null) Push("Read every song again", { Core.scan(true) }, Modifier.fillMaxWidth())
+                }
+                Txt(Core.scanning ?: "Add a folder also finds lyrics, playlists and CUE files. Finding all music sees only the songs.", body(14, if (Core.scanning != null) s.warm else s.soft), lines = 4)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(page, { x.back() }, Tab.Menu, playerState(), x.player, open) {
+    var all by remember { mutableStateOf(Core.settings().filter { it.page == page }) }
+    val s = LocalSkin.current
+    fun put(o: Setting, v: String) = Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings() }.filter { it.page == page } }
+    LazyColumn(Modifier.weight(1f)) {
+        items(all, key = { it.id }) { o ->
+            when (o.kind) {
+                0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(o, if (it) "1" else "0") }) }) { put(o, if (o.value == "1") "0" else "1") }
+                1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
+                    x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put(o, "$i") } }.toTypedArray()) }
+                2 -> Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    val shown = "${o.value} ${o.unit}".trim()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(o.help, body(13, s.soft), lines = 3) }
+                        Txt(shown, body(14, s.accent, FontWeight.SemiBold), Modifier.clickable { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(o, t.replace(',', '.')) } }.padding(8.dp))
+                    }
+                    var drag by remember(o.value) { mutableStateOf<Float?>(null) }
+                    val at = drag ?: ((o.value.toDouble() - o.least) / (o.most - o.least)).toFloat()
+                    fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
+                    LaunchedEffect(drag) { drag?.let { delay(150); put(o, value(it)) } }
+                    Slide(o.title, at, { drag = it }, Modifier.fillMaxWidth())
+                    if (o.value != o.standard) Txt("Back to ${o.standard} ${o.unit}", body(13, s.soft), Modifier.clickable { put(o, o.standard) }.padding(vertical = 6.dp))
+                }
+                else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(o, it) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsPlace(x: Screens, open: () -> Unit) {
+    val s = LocalSkin.current
+    val song = Core.song
+    val text by produceState<LyricsText?>(null, song?.id) { value = null; value = song?.let { Core.io { Core.lyrics(it.id) } } }
+    val list = rememberLazyListState()
+    Page(song?.title ?: "Lyrics", { x.back() }, Tab.Library, playerState(), x.player, open) {
+        val t = text
+        if (t == null) return@Page
+        if (t.lines.isEmpty()) return@Page BasicTextBlock("This song has no lyrics with it. The app shows lyrics saved inside the song, or an .lrc file with the same name next to it.", Modifier.padding(20.dp))
+        val at = if (t.synced) t.lines.indexOfLast { it.first >= 0 && it.first <= Core.now.positionMs } else -1
+        LaunchedEffect(at) { if (at >= 0) list.animateScrollToItem(maxOf(0, at - 3)) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+            itemsIndexed(t.lines) { i, (ms, words) -> Txt(words, body(20, if (!t.synced || i == at) s.text else s.idle, if (i == at) FontWeight.Bold else FontWeight.Medium, line = 28.sp),
+                Modifier.fillMaxWidth().then(if (ms >= 0) Modifier.clickable { Core.seek(ms) } else Modifier).padding(vertical = 5.dp), 6) }
+        }
+    }
+}

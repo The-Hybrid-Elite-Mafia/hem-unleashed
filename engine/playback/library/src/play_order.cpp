@@ -198,12 +198,16 @@ bool PlayOrder::step(State& s, bool byItself) const {
     return false;
 }
 
-std::optional<Pick> PlayOrder::peek() const {
+std::optional<Pick> PlayOrder::peek(int steps) const {
     std::lock_guard l(m_);
-    State t = s_;
-    const bool sameSong = repeat_ == Repeat::Song;
-    if (!step(t, true)) return {};
-    return pick(t, !sameSong && t.list == s_.list && t.queueAt < 0 && s_.queueAt < 0 && t.at == s_.at + 1);
+    State s = s_;
+    bool natural = false;
+    for (int i = 0; i < steps; ++i) {
+        const State was = s;
+        if (!step(s, true)) return {};
+        natural = repeat_ != Repeat::Song && s.list == was.list && s.queueAt < 0 && was.queueAt < 0 && s.at == was.at + 1;
+    }
+    return pick(s, natural);
 }
 std::optional<Pick> PlayOrder::advance() {
     std::lock_guard l(m_);

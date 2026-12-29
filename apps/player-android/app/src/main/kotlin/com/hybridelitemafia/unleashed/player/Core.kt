@@ -1,0 +1,274 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.player
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import android.util.LruCache
+import androidx.compose.runtime.*
+import com.hybridelitemafia.unleashed.player.ui.*
+import kotlinx.coroutines.*
+import kotlin.math.max
+
+data class Song(
+    val id: Long, val title: String, val artist: String, val album: String, val albumArtist: String, val composer: String, val genre: String,
+    val year: Int, val track: Int, val disc: Int, val lengthMs: Long, val type: String, val liked: Int, val stars: Int, val plays: Int,
+    val kbps: Int, val sampleRate: Int, val channels: Int, val size: Long, val added: Long, val lastPlayed: Long,
+    val uri: String, val name: String, val folder: String, val coverUri: String, val lyricsUri: String, val stream: Boolean,
+) {
+    fun row() = SongRow(id, title, artist, album, lengthMs, if (stream) "Station" else type, id.toString(), stars)
+}
+
+/** Same order as `Kind` in library.h. */
+enum class Kind(val title: String, val group: Boolean = false) {
+    AllSongs("All songs"), MostPlayed("Most played"), TopRated("Top rated"), LowRated("Low rated"), RecentlyPlayed("Recently played"),
+    RecentlyAdded("Recently added"), Long("Long songs"), Queue("Queue"), Bookmarks("Bookmarks"), Streams("Streams"),
+    Folder("Folders", true), FolderTree("Folder tree", true), Album("Albums", true), Artist("Artists", true), AlbumArtist("Album artists", true),
+    Genre("Genres", true), Year("Years", true), Composer("Composers", true), Playlist("Playlists", true),
+}
+enum class Sort(val title: String) {
+    Natural("The list's own order"), Title("Title"), FileName("File name"), Artist("Artist"), Album("Album"), TrackNumber("Track number"), Length("Length"), Year("Year"),
+    Added("Date added"), Modified("Date changed"), LastPlayed("Last played"), Plays("Times played"), Rating("Rating"), FolderPath("Folder"),
+}
+data class ListRef(val kind: Kind = Kind.AllSongs, val key: String = "", val search: String = "", val sort: Sort = Sort.Natural, val down: Boolean = false) {
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+    fun text() = "${kind.ordinal}\t${sort.ordinal}\t${if (down) 1 else 0}\t${esc(key)}\t${esc(search)}"
+}
+data class Group(val key: String, val title: String, val subtitle: String, val songs: Int, val groups: Int, val lengthMs: Long, val year: Int, val coverSong: Long)
+
+enum class Play { Stopped, Loading, Playing, Paused }
+enum class RepeatMode(val title: String, val short: String) {
+    Advance("Every list, round and round", "Repeat all"), AllThenStop("Every list, then stop", "All, stop"), ListThenStop("This list, then stop", "Repeat"),
+    List("This list again and again", "Repeat list"), Song("This song again and again", "Repeat song"), SongThenStop("This song, then stop", "One song"),
+}
+enum class ShuffleMode(val title: String, val short: String) {
+    Off("Off", "Shuffle"), Songs("Songs, lists in order", "Songs"), Lists("Lists, songs in order", "Lists"), Both("Songs and lists", "Songs + lists"), Everything("The whole library", "Everything"),
+}
+
+class Now(u: Unpack = Unpack(ByteArray(0)), real: Boolean = false) {
+    val song = if (real) u.l() else 0
+    val play = Play.entries[if (real) u.i() else 0]
+    val positionMs = if (real) u.l() else 0
+    val lengthMs = if (real) u.l() else -1
+    val format = if (real) u.s() else ""
+    val list = if (real) u.s() else ""
+    val place = if (real) u.i() else 0
+    val count = if (real) u.i() else 0
+    val queue = real && u.flag()
+    val repeat = RepeatMode.entries[if (real) u.i() else 0]
+    val shuffle = ShuffleMode.entries[if (real) u.i() else 0]
+    val sleepSec = if (real) u.i() else -1
+    val sleepAfterSong = real && u.flag()
+    val streamTitle = if (real) u.s() else ""
+    val station = if (real) u.s() else ""
+    val serial = if (real) u.l() else 0
+    val driver = if (real) u.s() else ""
+    val device = if (real) u.s() else ""
+    val deviceRate = if (real) u.i() else 0
+    val deviceFormat = if (real) u.s() else ""
+    val engineRate = if (real) u.i() else 0
+    val resampling = real && u.flag()
+    val untouched = real && u.flag()
+    val gainDb = if (real) u.d() else 0.0
+    val latencySec = if (real) u.d() else 0.0
+    val gaps = if (real) u.l() else 0
+    val fileRate = if (real) u.i() else 0
+    val bits = if (real) u.i() else 0
+    val channels = if (real) u.i() else 0
+    val codec = if (real) u.s() else ""
+    val bitRate = if (real) u.l() else 0
+    val bufferFrames = if (real) u.i() else 0
+    val lowLatency = real && u.flag()
+    val exclusive = real && u.flag()
+    val at = SystemClock.elapsedRealtime()
+    val sounding get() = play == Play.Playing || play == Play.Loading
+}
+
+data class Setting(val id: String, val page: String, val title: String, val help: String, val kind: Int, val standard: String, val value: String,
+                   val choices: List<String>, val least: Double, val most: Double, val step: Double, val unit: String)
+class ScanResult(u: Unpack) {
+    val songs = u.i(); val added = u.i(); val changed = u.i(); val gone = u.i(); val closed = u.i()
+    private val n = u.i()
+    val canceled = u.flag()
+    val problems = List(n) { u.s() to u.s() }
+}
+class LyricsText(val synced: Boolean, val lines: List<Pair<Long, String>>)
+
+/** The one running player, as the screens and the background service see it. */
+object Core {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var app: Context
+    var ready by mutableStateOf(false); private set
+    var broken by mutableStateOf<String?>(null); private set
+    var now by mutableStateOf(Now()); private set
+    var song by mutableStateOf<Song?>(null); private set
+    var shape by mutableStateOf<FloatArray?>(null); private set
+    /** Goes up when any list may look different. */
+    var lists by mutableIntStateOf(0); private set
+    var sound by mutableIntStateOf(0); private set
+    var message by mutableStateOf<String?>(null)
+    var scanning by mutableStateOf<String?>(null); private set
+    val watchers = mutableListOf<() -> Unit>() // the service; main thread only
+
+    private val covers = object : LruCache<String, Bitmap>(48 shl 20) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
+    private val noCover = HashSet<String>()
+
+    fun start(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Native.load(app)
+                    Native.listener = { kind, text -> scope.launch { heard(kind, text) } }
+                    Native.ask(Do.Open, Pack().s(app.getDatabasePath("hem.db").also { it.parentFile?.mkdirs() }.path))
+                }
+                ready = true
+                refresh()
+                if (roots().isNotEmpty()) scan(false)
+            } catch (e: PlayerProblem) { broken = e.message } catch (e: UnsatisfiedLinkError) { broken = e.message }
+        }
+    }
+
+    private fun heard(kind: Int, text: String) {
+        when (kind) {
+            0, 1 -> refresh()
+            2 -> { lists++; refresh() }
+            3 -> sound++
+            4 -> { message = text; refresh() }
+        }
+    }
+
+    /** Main thread. Cheap: a few numbers from the engine. */
+    fun refresh() {
+        if (!ready) return
+        val n = Now(Native.ask(Do.Now), true)
+        val other = n.song != now.song
+        now = n
+        if (other) shape = null
+        if (other || song == null || song?.id != n.song) scope.launch {
+            val s = if (n.song == 0L) null else io { songs(listOf(n.song)).firstOrNull() }
+            if (now.song != n.song) return@launch
+            song = s
+            tell()
+            if (s != null && shape == null) {
+                val v = io { Native.ask(Do.Shape, Pack().l(s.id)).floats() }
+                if (now.song == s.id) shape = v.takeIf { it.isNotEmpty() }
+            }
+        }
+        tell()
+        if (n.sounding) PlayerService.wake(app)
+    }
+    private fun tell() = watchers.toList().forEach { it() }
+
+    suspend fun <T> io(f: () -> T): T = withContext(Dispatchers.IO) { f() }
+    /** Runs something that may fail and says why when it does. */
+    fun go(f: suspend () -> Unit) = scope.launch {
+        try { f() } catch (e: PlayerProblem) { message = e.message }
+    }
+
+    /** While a screen is open: only the numbers that move. */
+    fun tick() { if (ready) now = Now(Native.ask(Do.Now), true) }
+
+    // ---- playing. These return at once and are carried out in the order they were asked.
+    private val inOrder = Dispatchers.IO.limitedParallelism(1)
+    private fun tell(what: Do, p: Pack) { if (ready) go { withContext(inOrder) { Native.ask(what, p) }; refresh() } }
+    private fun transport(n: Int) = tell(Do.Transport, Pack().i(n))
+    fun playPause() = transport(0)
+    fun play() = transport(1)
+    fun pause() = transport(2)
+    fun stop() = transport(3)
+    fun next() = transport(4)
+    fun previous() = transport(5)
+    fun nextList() = transport(6)
+    fun previousList() = transport(7)
+    fun seek(ms: Long) = tell(Do.Seek, Pack().l(ms))
+    fun skip(ms: Long) = tell(Do.Skip, Pack().l(ms))
+    fun playList(l: ListRef, song: Long = 0) = go { if (!withContext(inOrder) { Native.ask(Do.PlayList, Pack().s(l.text()).l(song)).flag() }) message = "This list has no songs in it"; refresh() }
+    fun playQueue(place: Int) = tell(Do.PlayQueue, Pack().i(place))
+    fun repeat(m: RepeatMode) = tell(Do.Repeat, Pack().i(m.ordinal))
+    fun shuffle(m: ShuffleMode) = tell(Do.Shuffle, Pack().i(m.ordinal))
+    fun sleep(seconds: Int, finishSong: Boolean) = tell(Do.Sleep, Pack().i(seconds).i(finishSong))
+    fun enqueue(ids: List<Long>, next: Boolean) = go {
+        withContext(inOrder) { Native.ask(Do.Enqueue, Pack().ls(ids).i(next)) }
+        message = "${songs(ids.size)} added to the queue"
+    }
+    fun duck(level: Float) = tell(Do.Duck, Pack().d(level.toDouble()))
+    fun save() = go { io { Native.ask(Do.Save) } }
+
+    // ---- lists. Call from a background thread (io).
+    fun ids(l: ListRef): LongArray = Native.ask(Do.Ids, Pack().s(l.text())).longs()
+    fun songs(ids: List<Long>): List<Song> = Native.ask(Do.Songs, Pack().ls(ids)).list {
+        Song(l(), s(), s(), s(), s(), s(), s(), i(), i(), i(), l(), s(), i(), i(), i(), i(), i(), i(), l(), l(), l(), s(), s(), s(), s(), s(), flag())
+    }
+    private fun Unpack.group() = Group(s(), s(), s(), i(), i(), l(), i(), l())
+    fun groups(k: Kind, search: String = "", sort: Int = 0, down: Boolean = false): List<Group> = Native.ask(Do.Groups, Pack().i(k.ordinal).s(search).i(sort).i(down)).list { group() }
+    fun foldersIn(uri: String): List<Group> = Native.ask(Do.Folders, Pack().s(uri)).list { group() }
+    fun counts(): List<Int> = Native.ask(Do.Counts).list { i() }
+    fun items(playlist: Long): LongArray = Native.ask(Do.Items, Pack().l(playlist)).longs()
+    fun lyrics(id: Long): LyricsText = Native.ask(Do.Lyrics, Pack().l(id)).let { u -> LyricsText(u.flag(), u.list { l() to s() }) }
+
+    /** Something that changes the library, then redraws the lists. */
+    fun change(what: Do, p: Pack, done: String? = null) = go {
+        io { Native.ask(what, p) }
+        lists++
+        song?.let { s -> song = io { songs(listOf(s.id)).firstOrNull() } }
+        tell()
+        if (done != null) message = done
+    }
+    fun changed() { lists++ }
+    fun like(id: Long, value: Int) = change(Do.Like, Pack().l(id).i(value))
+
+    // ---- finding music
+    fun roots(): List<String> = Native.ask(Do.Roots).list { s() }
+    fun setRoots(v: List<String>) = go { io { Native.ask(Do.SetRoots, Pack().i(v.size).also { p -> v.forEach(p::s) }) }; lists++; scan(false) }
+    private var job: Job? = null
+    fun scan(everything: Boolean) {
+        if (job?.isActive == true) return
+        job = go {
+            val watch = scope.launch {
+                while (true) {
+                    val u = Native.ask(Do.ScanNow)
+                    val found = u.i(); val read = u.i()
+                    scanning = if (read > 0) "Reading songs: $read of $found" else "Looking for music"
+                    delay(300)
+                }
+            }
+            try {
+                val r = io { ScanResult(Native.ask(Do.Scan, Pack().i(everything))) }
+                if (r.added + r.gone > 0 || everything) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "")
+                if (r.closed > 0) message = "A music folder could not be opened. Its songs were kept in the list."
+            } finally { watch.cancel(); scanning = null }
+        }
+    }
+    fun stopScan() = go { io { Native.ask(Do.ScanStop) } }
+
+    // ---- settings
+    fun settings(): List<Setting> = Native.ask(Do.Options).list { Setting(s(), s(), s(), s(), i(), s(), s(), list { s() }, d(), d(), d(), s()) }
+    fun setSetting(id: String, value: String) = go { withContext(inOrder) { Native.ask(Do.SetOption, Pack().s(id).s(value)) } }
+    fun get(name: String): String = Native.ask(Do.Get, Pack().s(name)).s()
+    fun set(name: String, value: String) = go { io { Native.ask(Do.Set, Pack().s(name).s(value)) } }
+
+    // ---- pictures
+    /** Background thread. The picture of a song, no bigger than needed, or null. */
+    fun cover(id: String, small: Boolean): Bitmap? {
+        val key = if (small) "s$id" else "b$id"
+        covers.get(key)?.let { return it }
+        if (synchronized(noCover) { id in noCover }) return null
+        val b = try { Native.ask(Do.Cover, Pack().l(id.toLong())).raw() } catch (_: PlayerProblem) { return null }
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        if (o.outWidth <= 0) { synchronized(noCover) { noCover += id }; return null }
+        val most = if (small) 192 else 1440
+        var n = 1
+        while (max(o.outWidth, o.outHeight) / (n * 2) >= most) n *= 2
+        o.inJustDecodeBounds = false
+        o.inSampleSize = n
+        return BitmapFactory.decodeByteArray(b, 0, b.size, o)?.also { covers.put(key, it) }
+    }
+
+    fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
+    fun open(context: Context) = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+}

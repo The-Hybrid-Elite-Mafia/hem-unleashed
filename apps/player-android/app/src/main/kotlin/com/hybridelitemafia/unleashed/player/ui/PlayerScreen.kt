@@ -27,7 +27,7 @@ enum class Rate { None, Like, Dislike }
 data class PlayerState(
     val song: SongRow? = null, val playing: Boolean = false, val positionMs: Long = 0, val lengthMs: Long = 0,
     val format: String = "", val shape: FloatArray? = null, val rate: Rate = Rate.None,
-    val visuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
+    val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
 )
 
@@ -135,7 +135,7 @@ private fun Controls(p: PlayerState, act: PlayerActions, tight: Boolean) {
     }
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = if (tight) 4.dp else 12.dp).height(48.dp)) {
         fun c(on: Boolean) = body(13, if (on) s.accent else s.soft, FontWeight.Medium)
-        Cell(act::visuals) { Txt("Visuals", c(p.visuals)) }
+        if (p.hasVisuals) Cell(act::visuals) { Txt("Visuals", c(p.visuals)) }
         Cell(act::sleep) { Txt(p.sleep ?: "Sleep", c(p.sleep != null)) }
         Cell(act::repeat) { Txt(p.repeat, c(p.repeatOn)) }
         Cell(act::shuffle) { Txt(p.shuffle, c(p.shuffleOn)) }

@@ -4,4 +4,5 @@
     <style name="Hem" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF0B0D10</item>
     </style>
+    <color name="ic_back">#FF0B0D10</color>
 </resources>

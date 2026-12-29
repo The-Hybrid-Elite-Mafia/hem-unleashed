@@ -49,7 +49,7 @@ public:
 
     std::optional<Pick> current() const;
     // What follows by itself. Stays the same until advance() or a change; safe to ask as often as needed.
-    std::optional<Pick> peek() const;
+    std::optional<Pick> peek(int steps = 1) const;  // further ahead when asked, 0 = the current song
     std::optional<Pick> advance();                  // the song changed by itself: move on to what peek() said
     std::optional<Pick> next();                     // the Next button: also leaves a repeating song
     std::optional<Pick> previous();
