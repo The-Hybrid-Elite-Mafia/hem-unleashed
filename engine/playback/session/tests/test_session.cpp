@@ -371,3 +371,22 @@ TEST("session", "headphone corrections are found and used") {
     r.s->setDevice("speaker", dsp::OutputKind::Speaker);
     CHECK(r.s->knob(Knob::Preamp) == -1);
 }
+TEST("session", "songs are measured, and the score gives its reasons") {
+    Room r;
+    r.trio();
+    double last = 0;
+    const auto a = r.s->analyze(r.id("One"), nullptr, [&](double p) { last = p; });
+    CHECK(a && a->seconds > 1 && std::abs(a->peakDb[0] + 12.04) < .1 && last > .9);
+    CHECK(!r.s->analyze(9999, nullptr, {}));
+    CHECK(r.s->score().quality == 100 && r.s->score().lost.empty());
+    r.s->setOption("out.rate", "1");
+    r.s->playList(r.album());
+    CHECK(r.until([&] { return r.s->now().sound.state == playback::PlayState::Playing && !r.s->now().sound.source.codec.empty(); }));
+    r.s->setDevice("x", dsp::OutputKind::Bluetooth);
+    r.s->turn(Knob::CompOn, 1);
+    const auto x = r.s->score();
+    int lost = 0, busy = 0;
+    for (const auto& y : x.lost) lost += y.points;
+    for (const auto& y : x.busy) busy += y.points;
+    CHECK(x.quality == 100 - lost && lost >= 15 && x.work == busy && busy >= 3);
+}

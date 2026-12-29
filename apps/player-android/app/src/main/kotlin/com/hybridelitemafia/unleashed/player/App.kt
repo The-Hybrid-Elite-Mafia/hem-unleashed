@@ -36,6 +36,7 @@ sealed class Place {
     object Folders : Place()
     object Lyrics : Place()
     object Phones : Place()
+    data class Check(val song: Song) : Place()
     data class Tags(val songs: List<Song>) : Place()
     data class Settings(val page: String) : Place()
     /** A list of songs, or a list of groups when `key` is null for a kind that has groups. */
@@ -102,6 +103,7 @@ class Screens(val host: MainActivity) {
             if (!s.stream) Choice("Go to the folder") { go(Place.Library(Kind.Folder, s.folder, folderName(s.folder))) } else null,
             if (!s.stream) Choice("Lyrics") { if (Core.song?.id == s.id) go(Place.Lyrics) else showLyrics(s) } else null,
             if (!s.stream) Choice("Change the song's details", "Title, artist, cover and more, inside the file") { go(Place.Tags(listOf(s))) } else null,
+            if (!s.stream) Choice("Check the sound", "Loudness, dynamics, clipping, and if the file is what it says") { go(Place.Check(s)) } else null,
             Choice("About this file") { about(s) },
             if (!s.stream) Choice("Share") { host.share(listOf(s)) } else null,
             if (!s.stream) Choice("Delete from the phone", alarm = true) { askDelete(listOf(s)) } else null,
@@ -129,7 +131,10 @@ class Screens(val host: MainActivity) {
     } }
     fun audioInfo() { over = Over.Facts("What the sound goes through") {
         val n = Core.now
-        listOf("File" to n.format, "Decoder" to n.codec, "Sound engine" to (if (n.engineRate > 0) "${n.engineRate / 1000.0} kHz, 64 bit" else ""), "Rate conversion" to (if (n.resampling) "${n.fileRate / 1000.0} to ${n.engineRate / 1000.0} kHz" else "None"),
+        val u = Native.ask(Do.Score)
+        val quality = u.i(); val work = u.i()
+        val lost = u.list { i() to s() }; val busy = u.list { i() to s() }
+        (if (n.song > 0) listOf("Quality" to "$quality of 100") + lost.map { (p, w) -> "-$p" to w } + listOf("Work" to if (work == 0) "None" else "$work, ${if (work < 10) "light" else if (work < 25) "medium" else "heavy"}") + busy.map { (p, w) -> "+$p" to w } else emptyList()) + listOf("File" to n.format, "Decoder" to n.codec, "Sound engine" to (if (n.engineRate > 0) "${n.engineRate / 1000.0} kHz, 64 bit" else ""), "Rate conversion" to (if (n.resampling) "${n.fileRate / 1000.0} to ${n.engineRate / 1000.0} kHz" else "None"),
             "Equalizer" to (if (n.untouched) "Passed by, untouched sound is on" else if (eq.tone?.on(K.Power) == true) "On" else "Off"), "Loudness change" to (if (n.gainDb != 0.0) "%+.1f dB".format(n.gainDb) else "None"),
             "Driver" to n.driver, "Device" to n.device, "Sent to the phone as" to (if (n.deviceRate > 0) "${n.deviceRate / 1000.0} kHz, ${n.deviceFormat}" else ""), "Buffer" to (if (n.bufferFrames > 0) "${n.bufferFrames} frames" else ""),
             "Delay" to (if (n.latencySec > 0) "${(n.latencySec * 1000).toInt()} ms" else ""), "Times the sound ran dry" to "${n.gaps}").filter { it.second.isNotEmpty() }
@@ -259,6 +264,7 @@ fun App(host: MainActivity) {
                 Place.Folders -> FoldersPlace(x, open)
                 Place.Lyrics -> LyricsPlace(x, open)
                 Place.Phones -> PhonesPlace(x, open)
+                is Place.Check -> key(at) { AnalysisPlace(x, at.song, open) }
                 is Place.Tags -> key(at) { TagsPlace(x, at.songs, open) }
                 is Place.Settings -> SettingsPlace(x, at.page, open)
                 is Place.Library -> key(at) { LibraryPlace(x, at, open) }
@@ -266,7 +272,8 @@ fun App(host: MainActivity) {
             x.over?.let { o -> Overlay(o) { if (x.over === o) x.over = null } }
             Core.message?.let { m ->
                 LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
-                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 156.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
+                val top = x.here == Place.Player // its buttons are below, so say it above them
+                Box(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).systemBarsPadding().padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 156.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
                     .border(1.dp, skin.edge, RoundedCornerShape(12.dp)).clickable { Core.message = null }.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Txt(m, body(14, skin.text), lines = 4) }
             }
         }
@@ -372,6 +379,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(lastSearch)) }
     var rows by remember { mutableStateOf(Rows(LongArray(0))) }
     var groups by remember { mutableStateOf(emptyList<Pair<Kind, Group>>()) }
+    var looked by remember { mutableStateOf("") }
     val q = text.text.trim()
     LaunchedEffect(q, Core.lists) {
         lastSearch = q
@@ -380,6 +388,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
         Core.go {
             groups = Core.io { listOf(Kind.Artist, Kind.Album, Kind.Playlist, Kind.Folder, Kind.Genre).flatMap { k -> Core.groups(k, q).take(4).map { k to it } } }
             rows = Rows(Core.io { Core.ids(ListRef(search = q)) })
+            looked = q
         }
     }
     val s = LocalSkin.current
@@ -395,7 +404,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
                 val song = rows.song(i)
                 if (song == null) Spacer(Modifier.height(62.dp)) else SongLine(song.line(), song.id == Core.now.song, null, { tapped(ListRef(search = q), song.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }, { x.songMenu(song) })
             }
-            if (q.isNotEmpty() && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
+            if (q.isNotEmpty() && looked == q && rows.ids.isEmpty() && groups.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
         }
     }
 }
@@ -508,15 +517,15 @@ private fun PhonesPlace(x: Screens, open: () -> Unit) = Page("Headphone correcti
     val s = LocalSkin.current
     var text by remember { mutableStateOf(TextFieldValue()) }
     val q = text.text.trim()
-    val found by produceState(emptyList<Core.Phone>(), q) { delay(100); value = if (q.isEmpty()) emptyList() else Core.io { Core.phones(Do.PhonesFind, q) } }
+    val found by produceState<List<Core.Phone>?>(null, q) { value = null; delay(100); value = if (q.isEmpty()) emptyList() else Core.io { Core.phones(Do.PhonesFind, q) } }
     Field(text, { text = it }, "Maker and model of your headphones", focus = true)
     LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
         if (q.isEmpty()) item { BasicTextBlock("Type the maker and model of your headphones. The correction evens out their sound, and becomes one of your own presets, so you can change it.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
-        items(found, key = { it.index }) { p -> MenuRow(p.name, "Measured by ${p.source}, ${p.rig}") {
+        items(found ?: emptyList(), key = { it.index }) { p -> MenuRow(p.name, "Measured by ${p.source}, ${p.rig}") {
             val d = Core.device
             x.menu(p.name, "Measured by ${p.source}, ${p.rig}", if (d.kind == 0 || d.kind == 2 || d.kind == 3) Choice("Use it whenever ${d.name} is connected") { x.usePhone(p, true) } else null, Choice("Use it now") { x.usePhone(p, false) })
         } }
-        if (q.isNotEmpty() && found.isEmpty()) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
+        if (q.isNotEmpty() && found?.isEmpty() == true) item { Txt("Nothing found", body(15, s.soft), Modifier.padding(20.dp)) }
     }
 }
 

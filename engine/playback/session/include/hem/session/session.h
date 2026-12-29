@@ -12,6 +12,7 @@
 #include "hem/dsp/meters.h"
 #include "hem/dsp/presets.h"
 #include "hem/library/play_order.h"
+#include "hem/playback/analysis.h"
 #include "hem/playback/player.h"
 #include "options.h"
 
@@ -98,6 +99,16 @@ public:
     void save();     // everything needed to carry on after a restart. Also done by itself while playing
     // 400 loudness values for the seek bar. Takes seconds the first time, then remembered. Not on the screen thread.
     std::vector<float> shape(int64_t song, const std::atomic<bool>* cancel = nullptr);
+
+    // Measures a whole song. Takes seconds. Not on the screen thread.
+    playback::Result<playback::Analysis> analyze(int64_t song, const std::atomic<bool>* cancel, const std::function<void(double)>& progress);
+    // How much of the song survives on its way out, from 100 down, with every reason; and how hard the engine works.
+    struct Score {
+        struct Reason { int points; std::string why; };
+        int quality = 100, work = 0;
+        std::vector<Reason> lost, busy;
+    };
+    Score score() const;
 
     // ---- settings
     std::string option(const std::string& id) const;

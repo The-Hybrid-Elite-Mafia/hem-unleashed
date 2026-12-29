@@ -13,7 +13,7 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(hem_playback STATIC
-  src/byte_source.cpp src/decoder.cpp src/dither.cpp src/dsd.cpp src/output.cpp src/player.cpp
+  src/analysis.cpp src/byte_source.cpp src/decoder.cpp src/dither.cpp src/dsd.cpp src/output.cpp src/player.cpp
   src/renderer.cpp src/resampler.cpp src/sheets.cpp src/tags.cpp src/tempo.cpp)
 target_compile_features(hem_playback PUBLIC cxx_std_23)
 set_target_properties(hem_playback PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)

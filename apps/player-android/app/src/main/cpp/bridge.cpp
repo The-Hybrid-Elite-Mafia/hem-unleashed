@@ -221,7 +221,9 @@ playback::Result<playback::SourcePtr> openWeb(const playback::WebRequest& q) {
 
 std::mutex openM;
 std::unique_ptr<Session> live;
-std::atomic<bool> cancelScan{false};
+std::atomic<bool> cancelScan{false}, cancelAnalysis{false};
+std::atomic<double> analyzed{0};
+std::mutex analyzeM;
 std::mutex scanM;
 library::ScanProgress scanNow;
 
@@ -249,6 +251,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore,
 };
 
 void act(int what, In& in, Out& o) {
@@ -457,6 +460,35 @@ void act(int what, In& in, Out& o) {
             auto r = playback::writeTagsFd(fd, name, t);
             ::close(fd);
             return need(r);
+        }
+        case kAnalyze: {
+            cancelAnalysis = true;  // only the newest one counts
+            std::lock_guard g(analyzeM);
+            cancelAnalysis = false;
+            analyzed = 0;
+            auto r = s.analyze(in.l(), &cancelAnalysis, [](double p) { analyzed = p; });
+            need(r);
+            const auto& a = *r;
+            o.d(a.seconds).i(a.file.sampleRate).i(a.file.bits).i(a.file.channels).i(a.file.lossless).d(a.lufs).d(a.range).d(a.momentaryMax).d(a.momentaryAt).d(a.shortMax).d(a.shortAt).d(a.gainDb);
+            for (const auto& v : {a.peakDb, a.truePeakDb, a.rmsDb, a.dc}) o.d(v[0]).d(v[1]);
+            o.d(a.crestDb).d(a.plr).i(a.dr).l(a.clips).d(a.clipAt).d(a.silenceStart).d(a.silenceEnd).d(a.longestGap).d(a.longestGapAt).i(a.gaps)
+                .d(a.correlation).d(a.correlationMin).d(a.midDb).d(a.sideDb).d(a.monoLossDb);
+            for (const double b : a.bands) o.d(b);
+            o.d(a.cutoffHz).i(a.usedBits).i(a.looksLossy).i(a.looksUpsampled).i(a.padded).i(int64_t(a.loudness.size()));
+            for (const float x : a.loudness) o.f(x);
+            o.i(a.columns).i(playback::Analysis::kRows).s(std::string(a.picture.begin(), a.picture.end()));
+            return;
+        }
+        case kAnalyzeStop: cancelAnalysis = true; return;
+        case kAnalyzeNow: o.d(analyzed); return;
+        case kScore: {
+            const auto r = s.score();
+            o.i(r.quality).i(r.work);
+            for (const auto* v : {&r.lost, &r.busy}) {
+                o.i(int64_t(v->size()));
+                for (const auto& x : *v) o.i(x.points).s(x.why);
+            }
+            return;
         }
         default: throw std::runtime_error("unknown request");
     }

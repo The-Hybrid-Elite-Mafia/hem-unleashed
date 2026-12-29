@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -92,9 +94,9 @@ fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look:
     val edge = when (look) { Look.Chosen -> tint; Look.Alarm -> s.alarm; Look.Filled -> tint; Look.Plain -> s.edge }
     Box(
         modifier.defaultMinSize(minHeight = 48.dp).clip(shape).background(if (look == Look.Filled) tint else s.panel).border(1.dp, edge, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp),
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp),
         Alignment.Center,
-    ) { Txt(text, body(14, color, FontWeight.SemiBold)) }
+    ) { BasicText(text, style = body(14, color, FontWeight.SemiBold), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(9.sp, 14.sp, .5.sp)) }
 }
 
 @Composable

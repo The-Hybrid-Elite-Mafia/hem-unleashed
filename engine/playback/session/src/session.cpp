@@ -609,6 +609,74 @@ std::vector<float> Session::shape(int64_t id, const std::atomic<bool>* cancel) {
     return *r;
 }
 
+Result<Analysis> Session::analyze(int64_t id, const std::atomic<bool>* cancel, const std::function<void(double)>& progress) {
+    const auto s = p_->lib->song(id);
+    if (!s || s->stream) return fail("only songs with a file can be measured");
+    auto src = p_->host.open ? p_->host.open(s->uri) : openFile(s->uri);
+    if (!src) return std::unexpected(src.error());
+    DecoderOptions o;
+    o.startSec = s->startSec;
+    o.endSec = s->endSec;
+    auto d = openDecoder(*src, s->name, o);
+    if (!d) return std::unexpected(d.error());
+    return playback::analyze(**d, cancel, progress);
+}
+Session::Score Session::score() const {
+    Score r;
+    const auto st = p_->player->status();
+    const auto& in = st.source;
+    const auto& out = st.output;
+    if (st.state == PlayState::Stopped || in.codec.empty()) return r;
+    const auto lose = [&](int n, std::string why) { r.quality -= n; r.lost.push_back({n, std::move(why)}); };
+    const auto busy = [&](int n, std::string why) { r.work += n; r.busy.push_back({n, std::move(why)}); };
+    dsp::Settings t;
+    dsp::OutputKind kind;
+    PlayerSettings ps;
+    {
+        std::lock_guard g(p_->m);
+        t = p_->tone;
+        kind = p_->kind;
+        ps = p_->settings();
+    }
+    if (!in.lossless) {
+        const auto k = in.bitRate / 1000;
+        lose(k <= 0 ? 20 : k < 100 ? 35 : k < 160 ? 28 : k < 250 ? 18 : 10, "The file left out part of the sound to be smaller" + (k > 0 ? " (" + std::to_string(k) + " kbps)" : std::string()));
+    }
+    if (!in.dsd && out.sampleRate > 0) {
+        if (out.sampleRate < in.sampleRate) lose(12, "The device plays fewer samples a second than the file has");
+        if (st.resampling) {
+            const bool family = (in.sampleRate % 11025 == 0) == (out.sampleRate % 11025 == 0);
+            if (family) lose(2, "The sample rate is changed, inside the same family");
+            else lose(6, "The sample rate is changed between the 44.1 and 48 families");
+        }
+        const int have = bitsOf(out.format);
+        if (in.lossless && in.bits > have) lose(ps.output.dither == Dither::None ? 8 : 4, "The device takes " + std::to_string(have) + " bits of the file's " + std::to_string(in.bits));
+    } else if (in.dsd && !st.dsdOut) lose(5, "DSD is turned into normal samples");
+    if (kind == dsp::OutputKind::Bluetooth) lose(15, "Bluetooth makes the sound smaller once more");
+    if (kind == dsp::OutputKind::Speaker) lose(10, "The phone's own speaker");
+    if (st.underruns > 0) lose(5, "The sound ran dry " + std::to_string(st.underruns) + " times");
+    r.quality = std::max(0, r.quality);
+    if (st.untouched) return r;
+    if (t.processing) {
+        int bands = 0;
+        if (t.eqOn && t.mode == dsp::EqMode::Graphic) for (int i = 0; i < t.graphicCount; ++i) bands += t.graphicGain[size_t(i)] != 0;
+        if (t.eqOn && t.mode == dsp::EqMode::Parametric) for (int i = 0; i < t.parametricCount; ++i) bands += t.parametric[size_t(i)].on;
+        if (bands) busy(std::max(1, bands / 2), std::to_string(bands) + (bands == 1 ? " equalizer band" : " equalizer bands"));
+        if (t.toneOn && (t.bassDb != 0 || t.trebleDb != 0)) busy(1, "Bass and treble");
+        if (t.compOn) busy(3, "Compressor");
+        if (t.reverbOn) busy(8, "Reverb");
+        if (t.stereoExpand > 0) busy(1, "Widen");
+        if (t.limiterOn) busy(3, "Limiter");
+    }
+    if (st.resampling) busy(ps.resampler.kind == ResamplerKind::Sox ? 5 : 3, "Rate converter");
+    if (st.gainDb != 0) busy(1, "Even loudness");
+    if (st.tempo != 1) busy(4, "Speed");
+    if (st.remastering) busy(10, "Turning the sound into DSD");
+    if (ps.output.dither != Dither::None) busy(1, "Dither");
+    if (ps.output.precision64) busy(1, "64 bit sound engine");
+    return r;
+}
+
 // ---- settings
 std::string Session::option(const std::string& id) const {
     std::lock_guard g(p_->m);

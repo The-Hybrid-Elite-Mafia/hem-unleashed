@@ -1,6 +1,7 @@
 // HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
 package com.hybridelitemafia.unleashed.player
 
+import kotlin.math.log10
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.media.browse.MediaBrowser
@@ -241,6 +242,14 @@ class RealAppTest {
         MediaController(app, b.sessionToken).transportControls.playFromMediaId(pick.mediaId, null)
         until("the car's pick") { Core.song?.title == "Second tone" && Core.now.play == Play.Playing }
         rule.runOnUiThread { b.disconnect(); Core.pause() }
+        // The song check, on the screen: a steady tone at 9000 of 32767.
+        val tone = songs().first { it.name == "2.wav" }
+        val a = Measured(Native.ask(Do.Analyze, Pack().l(tone.id)))
+        assertEquals(20 * log10(9000 / 32768.0), a.peak.first, .02)
+        assertTrue(a.seconds > 19.9 && a.picture != null && a.verdict().isNotEmpty())
+        tap("Library"); tap("Menu for Second tone", true); tap("Check the sound"); sees("Whole song"); rule.mainClock.advanceTimeBy(500); shot("9-more")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        val score = Native.ask(Do.Score); assertTrue(score.i() in 1..100)
         // Delete, last.
         val gone = songs().first { it.name == "2.wav" }
         rule.runOnUiThread { rule.activity.deleteFiles(listOf(gone)) }

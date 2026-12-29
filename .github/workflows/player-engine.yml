@@ -71,7 +71,7 @@ jobs:
         with: { name: fixtures, path: fixtures }
       - run: |
           export HEM_FIXTURES="$(cygpath -m "$PWD/fixtures")"
-          bad=0; for g in sheets tags decode sound queue player stream library order session windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
+          bad=0; for g in analysis sheets tags decode sound queue player stream library order session windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
 
   android-build:
     runs-on: ubuntu-24.04
