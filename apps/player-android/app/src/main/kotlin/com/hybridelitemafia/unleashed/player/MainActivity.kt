@@ -39,7 +39,24 @@ class MainActivity : ComponentActivity() {
             notices.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); heard(intent) }
-    private fun heard(i: Intent?) { if (i?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) Core.playWords(i.getStringExtra(android.app.SearchManager.QUERY) ?: "") }
+    private fun heard(i: Intent?) {
+        if (i?.action == PLAY_LIST) Core.whenReady { Core.playText(i.getStringExtra("list") ?: return@whenReady, 0) }
+        if (i?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) Core.playWords(i.getStringExtra(android.app.SearchManager.QUERY) ?: "")
+    }
+    /** An icon on the home screen that plays one list. The phone asks the listener first. */
+    fun shortcut(name: String, list: ListRef) {
+        val m = getSystemService(android.content.pm.ShortcutManager::class.java)
+        if (m?.isRequestPinShortcutSupported != true) { Core.message = "This home screen does not take shortcuts"; return }
+        m.requestPinShortcut(shortcutFor(name, list), null)
+    }
+    fun shortcutFor(name: String, list: ListRef): android.content.pm.ShortcutInfo = android.content.pm.ShortcutInfo.Builder(this, "list ${list.text()}").setShortLabel(name.ifEmpty { "Playlist" }).setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+        .setIntent(Core.open(this).setAction(PLAY_LIST).putExtra("list", list.text())).build()
+    companion object { const val PLAY_LIST = "com.hybridelitemafia.unleashed.player.PLAY_LIST" }
+
+    private val saveTable = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(::writeStats) }
+    fun saveStats() = saveTable.launch("HEM Unleashed play counts ${java.time.LocalDate.now()}.csv")
+    fun writeStats(to: Uri) = Core.go { put(to, Core.io { statsTable(Core.songs(Core.ids(ListRef(Kind.AllSongs)).toList())) }.toByteArray()) }
+
     override fun onStop() { super.onStop(); if (Core.ready) Core.save() }
 
     fun pickFolder() = try { folder.launch(null) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no folder chooser" }

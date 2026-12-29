@@ -370,6 +370,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
             x.menu(line.title, line.detail, Choice("Play") { Core.playList(list) }, Choice("Play next") { songs { Core.enqueue(it, true) } }, Choice("Add to the queue") { songs { Core.enqueue(it, false) } }, Choice("Add to a playlist") { songs { x.addTo(it) } },
                 if (id != null) Choice("Rename") { x.ask("New name", line.title) { n -> Core.change(Do.RenamePlaylist, Pack().l(id).s(n)) } } else null,
                 if (id != null) Choice("Save as a file") { x.host.exportList(line.title, id) } else null,
+                Choice("Put it on the home screen", "One tap there plays it") { x.host.shortcut(line.title, list) },
                 if (id != null) Choice("Remove songs that are in it twice") { Core.go { val n = Core.io { Native.ask(Do.NoDoubles, Pack().l(id)).i() }; Core.changed(); Core.message = "$n removed" } } else null,
                 if (id != null) Choice("Delete this playlist", "The songs stay on the phone", alarm = true) { Core.change(Do.DropPlaylist, Pack().l(id)) } else null)
         }
@@ -465,7 +466,28 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
 private var lastSearch = ""
 
 @Composable
-private fun MenuPlace(x: Screens, open: () -> Unit) = Page("Menu", null, Tab.Menu, playerState(), x.player, open) {
+private fun MenuPlace(x: Screens, open: () -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue()) }
+    val words = text.text.lowercase().split(' ').filter { it.isNotEmpty() }
+    Page("Menu", null, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it }, "Find a setting") }) { if (words.isEmpty()) MenuList(x) else FoundSettings(x, words) }
+}
+
+/** Settings whose name, page, explanation or choices hold every word. They work right here. */
+@Composable
+private fun ColumnScope.FoundSettings(x: Screens, words: List<String>) {
+    var all by remember { mutableStateOf(Core.settings()) }
+    val found = all.filter { o -> "${o.title} ${o.page} ${o.help} ${o.choices.joinToString(" ")}".lowercase().let { t -> words.all { it in t } } }
+    LazyColumn(Modifier.weight(1f)) {
+        for ((page, list) in found.groupBy { it.page }) {
+            item("page $page") { MenuRow(page, "Open this page") { x.go(Place.Settings(page)) } }
+            items(list, key = { it.id }) { o -> SettingRow(x, o) { v -> Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings() } } } }
+        }
+        if (found.isEmpty()) item { BasicTextBlock("No setting with those words", Modifier.padding(16.dp)) }
+    }
+}
+
+@Composable
+private fun ColumnScope.MenuList(x: Screens) {
     val pages = remember { Core.settings().map { it.page }.distinct() }
     LazyColumn(Modifier.weight(1f)) {
         item { MenuRow("Music folders", "Where your songs are") { x.go(Place.Folders) } }
@@ -477,6 +499,8 @@ private fun MenuPlace(x: Screens, open: () -> Unit) = Page("Menu", null, Tab.Men
         items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
         item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
         item { MenuRow("Backup", "Save your lists, likes, sound and settings in one file, or bring them back") { x.go(Place.Backup) } }
+        item { MenuRow("Save your play counts", "As a table for a spreadsheet: every song, how often, when last, likes and stars") { x.host.saveStats() } }
+        item { MenuRow("Headphone button history", "What your headphones sent, and what the player did") { x.over = Over.Facts("Headphone button history") { Buttons.lines() } } }
         item { MenuRow("Clear play counts and history") { x.menu("Clear play counts and history?", "Likes and stars stay", Choice("Clear them", alarm = true) { Core.change(Do.ResetStats, Pack(), "Cleared") }) } }
         item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later, for the code", "Artwork" to "Copyright 2026 Hybrid Elite Mafia, all rights reserved",
             "Built with" to "FFmpeg, TagLib, soxr, libopenmpt, SQLite, Kotlin, Jetpack Compose, and the Saira letters") } } }
@@ -521,26 +545,32 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
                 Core.go { for (o in all) Core.setSetting(o.id, "").join(); pick(k); Core.message = "Cleared" } } }
         }
         items(all, key = { it.id }) { o ->
-            when (o.kind) {
-                0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(o, if (it) "1" else "0") }) }) { put(o, if (o.value == "1") "0" else "1") }
-                1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
-                    x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put(o, "$i") } }.toTypedArray()) }
-                2 -> Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    val shown = "${o.value} ${o.unit}".trim()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(o.help, body(13, s.soft), lines = 3) }
-                        Txt(shown, body(14, s.accent, FontWeight.SemiBold), Modifier.clickable { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(o, t.replace(',', '.')) } }.padding(8.dp))
-                    }
-                    var drag by remember(o.value) { mutableStateOf<Float?>(null) }
-                    val at = drag ?: ((o.value.toDouble() - o.least) / (o.most - o.least)).toFloat()
-                    fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
-                    LaunchedEffect(drag) { drag?.let { delay(150); put(o, value(it)) } }
-                    Slide(o.title, at, { drag = it }, Modifier.fillMaxWidth())
-                    if (o.value != o.standard) Push("Back to ${o.standard} ${o.unit}".trim(), { put(o, o.standard) })
-                }
-                else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(o, it) } }
-            }
+            SettingRow(x, o) { put(o, it) }
         }
+    }
+}
+
+@Composable
+private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) {
+    val s = LocalSkin.current
+    when (o.kind) {
+        0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(if (it) "1" else "0") }) }) { put(if (o.value == "1") "0" else "1") }
+        1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
+            x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put("$i") } }.toTypedArray()) }
+        2 -> Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
+            val shown = "${o.value} ${o.unit}".trim()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(o.help, body(13, s.soft), lines = 3) }
+                Txt(shown, body(14, s.accent, FontWeight.SemiBold), Modifier.clickable { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(t.replace(',', '.')) } }.padding(8.dp))
+            }
+            var drag by remember(o.value) { mutableStateOf<Float?>(null) }
+            val at = drag ?: ((o.value.toDouble() - o.least) / (o.most - o.least)).toFloat()
+            fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
+            LaunchedEffect(drag) { drag?.let { delay(150); put(value(it)) } }
+            Slide(o.title, at, { drag = it }, Modifier.fillMaxWidth())
+            if (o.value != o.standard) Push("Back to ${o.standard} ${o.unit}".trim(), { put(o.standard) })
+        }
+        else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(it) } }
     }
 }
 

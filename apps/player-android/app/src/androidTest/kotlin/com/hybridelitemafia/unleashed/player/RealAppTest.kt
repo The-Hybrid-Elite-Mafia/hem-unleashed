@@ -210,6 +210,7 @@ class RealAppTest {
         val was = Core.now.song
         press(2); until("two presses: next") { Core.now.song != was && Core.now.song != 0L }
         press(3); until("three presses: back") { Core.now.song == was }
+        assertEquals(listOf("three", "two", "one"), Buttons.lines().take(3).map { it.second.substringAfter(": ").substringBefore(' ') })
         // The widget really draws, in every shape.
         rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small, R.layout.widget_wide, R.layout.widget_cover)) {
             val v = HemWidget.view(app, l, null).apply(app, android.widget.FrameLayout(app))
@@ -307,6 +308,22 @@ class RealAppTest {
         c.transportControls.sendCustomAction("9", null); until("the next artist") { Core.song?.artist != before }
         c.transportControls.sendCustomAction("8", null); until("the artist before") { Core.song?.artist == before }
         rule.runOnUiThread { Core.setSetting("note.one", "2"); Core.setSetting("note.two", "1") }
+        // A home screen icon carries its list, and opening it plays that list.
+        val someone = Core.groups(Kind.Artist, "Someone").single()
+        val icon = rule.activity.shortcutFor("Someone", ListRef(Kind.Artist, someone.key))
+        rule.runOnUiThread { app.startActivity(android.content.Intent(icon.intent!!).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        until("the shortcut's list") { Core.song?.artist == "Someone" && Core.now.play == Play.Playing }
+        // The table of play counts.
+        val table = File(app.cacheDir, "stats.csv").also { it.createNewFile() }
+        rule.runOnUiThread { Core.message = null; rule.activity.writeStats(android.net.Uri.fromFile(table)) }
+        until("the table") { Core.message == "Saved" }
+        assertEquals(1 + Core.ids(ListRef()).size, table.readLines().count { it.isNotEmpty() }); assertTrue(table.readText().contains("Second tone,Tester,Test album,"))
+        // A setting found by its words, and changed right there.
+        rule.runOnUiThread { Core.message = null }
+        tap("Menu"); rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys(); shot("18-find-setting")
+        val was = Core.opt("phone.unplug")
+        tap("Pause when headphones come out"); until("the found setting") { Core.opt("phone.unplug") != was }
+        rule.runOnUiThread { Core.setSetting("phone.unplug", was) }
         // The widget's words and side buttons follow the settings.
         rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0") }
         until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" }

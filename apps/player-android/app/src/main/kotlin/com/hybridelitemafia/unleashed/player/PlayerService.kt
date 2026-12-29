@@ -62,7 +62,12 @@ class PlayerService : MediaBrowserService() {
                 override fun onPlayFromMediaId(id: String, extras: Bundle?) = chosen(id)
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) = Core.playWords(query ?: "")
                 override fun onCustomAction(action: String, extras: Bundle?) = extra(action.toInt())
-                override fun onMediaButtonEvent(i: Intent) = pressed(i) || super.onMediaButtonEvent(i)
+                override fun onMediaButtonEvent(i: Intent): Boolean {
+                    if (pressed(i)) return true
+                    @Suppress("DEPRECATION") val k = i.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                    if (k?.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0) Buttons.add(k.keyCode, "done as it says")
+                    return super.onMediaButtonEvent(i)
+                }
             })
             setSessionActivity(PendingIntent.getActivity(this@PlayerService, 0, Core.open(this@PlayerService), PendingIntent.FLAG_IMMUTABLE))
             isActive = true
@@ -94,7 +99,8 @@ class PlayerService : MediaBrowserService() {
     // One button on a headphone wire does three things: count the presses, then act.
     private val hand = Handler(Looper.getMainLooper())
     private var presses = 0
-    private val counted = Runnable { when (presses) { 1 -> Core.playPause(); 2 -> Core.next(); else -> Core.previous() }; presses = 0 }
+    private val counted = Runnable { when (presses) { 1 -> Core.playPause(); 2 -> Core.next(); else -> Core.previous() }
+        Buttons.add(KeyEvent.KEYCODE_HEADSETHOOK, when (presses) { 1 -> "one press, play or pause"; 2 -> "two presses, next song"; else -> "three presses, previous song" }); presses = 0 }
     private fun pressed(i: Intent): Boolean {
         @Suppress("DEPRECATION") val k = i.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
         if (k.keyCode != KeyEvent.KEYCODE_HEADSETHOOK && k.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || !Core.on("phone.presses")) return false
