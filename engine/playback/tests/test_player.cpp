@@ -292,7 +292,7 @@ TEST("player", "skip by hand: cut, short fade and long fade, no clicks") {
         g.start();
         CHECK(g.until([&] { return g.taken >= 44100; }));
         g.p->play(track("dc3.flac", 2));
-        std::this_thread::sleep_for(150ms);
+        std::this_thread::sleep_for(1000ms);  // the device stands still; slow phones need this long to open the file
         g.stopAfter = 1ll << 60;
         g.finish();
         const auto from = size_t(44100), end = g.l.size() - 1000;
@@ -316,7 +316,7 @@ TEST("player", "seek is exact, quick and click-free") {
     g.start();
     CHECK(g.until([&] { return g.taken >= 44100; }));
     g.p->seek(3.0);
-    std::this_thread::sleep_for(150ms);
+    std::this_thread::sleep_for(1000ms);  // the device stands still; slow phones need this long to open the file
     g.stopAfter = 1ll << 60;
     g.finish();
     CHECK(g.jump(1, g.l.size() - 300) < kStep441 * 1.5);

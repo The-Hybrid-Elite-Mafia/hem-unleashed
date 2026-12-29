@@ -3,7 +3,9 @@ package com.hybridelitemafia.unleashed.player
 
 import android.graphics.Bitmap
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -179,6 +181,12 @@ fun App(host: MainActivity) {
     var look by remember { mutableStateOf("") }
     LaunchedEffect(Core.ready, x.here, x.over) { if (Core.ready) look = Core.io { Core.get("skin") } }
     val skin = if (look == "light" || (look == "phone" && !dark)) LightSkin else DarkSkin
+    LaunchedEffect(skin) {
+        // The phone's own clock and buttons must be readable on our background.
+        val none = android.graphics.Color.TRANSPARENT
+        val bars = if (skin === LightSkin) SystemBarStyle.light(none, android.graphics.Color.BLACK) else SystemBarStyle.dark(none)
+        host.enableEdgeToEdge(bars, bars)
+    }
     val live = LocalLifecycleOwner.current
     LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
     LaunchedEffect(x.here) { if (x.here == Place.Lyrics) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -201,7 +209,7 @@ fun App(host: MainActivity) {
             x.over?.let { o -> Overlay(o) { if (x.over === o) x.over = null } }
             Core.message?.let { m ->
                 LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
-                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 80.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
+                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 156.dp).clip(RoundedCornerShape(12.dp)).background(skin.raised)
                     .border(1.dp, skin.edge, RoundedCornerShape(12.dp)).clickable { Core.message = null }.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Txt(m, body(14, skin.text), lines = 4) }
             }
         }

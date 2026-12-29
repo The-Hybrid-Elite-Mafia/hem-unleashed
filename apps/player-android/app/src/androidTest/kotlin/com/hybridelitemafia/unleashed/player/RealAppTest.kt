@@ -35,6 +35,7 @@ class RealAppTest {
         while (!f()) {
             if (System.currentTimeMillis() > end) { shot("failed"); fail("Waited too long: $what. Now: ${Core.now.play} ${Core.now.positionMs} ${Core.song?.title} message=${Core.message} broken=${Core.broken}") }
             Thread.sleep(30)
+            rule.mainClock.advanceTimeBy(48)  // the test holds the screen's clock, so move it along with the real one
         }
     }
     private fun tap(label: String, description: Boolean = false) {
@@ -85,14 +86,15 @@ class RealAppTest {
         until("pause") { Core.now.play == Play.Paused }
         val at = Core.now.positionMs
         Thread.sleep(700)
-        assertTrue("moved while paused", abs(Core.now.positionMs - at) < 700)
+        rule.mainClock.advanceTimeBy(500)
+        assertTrue("moved while paused", abs(Core.now.positionMs - at) < 500)
         tap("Play", true)
         until("play again") { Core.now.play == Play.Playing }
         tap("Next song", true)
         until("the next song") { Core.now.song != 0L && Core.song?.title == "Second tone" && Core.now.positionMs > 300 }
         rule.onAllNodesWithText("Second tone").onLast().performClick()
         until("the song's shape") { Core.shape != null }
-        Thread.sleep(500)
+        until("the message to go away") { Core.message == null }
         shot("2-player")
         rule.runOnUiThread { Core.seek(15_000) }
         until("the seek") { Core.now.positionMs in 15_000..17_500 }
@@ -130,7 +132,7 @@ class RealAppTest {
         tap("EQ")
         sees("Preamp")
         until("the live spectrum") { Native.ask(Do.Meters, Pack().i(64)).run { f() } > -40 }
-        tap("Tone"); sees("Compressor"); shot("4-tone")
+        tap("Tone"); sees("Compressor"); rule.mainClock.advanceTimeBy(500); Thread.sleep(300); shot("4-tone")
         tap("Reverb"); sees("Pre-delay")
         rule.onAllNodesWithText("EQ").onFirst().performClick()
         val before = Tone(Native.ask(Do.Knobs)).on(K.Limiter)
