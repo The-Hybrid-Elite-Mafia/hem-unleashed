@@ -1,0 +1,119 @@
+name: player-engine
+on: workflow_dispatch
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  HEM_DEPS_DIR: ${{ github.workspace }}/deps-out
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, check: "" }
+          - { os: ubuntu-24.04-arm, check: "" }
+          - { os: ubuntu-24.04, check: "address,undefined" }
+          - { os: ubuntu-24.04, check: "thread" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg nasm ninja-build g++-14
+      - uses: actions/cache@v4
+        with:
+          path: deps-out/linux
+          key: player-deps-linux-${{ runner.arch }}-${{ hashFiles('engine/playback/deps/**') }}
+      - run: engine/playback/deps/build.sh linux
+      - run: engine/playback/tests/make_fixtures.sh "$PWD/fixtures"
+      - run: |
+          cmake -S engine/playback -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_DEPS="$HEM_DEPS_DIR/linux" \
+            -DHEM_FIXTURES="$PWD/fixtures" -DHEM_SANITIZE="${{ matrix.check }}"
+          cmake --build build
+      - if: matrix.check != ''
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - run: LD_LIBRARY_PATH="$HEM_DEPS_DIR/linux/lib" ctest --test-dir build --output-on-failure --verbose -j 2
+      - if: matrix.os == 'ubuntu-24.04' && matrix.check == ''
+        uses: actions/upload-artifact@v4
+        with: { name: fixtures, path: fixtures, include-hidden-files: true, retention-days: 3 }
+
+  windows-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v4
+        with:
+          path: deps-out/windows
+          key: player-deps-windows-${{ hashFiles('engine/playback/deps/**') }}
+      - run: engine/playback/deps/build.sh windows
+      - run: |
+          engine/playback/deps/asio.sh "$RUNNER_TEMP/asio"
+          cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/engine/playback/cmake/mingw.cmake" \
+            -DHEM_DEPS="$HEM_DEPS_DIR/windows" -DHEM_ASIO_SDK="$RUNNER_TEMP/asio/ASIOSDK"
+          cmake --build build
+          mkdir out && cp build/tests/*.exe build/*.exe out/
+          cp "$HEM_DEPS_DIR"/windows/bin/*.dll /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll out/
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-tests, path: out, retention-days: 3 }
+
+  windows-run:
+    needs: [linux, windows-build]
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows-tests, path: t }
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: fixtures }
+      - run: |
+          export HEM_FIXTURES="$(cygpath -m "$PWD/fixtures")"
+          bad=0; for g in sheets tags decode sound queue player stream windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
+
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { t: android-arm64, abi: arm64-v8a }
+          - { t: android-arm, abi: armeabi-v7a }
+          - { t: android-x86_64, abi: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: deps-out/${{ matrix.t }}
+          key: player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/**') }}
+      - run: engine/playback/deps/build.sh ${{ matrix.t }}
+      - run: |
+          cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DHEM_DEPS="$HEM_DEPS_DIR/${{ matrix.t }}"
+          cmake --build build
+          mkdir out && cp build/tests/hem_playback_tests "$HEM_DEPS_DIR"/${{ matrix.t }}/lib/*.so out/
+      - uses: actions/upload-artifact@v4
+        with: { name: "tests-${{ matrix.t }}", path: out, retention-days: 3 }
+
+  android-run:
+    needs: [linux, android-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: tests-android-x86_64, path: t }
+      - uses: actions/download-artifact@v4
+        with: { name: fixtures, path: fixtures }
+      - run: engine/playback/tests/run_on_emulator.sh ${{ matrix.api }} t fixtures
