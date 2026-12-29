@@ -721,7 +721,7 @@ bool Session::setOption(const std::string& id, const std::string& value) {
         s = p_->settings();
     }
     if (id == "play.tempo") p_->player->setTempo(std::atof(v.c_str()) / 100);
-    else if (id.starts_with("play.") || id.starts_with("queue.") || id.starts_with("lib.")) {
+    else if (id.starts_with("play.") || id.starts_with("queue.") || id.starts_with("lib.") || id.starts_with("search.")) {
         p_->applyLibrary();
         listsChanged();
     } else if (o->who == Option::For::Both || id.starts_with("out.")) p_->player->setSettings(std::move(s));

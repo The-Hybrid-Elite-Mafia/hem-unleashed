@@ -238,6 +238,15 @@ TEST("session", "settings are checked, kept, and reach the player") {
     const auto a = fresh.s->player().settings();
     CHECK(a.fade.crossfadeMs == 5000 && a.fade.shortMs == 400 && a.resampler.cutoff == .97 && a.decoder.moduleGainDb == 3 && a.stream.bufferBytes == 1 << 20);
 }
+TEST("session", "what a search looks through changes at once") {
+    Room r;
+    r.trio();
+    const auto album = r.s->library().groups(Kind::Album).at(0).title;
+    const auto hits = [&](const std::string& w) { return r.s->library().songIds({Kind::AllSongs, "", w}).size(); };
+    CHECK(hits(album) == 3 && hits("two") == 1);
+    CHECK(r.s->setOption("search.titles", "1") && hits(album) == 0 && hits("two") == 1);
+    CHECK(r.s->setOption("search.titles", "0") && hits(album) == 3);
+}
 TEST("session", "the equalizer is in the sound, and is remembered") {
     Room r;
     r.trio();
