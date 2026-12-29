@@ -94,13 +94,13 @@ private fun Head(title: String, detail: String) = Column(Modifier.padding(start 
 }
 
 @Composable
-fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier, lines: Int = 1) {
+fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier, lines: Int = 1, hint: String = "") {
     val s = LocalGlass.current
     val f = remember { FocusRequester() }
     BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(s.accent),
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (lines > 1) ImeAction.Default else if (done != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (done != null) KeyboardActions(onDone = { done() }) else KeyboardActions.Default,
-        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { inner() } } })
+        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { if (value.text.isEmpty() && hint.isNotEmpty()) Txt(hint, body(17, s.soft), Modifier.clearAndSetSemantics {}); inner() } } })
     if (focus) LaunchedEffect(Unit) { f.requestFocus() }
 }
 

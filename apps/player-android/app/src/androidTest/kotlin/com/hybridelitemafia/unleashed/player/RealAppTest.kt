@@ -46,6 +46,7 @@ class RealAppTest {
     private fun tap(label: String, description: Boolean = false) {
         val m = if (description) hasContentDescription(label) else hasText(label)
         until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { Core.message = null } // a pop-up message could lie over it
         repeat(4) { rule.mainClock.advanceTimeBy(48); Thread.sleep(20) } // let it settle into its place first
         try { rule.onAllNodes(m and hasClickAction()).onFirst().performClick() } catch (e: AssertionError) {
             // It went away in that moment, as the bottom row does while the keyboard moves: wait for it once more.
@@ -297,6 +298,8 @@ class RealAppTest {
         tap("Lyrics"); tap("Options"); tap("A touch later")
         until("the new timing") { Core.get("lyrics.${one.id}") == "100" }
         sees("0.1 s later"); shot("17-lyrics")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } // closes the pop-up
+        until("the pop-up to close") { rule.onAllNodesWithText("A touch later").fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { Core.set("lyrics.${one.id}", "0") }
         // The notification's extra buttons can go to the next artist and back.
         rule.runOnUiThread { Core.setSetting("note.one", "9"); Core.setSetting("note.two", "8"); Core.playList(ListRef(Kind.Artist, artist.key)) }
@@ -320,7 +323,7 @@ class RealAppTest {
         assertEquals(1 + Core.ids(ListRef()).size, table.readLines().count { it.isNotEmpty() }); assertTrue(table.readText().contains("Second tone,Tester,Test album,"))
         // A setting found by its words, and changed right there.
         rule.runOnUiThread { Core.message = null }
-        tap("Menu"); rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys(); shot("18-find-setting")
+        tap("Menu"); tap("Find"); rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys(); shot("18-find-setting")
         val was = Core.opt("phone.unplug")
         tap("Pause when headphones come out"); until("the found setting") { Core.opt("phone.unplug") != was }
         rule.runOnUiThread { Core.setSetting("phone.unplug", was) }

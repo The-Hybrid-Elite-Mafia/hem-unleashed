@@ -36,6 +36,7 @@ sealed class Place {
     object Phones : Place()
     object Lists : Place()
     object Backup : Place()
+    object Find : Place()
     object Keys : Place()
     data class Check(val song: Song) : Place()
     data class Tags(val songs: List<Song>) : Place()
@@ -296,6 +297,7 @@ fun App(host: MainActivity) {
                 Place.Phones -> PhonesPlace(x, open)
                 Place.Lists -> ListsPlace(x, open)
                 Place.Backup -> BackupPlace(x, open)
+                Place.Find -> FindPlace(x, open)
                 Place.Keys -> KeysPlace(x, open)
                 is Place.Check -> key(at) { AnalysisPlace(x, at.song, open) }
                 is Place.Tags -> key(at) { TagsPlace(x, at.songs, open) }
@@ -443,7 +445,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
     val s = LocalGlass.current
     val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun chose() { x.searched(q); keys?.hide() }
-    Page("Search", null, Tab.Search, playerState(), x.player, open, if (q.isNotEmpty() && rows.ids.isNotEmpty()) "Play all" to { chose(); Core.playList(ListRef(search = q)); Unit } else null, top = { Field(text, { text = it }, "Search songs, artists, albums, folders", focus = q.isEmpty()) }) {
+    Page("Search", null, Tab.Search, playerState(), x.player, open, if (q.isNotEmpty() && rows.ids.isNotEmpty()) "Play all" to { chose(); Core.playList(ListRef(search = q)); Unit } else null, top = { Field(text, { text = it }, "Search songs, artists, albums, folders", focus = q.isEmpty(), hint = "Songs, artists, albums, folders") }) {
         val act = object : LibraryActions {
             override fun open(line: GroupLine) { chose(); val k = Kind.entries[line.key.substringBefore('|').toInt()]; x.go(Place.Library(k, line.key.substringAfter('|'), line.title)) }
             override fun lineMenu(line: GroupLine) { val k = Kind.entries[line.key.substringBefore('|').toInt()]; val l = ListRef(k, line.key.substringAfter('|')); x.menu(line.title, line.detail, Choice("Play") { Core.playList(l) }, Choice("Add to the queue") { Core.go { Core.enqueue(Core.io { Core.ids(l).toList() }, false) } }) }
@@ -467,10 +469,16 @@ private var lastSearch = ""
 
 @Composable
 private fun MenuPlace(x: Screens, open: () -> Unit) {
-    var text by remember { mutableStateOf(TextFieldValue()) }
-    val words = text.text.lowercase().split(' ').filter { it.isNotEmpty() }
-    Page("Menu", null, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it }, "Find a setting") }) { if (words.isEmpty()) MenuList(x) else FoundSettings(x, words) }
+    Page("Menu", null, Tab.Menu, playerState(), x.player, open, "Find" to { x.go(Place.Find) }) { MenuList(x) }
 }
+
+@Composable
+private fun FindPlace(x: Screens, open: () -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(lastFind, androidx.compose.ui.text.TextRange(lastFind.length))) }
+    val words = text.text.lowercase().split(' ').filter { it.isNotEmpty() }
+    Page("Find a setting", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it; lastFind = it.text }, "Find a setting", focus = text.text.isEmpty(), hint = "A word, like headphones") }) { if (words.isNotEmpty()) FoundSettings(x, words) }
+}
+private var lastFind = ""
 
 /** Settings whose name, page, explanation or choices hold every word. They work right here. */
 @Composable
@@ -612,7 +620,7 @@ private fun LyricsPlace(x: Screens, open: () -> Unit) {
 @Composable
 private fun PhonesPlace(x: Screens, open: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue()) }
-    Page("Headphone corrections", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it }, "Maker and model of your headphones", focus = true) }) { PhonesList(x, text.text.trim()) }
+    Page("Headphone corrections", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it }, "Maker and model of your headphones", focus = true, hint = "Maker and model") }) { PhonesList(x, text.text.trim()) }
 }
 
 @Composable
