@@ -19,3 +19,11 @@ Each app must ship these notices and say where the matching source is.
 ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
 **Other projects read while building this:** none so far, only the public headers and documents of the parts above.
+
+## The apps
+
+| What | Used for | License |
+|---|---|---|
+| [Saira and Saira Semi Condensed](https://github.com/Omnibus-Type/Saira), The Saira Project Authors | the lettering, cut down to the weights we use and renamed inside the Windows files | SIL Open Font License 1.1 |
+| Kotlin, AndroidX and Jetpack Compose | the Android screens | Apache 2.0 |
+| Robolectric and JUnit, tests only, not in the app | drawing and testing the Android screens on a computer | MIT and Apache 2.0; EPL 1.0 |

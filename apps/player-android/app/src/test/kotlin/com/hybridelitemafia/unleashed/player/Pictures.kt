@@ -1,0 +1,95 @@
+// HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+package com.hybridelitemafia.unleashed.player
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.hybridelitemafia.unleashed.player.ui.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.math.*
+
+/** Draws the app's real screens to pictures. Only runs when HEM_PICTURES names a folder. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+class Pictures {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val out = System.getenv("HEM_PICTURES")
+    private val demo = System.getenv("HEM_DEMO")?.let(::File)
+
+    // songs.txt in the demo folder: title | artist | seconds | type | cover file
+    private val songs: List<SongRow> = demo?.resolve("songs.txt")?.takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }?.mapIndexed { i, l ->
+        val f = l.split("|").map { it.trim() }
+        SongRow(i + 1L, f[0], f[1], "", f[2].toLong() * 1000, f[3], f.getOrNull(4))
+    } ?: List(9) { SongRow(it + 1L, "Test song ${it + 1}", "Test artist", "", 150_000L + it * 7000, "FLAC") }
+
+    private fun art(name: String?): ImageBitmap? = name?.let { demo?.resolve(it) }?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+
+    private val now = PlayerState(songs[0], true, 78_000, songs[0].lengthMs, "WAV, 48 kHz, 24 bit", FloatArray(400) { i ->
+        val part = when (i * 70 / 400) { in 0..7 -> .35f; in 8..21 -> .6f; in 22..35 -> .95f; in 36..47 -> .62f; in 48..61 -> 1f; else -> .45f }
+        val n = abs(sin(i * 12.9898) * 43758.5453 % 1).toFloat()
+        part * (.55f + .45f * n)
+    }, Rate.Like, shuffleOn = true)
+
+    private fun shot(name: String, skin: Skin = DarkSkin, content: @Composable () -> Unit) {
+        assumeTrue(out != null)
+        rule.setContent {
+            CompositionLocalProvider(LocalSkin provides skin, LocalArt provides { k, _ -> androidx.compose.runtime.remember(k) { art(k) } }, content = content)
+        }
+        File(out!!).mkdirs()
+        rule.waitForIdle()
+        val pic = rule.runOnUiThread {
+            val v = rule.activity.window.decorView
+            Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(android.graphics.Canvas(it)) }
+        }
+        File(out, "$name.png").outputStream().use { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private object P : PlayerActions
+    private object L : LibraryActions
+    private object E : EqActions
+
+    private val iso = List(10) { 31.25 * 2.0.pow(it) }
+    private val bands = listOf(
+        BandView("Low shelf", "L+R", 60.0, 5f, .7f, BandColors[0]), BandView("Peak", "L+R", 180.0, -3f, 1.5f, BandColors[1]),
+        BandView("Peak", "L+R", 900.0, -2f, 1.2f, BandColors[2]), BandView("Peak", "L+R", 3200.0, 3.5f, 1.8f, BandColors[3]),
+        BandView("High shelf", "L+R", 10000.0, 4f, .7f, BandColors[4]),
+    )
+    // Pretend sound for the pictures only; the app itself draws the engine's own numbers.
+    private val spectrum = FloatArray(64) { i -> (.75f - i * .0075f) * (.55f + .45f * abs(sin(i * 12.9898) * 43758.5453 % 1).toFloat()) }
+    private fun bell(f: Double, f0: Double, g: Float, q: Double) = g / (1 + (q * 2 * ln(f / f0)).pow(2))
+    private fun curve(b: List<BandView>) = FloatArray(200) { i ->
+        val f = 20 * 1000.0.pow(i / 199.0)
+        b.sumOf { x ->
+            when (x.shape) {
+                "Low shelf" -> x.gain / (1 + (f / x.freq).pow(2))
+                "High shelf" -> x.gain / (1 + (x.freq / f).pow(2))
+                else -> bell(f, x.freq, x.gain, x.width.toDouble())
+            }
+        }.toFloat()
+    }
+    private val db = listOf(6f, 5f, 3f, 0f, -2f, -3f, -1f, 2f, 4f, 5f)
+    private val sliders = EqState(sliderHz = iso, sliderDb = db, preamp = -5f, preset = "My sound", limiting = true, spectrum = spectrum,
+        curve = curve(iso.zip(db) { f, g -> BandView("Peak", "", f, g * .8f, 1.4f, BandColors[0]) }))
+    private val lib = LibraryState(groups = listOf("All Songs", "Albums", "Artists", "Folders", "Playlists", "Queue", "Genres", "Streams"), songs = songs, playingId = 1)
+
+    @Test fun player() = shot("phone-1-player") { PlayerScreen(now, P) }
+    @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P) {} }
+    @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
+    @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
+    @Test fun light() = shot("phone-5-light", LightSkin) { PlayerScreen(now, P) }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun wide() = shot("phone-6-sideways") { PlayerScreen(now, P) }
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun small() = shot("phone-7-small") { PlayerScreen(now, P) }
+}
