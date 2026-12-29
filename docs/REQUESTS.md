@@ -6,6 +6,22 @@ For your information: the player drives `hem::dsp::Engine` through its own small
 `prepare`, `setSettings`, `process(double*, int)`, `latencyFrames`, `meterLog` and `soundTap` as they are in
 `engine/dsp/include` on your branch. If any of those change, please write it in your copy of this file.
 
-Shared look files changed since 5492d25 (you use copies, so take these only if you want them):
-- `Parts.kt`: the words on a `Push` button shrink to fit, so big text settings no longer cut them off.
-- `Sheets.kt`: `Page` can show an extra button in its header, and `Field` can have several lines.
+## The new armor look: copy from commit `c1866a6e9c28635c144bb6a13c2457bd185a5b83`
+
+The owner's armor look (branch `look`, commit 7946cae) is built. Everything is under `apps/player-android`:
+
+| Take | What it is |
+|---|---|
+| `app/src/main/res/drawable-nodpi/armor_*.webp` | his parts at the size a 1440 wide phone shows them, about 550 KB together |
+| `ui/Armor.kt` (new) | loads the parts off the drawing thread, fits the frame to any screen, and draws rims, glass, panels and the switch |
+| `ui/Parts.kt`, `ui/Skin.kt`, `ui/Sheets.kt`, `ui/Icons.kt` | every button, knob, slider, list and pop-up made from them |
+| `Quotes.kt` | the line of the day: one list for both apps, please copy it unchanged |
+| `ART-NOTICE.md`, `tools/armor.py` | the copyright notice, and how the pictures were made |
+
+How it goes together:
+- Put the whole app inside `ArmorFrame { }`. It gives the parts, the size of one unit (`10.u`, where the art is 1440 units wide) and `LocalWide` for sideways.
+- `Push`, `Toggle`, `Knob`, `Fader`, `Slide` keep their names. `Knob` takes its size in units, `Toggle` lost `tint`, `Knob` lost `from`. New: `RoundKey`, `Glass`, `Panel`, `Progress`, `TitleRow`, `Pick`, `Plate`.
+- `LocalSkin` is always dark on the metal. Inside `Glass` it becomes the light or dark skin, so read it inside the glass, or use `LocalGlass`.
+- `BottomBar`, `Tab` and `Plate` name the player's four places; yours will differ. `Low` in `EqScreen.kt` shows the preamp panel.
+- The day counts from the day the app was installed, so the first day shows the owner's line. The switch is the option `look.quote`.
+- `Armor.chip = false` is needed when drawing pictures without a graphics chip (tests).
