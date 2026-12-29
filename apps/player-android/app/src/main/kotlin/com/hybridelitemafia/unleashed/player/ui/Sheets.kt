@@ -32,9 +32,9 @@ sealed class Over {
 fun Overlay(o: Over, close: () -> Unit) {
     val s = LocalSkin.current
     BackHandler(onBack = close)
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(MutableInteractionSource(), null, onClickLabel = "Close", onClick = close).imePadding(), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close).imePadding(), Alignment.BottomCenter) {
         val round = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 60.dp).clip(round).background(s.panel).clickable(MutableInteractionSource(), null) {}.navigationBarsPadding().padding(vertical = 14.dp)) {
+        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 60.dp).clip(round).background(s.panel).clickable(remember { MutableInteractionSource() }, null) {}.navigationBarsPadding().padding(vertical = 14.dp)) {
             when (o) {
                 is Over.Menu -> {
                     Head(o.title, o.detail)
