@@ -103,6 +103,7 @@ class Pictures {
     @Test fun visualsBands() = shot("phone-28-visuals-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, seen, P, {}, keys, window) }
     // The same page where the phone keeps a bar with buttons, and on a small phone.
     @Test @Config(qualifiers = "w412dp-h837dp-xxhdpi") fun bandsTight() = shot("phone-29-bands-tight") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now.copy(hasVisuals = true), P, {}) }
+    @Test @Config(qualifiers = "w412dp-h825dp-xxhdpi") fun bandsTighter() = shot("phone-32-bands-tighter") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now.copy(hasVisuals = true), P, {}) }
     @Test @Config(qualifiers = "w360dp-h640dp-xxhdpi") fun bandsSmall() = shot("phone-30-bands-small") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now.copy(hasVisuals = true), P, {}) }
     @Test @Config(qualifiers = "w412dp-h837dp-xxhdpi") fun visualsHis() = shot("phone-31-visuals-bands-tight") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, seen, P, {}, keys, window) }
     @Test fun visualsFull() = shot("phone-23-visuals-full", cover = { VisualFull(view, V, still) }) {}

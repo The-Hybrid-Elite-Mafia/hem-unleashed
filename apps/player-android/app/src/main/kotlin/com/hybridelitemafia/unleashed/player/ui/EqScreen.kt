@@ -96,16 +96,16 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
         } else BoxWithConstraints(Modifier.weight(1f)) {
             val tall = visual != null && e.parametric // the knobs of free bands need their full height, so there the page scrolls
             val tight = !tall && e.parametric && maxHeight < 1620.u // a lower curve leaves the knobs their numbers
-            val short = tall || maxHeight < if (visual != null) 1390.u else if (e.parametric) 1480.u else 960.u
+            val short = tall || maxHeight < if (visual != null) 1390.u else if (e.parametric) maxOf(1330.u, 378.dp) else 960.u
             Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
                 Panel(if (short) Modifier.fillMaxWidth().height(if (tall) 1660.u else if (visual != null) 1180.u else if (e.parametric) maxOf(1040.u, 350.dp) else 860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
-                    Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
-                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else if (tight) 130.u else 240.u), visual = visual)
+                    Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = if (tight) 12.u else 26.u)) {
+                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else if (tight) 110.u else 240.u), visual = visual)
                         keys?.invoke()
                         if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
                     }
                 }
-                Panel(Modifier.fillMaxWidth(), plain = true) { Low(e, act, true) }
+                Panel(Modifier.fillMaxWidth(), plain = true) { Low(e, act, true, tight && !short) }
             }
         }
     }
@@ -121,7 +121,7 @@ private fun Sounds(e: EqState, act: EqActions) = Row(Modifier.fillMaxWidth().pad
 }
 
 @Composable
-private fun Low(e: EqState, act: EqActions, more: Boolean) = Column(Modifier.padding(horizontal = 22.u, vertical = 22.u)) {
+private fun Low(e: EqState, act: EqActions, more: Boolean, tight: Boolean = false) = Column(Modifier.padding(horizontal = 22.u, vertical = if (tight) 8.u else 22.u)) {
     val s = LocalSkin.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
