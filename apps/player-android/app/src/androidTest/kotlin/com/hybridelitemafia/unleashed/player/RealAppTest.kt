@@ -422,6 +422,18 @@ class RealAppTest {
         tap("Menu"); scrollTo(hasText("Fades and gaps")); tap("Fades and gaps")
         scrollTo(hasText("Put this page back to standard")); tap("Put this page back to standard"); tap("Put it back")
         until("the standard fades") { Core.opt("fade.cross") == "5000" && Core.opt("fade.seek") == "1" }
+        // The cover: a swipe changes the song, holding it opens the menu, a tap does what was picked.
+        rule.runOnUiThread { Core.setSetting("look.line", "1"); Core.setSetting("look.tap", "4"); Core.playList(ListRef()) }; until("the picks") { Core.opt("look.tap") == "4" && Core.now.play == Play.Playing }
+        val beside = hasContentDescription("Place in the song") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)
+        until("the thin line") { rule.onAllNodes(beside).fetchSemanticsNodes().isNotEmpty() }; shot("25-line")
+        rule.onAllNodes(beside).onFirst().performSemanticsAction(SemanticsActions.SetProgress) { it(.5f) }; until("the middle") { Core.now.positionMs > Core.now.lengthMs * 2 / 5 }
+        rule.onAllNodes(hasClickAction() and SemanticsMatcher("opens the player") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open the player" }).onFirst().performClick()
+        val cover = hasContentDescription("Cover") and hasClickAction()
+        until("the cover") { rule.onAllNodes(cover).fetchSemanticsNodes().isNotEmpty() }
+        val swiped = Core.now.song; rule.onNode(cover).performTouchInput { swipeLeft() }; until("the next song") { Core.now.song != swiped }
+        rule.onNode(cover).performClick(); until("a tap pauses") { Core.now.play == Play.Paused }
+        rule.onNode(cover).performSemanticsAction(SemanticsActions.OnLongClick); tap("Forward 10 seconds")
+        rule.runOnUiThread { Core.setSetting("look.line", "0"); Core.setSetting("look.tap", "0") }; until("the picks gone") { Core.opt("look.tap") == "0" }
         // Presets are found by name, with their curves.
         tap("EQ"); rule.onAllNodesWithText("Save").onFirst().fetchSemanticsNode()
         rule.runOnUiThread { Native.ask(Do.LoadPreset, Pack().s(Native.ask(Do.Presets).let { it.i(); it.list { s() } }.first())) }

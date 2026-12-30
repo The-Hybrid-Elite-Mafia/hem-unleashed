@@ -2,6 +2,7 @@
 package com.hybridelitemafia.unleashed.player.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -10,6 +11,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +35,7 @@ data class PlayerState(
     val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
     val keys: List<PlayerKey>? = null, // null: sleep, repeat and shuffle
-    val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", // rate: 0 thumbs, 1 five stars, 2 nothing, 3 hearts
+    val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", val swipe: Boolean = true, val line: Boolean = false, // rate: 0 thumbs, 1 five stars, 2 nothing, 3 hearts
 )
 
 /** What the player screen can ask for. */
@@ -54,13 +56,15 @@ interface PlayerActions {
     fun lyrics() {}
     fun songMenu() {}
     fun audioInfo() {}
+    fun coverTap() {}
+    fun coverHold() {}
     fun tab(t: Tab) {}
 }
 
 @Composable
 fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)? = null) {
     if (LocalWide.current) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.u)) {
-        Column(Modifier.weight(1f).fillMaxHeight()) { Header(act); Stage(p, visual, Modifier.weight(1f).fillMaxWidth()); if (!p.visuals) Quote(p.quote) }
+        Column(Modifier.weight(1f).fillMaxHeight()) { Header(act); Stage(p, act, visual, Modifier.weight(1f).fillMaxWidth()); if (!p.visuals) Quote(p.quote) }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Controls(p, act)
             BottomBar(null, act::tab, Modifier.padding(top = 2.u))
@@ -70,7 +74,7 @@ fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modif
         val short = maxHeight < 1430.u + 60.dp
         Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
             Header(act)
-            Stage(p, visual, if (short) Modifier.fillMaxWidth().height(700.u) else Modifier.weight(1f).fillMaxWidth())
+            Stage(p, act, visual, if (short) Modifier.fillMaxWidth().height(700.u) else Modifier.weight(1f).fillMaxWidth())
             Controls(p, act)
             if (!p.visuals) Quote(p.quote)
             BottomBar(null, act::tab)
@@ -87,9 +91,17 @@ private fun Header(act: PlayerActions) = Row(Modifier.fillMaxWidth().padding(sta
 }
 
 @Composable
-private fun Stage(p: PlayerState, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier, over = true) {
+private fun Stage(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier, over = true) {
     if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
-    else Cover(p.song?.art, Modifier.fillMaxSize(), small = false, line = false)
+    else {
+        val far = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+        Cover(p.song?.art, Modifier.fillMaxSize().then(if (p.song == null) Modifier else Modifier
+            .combinedClickable(onClickLabel = "Tap the cover", onLongClickLabel = "Hold the cover", onLongClick = act::coverHold, onClick = act::coverTap)
+            .then(if (!p.swipe) Modifier else Modifier.pointerInput(act, far) {
+                var way = 0f
+                detectHorizontalDragGestures(onDragStart = { way = 0f }, onDragEnd = { if (way < -far) act.next() else if (way > far) act.previous() }) { c, d -> way += d; c.consume() }
+            }).semantics { contentDescription = "Cover" }), small = false, line = false)
+    }
 }
 
 /** The line of the day. */
@@ -152,6 +164,22 @@ private fun Controls(p: PlayerState, act: PlayerActions) {
     }
 }
 
+/** A thin line with the place in the song. Easy to hit: the part that feels a finger is much taller than the line. */
+@Composable
+private fun PlaceLine(at: Float, seek: (Float) -> Unit) {
+    val s = LocalSkin.current
+    val go by rememberUpdatedState(seek)
+    Canvas(Modifier.fillMaxWidth().height(18.dp).semantics {
+        contentDescription = "Place in the song"
+        progressBarRangeInfo = ProgressBarRangeInfo(at.coerceIn(0f, 1f), 0f..1f)
+        setProgress { go(it.coerceIn(0f, 1f)); true }
+    }.pointerInput(Unit) { detectTapGestures { go((it.x / size.width).coerceIn(0f, 1f)) } }) {
+        val y = size.height / 2; val w = 3.dp.toPx()
+        drawLine(s.idle, Offset(w, y), Offset(size.width - w, y), w, StrokeCap.Round)
+        if (at > 0) drawLine(s.accent, Offset(w, y), Offset(w + (size.width - 2 * w) * at.coerceIn(0f, 1f), y), w, StrokeCap.Round)
+    }
+}
+
 /** The small player that sits above the four places on every other screen. */
 @Composable
 fun MiniPlayer(p: PlayerState, act: PlayerActions, onOpen: () -> Unit) {
@@ -160,6 +188,7 @@ fun MiniPlayer(p: PlayerState, act: PlayerActions, onOpen: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the player", onClick = onOpen).padding(start = 8.u, top = 14.u, bottom = 14.u), verticalAlignment = Alignment.CenterVertically) {
         Cover(p.song.art, Modifier.size(155.u), rim = true)
         Column(Modifier.weight(1f).padding(start = 14.u, end = 6.u)) {
+            if (p.line && p.lengthMs > 0) PlaceLine(p.positionMs.toFloat() / p.lengthMs, act::seek)
             Txt(p.song.title, body(15, s.text, FontWeight.Bold))
             Txt(if (p.lengthMs > 0) "${clock(p.positionMs)} of ${clock(p.lengthMs)}" else p.song.artist, body(13, s.soft, FontWeight.Medium))
         }

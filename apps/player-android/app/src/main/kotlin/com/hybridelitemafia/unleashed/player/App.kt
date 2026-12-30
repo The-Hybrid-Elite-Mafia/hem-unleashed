@@ -201,6 +201,9 @@ class Screens(val host: MainActivity) {
         override fun songMenu() { val s = Core.song ?: return; menu(s.title, s.artist, Choice("Bookmark this place", clock(Core.now.positionMs)) { Core.change(Do.Bookmark, Pack().l(s.id).l(Core.now.positionMs).s("").l(System.currentTimeMillis() / 1000), "Bookmark made") },
             Choice("Back 10 seconds") { Core.skip(-10_000) }, Choice("Forward 10 seconds") { Core.skip(10_000) }, Choice("More about this song") { songMenu(s) }) }
         override fun audioInfo() = this@Screens.audioInfo()
+        private fun touched(n: Int) { when (n) { 1 -> lyrics(); 2 -> songMenu(); 3 -> audioInfo(); 4 -> playPause() } }
+        override fun coverTap() = touched(Core.num("look.tap"))
+        override fun coverHold() = touched(Core.num("look.hold"))
         override fun tab(t: Tab) = this@Screens.tab(t)
     }
 }
@@ -223,7 +226,7 @@ fun playerState(): PlayerState {
     val row = s?.row()?.let { r -> if (s.stream && n.streamTitle.isNotEmpty()) r.copy(title = n.streamTitle, artist = n.station.ifEmpty { s.title }) else r }
     return PlayerState(row, n.sounding, n.positionMs, if (n.lengthMs > 0) n.lengthMs else s?.lengthMs ?: 0, n.format, Core.shape, when (s?.liked) { 1 -> Rate.Like; -1 -> Rate.Dislike; else -> Rate.None },
         sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
-        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0, quote = if (Core.on("look.quote")) Day.quote else "")
+        repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", swipe = Core.on("look.swipe"), line = Core.on("look.line"), rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0, quote = if (Core.on("look.quote")) Day.quote else "")
 }
 
 @Composable
@@ -358,10 +361,12 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     var rows by remember { mutableStateOf<Rows?>(null) }
     var lines by remember { mutableStateOf<List<Group>?>(null) }
     var roots by remember { mutableIntStateOf(1) }
-    LaunchedEffect(Core.lists, ref, by, byDown, albums) {
+    val named = Core.on("list.unknown") || k == Kind.Folder || k == Kind.FolderTree || k == Kind.Playlist
+    LaunchedEffect(Core.lists, ref, by, byDown, albums, named) {
         Core.guarded {
             roots = Core.io { Core.roots().size }
             lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k, "", by.ordinal, byDown) else if (albums) Core.albumsOf(k, at.key ?: "") else emptyList() }
+            if (!named) lines = lines?.filter { it.title.isNotEmpty() }
             // A folder in the tree shows only its own songs; the ones below are behind their folders.
             rows = if (listing) Rows(LongArray(0)) else Rows(Core.io { Core.ids(if (k == Kind.FolderTree) ref.copy(kind = Kind.Folder) else ref) })
         }

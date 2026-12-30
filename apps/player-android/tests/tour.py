@@ -54,6 +54,9 @@ for page, proof in (("Library", "All Songs"), ("EQ", "Preamp"), ("Search", None)
     subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-{page}.png", shell=True)
     if proof:
         wait(proof)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): # the keyboard covers the bottom row, so put it away like a person would
+        adb("shell", "input", "keyevent", "BACK")
+        time.sleep(1)
 log = adb("logcat", "-d")
 bad = [l for l in log.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l)]
 if bad or not adb("shell", "pidof", package).strip():

@@ -89,6 +89,10 @@ const std::vector<Option>& all() {
         {"look.start", "Player screen", "Open the app on", "", K::Choice, "0", {"The player", "The library"}, 0, 0, 1, "", W::Phone},
         {"look.full", "Player screen", "Hide the bar with the clock", "Swipe down from the top to see it", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"look.rate", "Player screen", "Like buttons", "", K::Choice, "0", {"Thumbs", "Five stars", "None", "Hearts"}, 0, 0, 1, "", W::Phone},
+        {"look.swipe", "Player screen", "Swipe the cover for the next or previous song", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"look.tap", "Player screen", "Tap the cover", "", K::Choice, "0", {"Nothing", "Words of the song", "Song menu", "What the sound goes through", "Play or pause"}, 0, 0, 1, "", W::Phone},
+        {"look.hold", "Player screen", "Hold the cover", "", K::Choice, "2", {"Nothing", "Words of the song", "Song menu", "What the sound goes through", "Play or pause"}, 0, 0, 1, "", W::Phone},
+        {"look.line", "Player screen", "Place in the song on the small player", "A thin line. Touch it to move in the song", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"look.count", "Player screen", "Show the place in the list", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"look.tips", "Player screen", "Tips on the first visit to a page", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
         {"look.quote", "Player screen", "Line of the day", "A short line about getting through hard days. A new one every midnight", K::Switch, "1", {}, 0, 0, 1, "", W::Both},
@@ -111,6 +115,7 @@ const std::vector<Option>& all() {
         {"list.size", "Lists", "Size of the lines", "", K::Choice, "1", {"Small", "Normal", "Large"}, 0, 0, 1, "", W::Phone},
         {"list.file", "Lists", "File names instead of titles", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"list.number", "Lists", "Show track numbers", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"list.unknown", "Lists", "Show lines without a name", "Artists, albums and other groups for songs that do not say theirs", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
         {"list.stars", "Lists", "Show stars", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
 
         {"lib.shortest", "Library", "Leave out songs shorter than", "Works at the next scan", K::Number, "6", {}, 0, 60, 1, "s"},
