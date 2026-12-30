@@ -15,3 +15,10 @@ jobs:
         shell: pwsh
       - run: build/Release/path_test.exe "$PWD/build/Release/hem_eq_path.exe" "Hi-Fi"
         shell: pwsh
+  windows-11:   # does Windows 11 itself, not the server kind, accept the cable? (these machines have no x64 kind)
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: apps/equalizer-windows/tests/two_cables.ps1 -OnlyOurs
+        shell: pwsh
