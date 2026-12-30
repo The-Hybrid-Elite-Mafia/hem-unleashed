@@ -65,8 +65,8 @@ bool SoundPath::start(const std::wstring& cable, const std::wstring& speakerId, 
     if (FAILED(h = io_->out.client->GetService(IID_PPV_ARGS(&io_->to)))) return fail("the speakers take no sound", h);
     inRate_ = io_->in.rate; outRate_ = io_->out.rate; inFrames_ = int(io_->in.step); outFrames_ = int(io_->out.step);
     io_->work.assign(std::size_t(io_->out.size) * 2, 0.f);
-    // Enough waiting for one step from either side, and 3 ms for threads that wake up late.
-    drift_.prepare(inRate_, outRate_, int(std::max(inFrames_ / inRate_, outFrames_ / outRate_) * inRate_ + inRate_ * .003));
+    // Windows hands sound over up to two steps at a time. One and a half steps and 3 ms is where test machines settled; it grows if that is too short.
+    drift_.prepare(inRate_, outRate_, int(std::max(inFrames_ / inRate_, outFrames_ / outRate_) * inRate_ * 1.5 + inRate_ * .003));
     engine_.prepare(outRate_);
     BYTE* p = nullptr;  // begin with one step of silence, so the first wake-up is not already late
     if (SUCCEEDED(io_->to->GetBuffer(io_->out.step, &p))) io_->to->ReleaseBuffer(io_->out.step, AUDCLNT_BUFFERFLAGS_SILENT);

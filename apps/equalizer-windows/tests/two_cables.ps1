@@ -18,14 +18,18 @@ $store.Close()
 # One of the measurements uses the cable's exit, which Windows counts as a microphone. The app itself does not need this.
 foreach ($r in 'HKLM:', 'HKCU:') { foreach ($k in '', '\NonPackaged') { $p = "$r\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$k"; New-Item $p -Force | Out-Null; Set-ItemProperty $p Value Allow } }
 Set-Service audiosrv -StartupType Automatic; Start-Service audiosrv
-# The cable's own setting for how much sound it holds back, in samples. 0 leaves it as its maker set it (7168). Read when the driver starts.
-if ($Wait) { New-Item 'HKLM:\SOFTWARE\VB-Audio\Cable' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\VB-Audio\Cable' VBAudioCableWDM_Latency -PropertyType DWord -Value $Wait -Force | Out-Null }
 $setups = @("$t\cable\VBCABLE_Setup_x64.exe"); if (-not $OnlyOurs) { $setups += "$t\hifi\HiFiCableAsioBridgeSetup.exe" }
 foreach ($e in $setups) {
   $p = Start-Process $e -ArgumentList '-i', '-h' -PassThru -WorkingDirectory (Split-Path $e)
   if (-not $p.WaitForExit(90000)) { "$e is still busy after 90 s"; $p.Kill() } else { "$e ended with $($p.ExitCode)" }
 }
-Restart-Service audiosrv -Force; Start-Sleep 3
+# The cable's own setting for how much sound it holds back, in samples. 0 leaves it as its maker set it (7168). Read when the driver starts, so start it again.
+if ($Wait) {
+  Set-ItemProperty 'HKLM:\SOFTWARE\VB-Audio\Cable' VBAudioCableWDM_Latency $Wait
+  Stop-Service audiosrv -Force
+  Get-PnpDevice -Class MEDIA | Where-Object FriendlyName -eq 'VB-Audio Virtual Cable' | ForEach-Object { pnputil /restart-device $_.InstanceId }
+}
+Restart-Service audiosrv -Force -ErrorAction SilentlyContinue; Start-Service audiosrv; Start-Sleep 3
 Get-CimInstance Win32_SoundDevice | Format-Table Name, Status -AutoSize | Out-String
 Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table FriendlyName, Status -AutoSize | Out-String
 Get-ItemProperty 'HKLM:\SOFTWARE\VB-Audio\Cable' -ErrorAction SilentlyContinue | Select-Object VBAudio* | Format-List | Out-String
