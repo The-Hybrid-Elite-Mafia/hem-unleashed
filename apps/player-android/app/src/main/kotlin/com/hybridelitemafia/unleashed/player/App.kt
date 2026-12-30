@@ -90,6 +90,10 @@ class Screens(val host: MainActivity) {
     val searched: List<String> get() = keptText("search.last").split('\n').filter { it.isNotEmpty() }
     fun searched(q: String) { if (q.isNotBlank()) keep("search.last", (listOf(q) + searched.filter { !it.equals(q, true) }).take(12).joinToString("\n")) }
     fun forgetSearches() = keep("search.last", "")
+    /** The same for settings: remembered once a found setting was changed or its page opened. */
+    val looked: List<String> get() = keptText("find.last").split('\n').filter { it.isNotEmpty() }
+    fun looked(q: String) { val w = q.trim(); if (w.isNotEmpty()) keep("find.last", (listOf(w) + looked.filter { !it.equals(w, true) }).take(12).joinToString("\n")) }
+    fun forgetLooked() = keep("find.last", "")
     /** After a backup came back. */
     fun forgetKept() { kept.clear(); eq.forgetColors() }
     val eq = EqModel(host) { over = it }
@@ -512,19 +516,25 @@ private fun MenuPlace(x: Screens, open: () -> Unit) {
 private fun FindPlace(x: Screens, open: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(lastFind, androidx.compose.ui.text.TextRange(lastFind.length))) }
     val words = text.text.lowercase().split(' ').filter { it.isNotEmpty() }
-    Page("Find a setting", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it; lastFind = it.text }, "Find a setting", focus = text.text.isEmpty(), hint = "A word, like headphones") }) { if (words.isNotEmpty()) FoundSettings(x, words) }
+    Page("Find a setting", { x.back() }, Tab.Menu, playerState(), x.player, open, top = { Field(text, { text = it; lastFind = it.text }, "Find a setting", focus = text.text.isEmpty(), hint = "A word, like headphones") }) {
+        if (words.isNotEmpty()) FoundSettings(x, words) { x.looked(text.text) }
+        else if (x.looked.isNotEmpty()) LazyColumn(Modifier.weight(1f)) {
+            items(x.looked) { w -> MenuRow(w) { text = TextFieldValue(w, androidx.compose.ui.text.TextRange(w.length)); lastFind = w } }
+            item { MenuRow("Forget these searches") { x.forgetLooked() } }
+        }
+    }
 }
 private var lastFind = ""
 
 /** Settings whose name, page, explanation or choices hold every word. They work right here. */
 @Composable
-private fun ColumnScope.FoundSettings(x: Screens, words: List<String>) {
+private fun ColumnScope.FoundSettings(x: Screens, words: List<String>, chose: () -> Unit) {
     var all by remember { mutableStateOf(Core.settings()) }
     val found = all.filter { o -> "${o.title} ${o.page} ${o.help} ${o.choices.joinToString(" ")}".lowercase().let { t -> words.all { it in t } } }
     LazyColumn(Modifier.weight(1f)) {
         for ((page, list) in found.groupBy { it.page }) {
-            item("page $page") { MenuRow(page, "Open this page") { x.go(Place.Settings(page)) } }
-            items(list, key = { it.id }) { o -> SettingRow(x, o) { v -> Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings() } } } }
+            item("page $page") { MenuRow(page, "Open this page") { chose(); x.go(Place.Settings(page)) } }
+            items(list, key = { it.id }) { o -> SettingRow(x, o) { v -> chose(); Core.go { Core.setSetting(o.id, v).join(); all = Core.io { Core.settings() } } } }
         }
         if (found.isEmpty()) item { BasicTextBlock("No setting with those words", Modifier.padding(16.dp)) }
     }

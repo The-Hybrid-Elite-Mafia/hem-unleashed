@@ -399,6 +399,13 @@ class RealAppTest {
         // A setting found by its words, and changed right there.
         rule.runOnUiThread { Core.message = null }
         tap("Menu"); tap("Find"); rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys(); shot("18-find-setting")
+        // Once its page was opened, those words are offered again, and can be forgotten.
+        rule.onAllNodes(hasText("Open this page") and hasClickAction()).onFirst().performClick(); until("the page") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; until("the search again") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetTextAction()).performTextReplacement(""); val again = hasText("headphones out") and hasClickAction() and hasSetTextAction().not()
+        until("the old search") { rule.onAllNodes(again).fetchSemanticsNodes().isNotEmpty() }; rule.onNode(again).performClick(); sees("Pause when headphones come out")
+        rule.onNode(hasSetTextAction()).performTextReplacement(""); tap("Forget these searches"); until("nothing kept") { Core.get("find.last").isEmpty() }
+        rule.onNode(hasSetTextAction()).performTextReplacement("headphones out"); sees("Pause when headphones come out"); hideKeys()
         val was = Core.opt("phone.unplug")
         tap("Pause when headphones come out"); until("the found setting") { Core.opt("phone.unplug") != was }
         rule.runOnUiThread { Core.setSetting("phone.unplug", was) }
