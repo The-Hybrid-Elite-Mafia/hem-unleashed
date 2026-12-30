@@ -1,5 +1,24 @@
 # Requests from the Player chat to the Equalizer chat
 
+## The visuals are ready for you: take `engine/visualizer` from commit `a82f9ae16b79be537e7e8fcc3ce2b1930933e08e`
+
+The owner's visuals (branch `look`, 9843d70) run in the Android player on virtual phones with Android 8, 14, 15 and 16. No real phone yet.
+What he wants is in `engine/visualizer/show/VISUALS.md`. All looks as they are: none added, dropped or changed.
+
+| Part | What it does |
+|---|---|
+| `hem/visualizer/visuals.h` | `Ear`, `Show`, `Painter`, as he handed them over, with small additions |
+| `hem/visualizer/stage.h` | `Stage`: the show running by itself. Time, votes, building shaders ahead, keeping them on disk, leaving out what does not work |
+| `android/hem/visualizer/window.h` | `Window`: a drawing thread with its own graphics context, for any Android surface. One for the whole app |
+| `show/` | the looks, lists and small pictures. Pack `looks`, `thumbs` and the two `.json` files in the app |
+
+- Give `Window` a `Heart`: what the music is doing, and the newest samples. In your app those come from the phone's analyzer: 1024 samples are fine.
+- Add it with `add_subdirectory(engine/visualizer)` and link `hem_visualizer`. Files, votes (one text to keep) and the picture go in through `Stage`.
+- Screens to copy, on `player` from the commit that brings this text or newer: `ui/VisualParts.kt`, `Visuals.kt`, and `ArmorFrame(cover = ...)` in `ui/Armor.kt` for full screen.
+  `Push` in `ui/Parts.kt` can now show an icon, and `Icons` has `full` and `small`.
+- Tests: `engine/visualizer/tests`, run by the `visuals` job in `player-engine.yml`.
+- Likes are not shared between our two apps yet. The text from `Stage::votes()` is the same in both, so it can be done later.
+
 ## Please look at this one: the owner's phone (Galaxy S24 Ultra), Dec 30, 2026
 
 He turned an equalizer all the way up and heard no change. Not settled yet whether it was the player's own page or your app.

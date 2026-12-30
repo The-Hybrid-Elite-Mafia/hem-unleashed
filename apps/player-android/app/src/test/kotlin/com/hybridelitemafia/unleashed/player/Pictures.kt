@@ -100,6 +100,7 @@ class Pictures {
     @Test fun visuals() = shot("phone-20-visuals") { PlayerScreen(seen, P, keys, window) }
     @Test fun visualsOff() = shot("phone-21-visuals-off") { EqScreen(sliders, E, now.copy(hasVisuals = true), P, {}) }
     @Test fun visualsEq() = shot("phone-22-visuals-eq") { EqScreen(sliders, E, seen, P, {}, keys, window) }
+    @Test fun visualsBands() = shot("phone-28-visuals-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, seen, P, {}, keys, window) }
     @Test fun visualsFull() = shot("phone-23-visuals-full", cover = { VisualFull(view, V, still) }) {}
     @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun visualsWide() = shot("phone-24-visuals-sideways") { PlayerScreen(seen, P, keys, window) }
     @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun visualsWideEq() = shot("phone-25-visuals-sideways-eq") { EqScreen(sliders, E, seen, P, {}, keys, window) }

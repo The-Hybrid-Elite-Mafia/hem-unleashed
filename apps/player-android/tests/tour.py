@@ -109,6 +109,18 @@ subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-bands.png", shel
 crashed()
 print("MEASURE finished build: equalizer with a loud song, all up, every page and free bands, no crash")
 
+# The visuals: on the equalizer page, full screen, back, and on the main screen.
+tap("Visuals"); time.sleep(20); wait("Nope")
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-visuals-eq.png", shell=True)
+crashed()
+tap("Full screen"); time.sleep(8)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-visuals-full.png", shell=True)
+crashed()
+adb("shell", "input", "keyevent", "BACK"); wait("Reverb"); adb("shell", "input", "keyevent", "BACK"); time.sleep(3)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-visuals.png", shell=True)
+crashed()
+print("MEASURE finished build: visuals on the equalizer page, full screen and back, no crash")
+
 # When it does close by itself, the next start must say why.
 if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 31:
     adb("root"); time.sleep(3); adb("wait-for-device")
