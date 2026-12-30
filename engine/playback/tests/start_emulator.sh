@@ -6,7 +6,7 @@ sudo chmod 666 /dev/kvm
 # The download sometimes arrives broken. Only the download is tried again, never a test.
 for try in 1 2 3; do "$B/sdkmanager" "$IMG" emulator platform-tools < <(yes 2> /dev/null) > /dev/null && break; [ $try = 3 ] && exit 1; sleep 15; done
 echo no | "$B/avdmanager" create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
-emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 4 > emulator.log 2>&1 &
+emulator -avd t -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory $([ "$1" -ge 35 ] && echo 6144 || echo 3072) -cores 4 > emulator.log 2>&1 &
 sleep 5; kill -0 $! || { cat emulator.log; exit 1; }
 timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -30 emulator.log; exit 1; }
 echo "Android $(adb shell getprop ro.build.version.release)"

@@ -2,11 +2,14 @@
 # Installs the real app in an Android emulator and uses it.   run_app.sh <api> <folder with the two apks>
 set -euo pipefail
 . "$(dirname "$0")/../../../engine/playback/tests/start_emulator.sh" "$1"
-adb install -g "$2/app-debug.apk" > /dev/null; adb install "$2/app-debug-androidTest.apk" > /dev/null
-adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
+trap 'mkdir -p shots; tail -40 emulator.log | tee shots/emulator.txt' EXIT
+sleep $([ "$1" -ge 35 ] && echo 60 || echo 0) # a new Android is still busy with itself after the start
+timeout 180 adb install -g "$2/app-debug.apk" > /dev/null; timeout 60 adb install "$2/app-debug-androidTest.apk" > /dev/null
+timeout 60 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 P=com.hybridelitemafia.unleashed.player
 adb logcat -c || true
 T=$P.test/androidx.test.runner.AndroidJUnitRunner
+adb get-state # a virtual phone that is gone must say so here, not hang
 timeout 600 adb shell am instrument -w -e class $P.RealAppTest $T | tee result.txt || true
 mkdir -p shots; adb pull /sdcard/Android/data/$P/files/. shots/ > /dev/null 2>&1 || true
 adb logcat -d > shots/log.txt || true

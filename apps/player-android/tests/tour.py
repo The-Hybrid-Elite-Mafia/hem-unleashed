@@ -8,8 +8,8 @@ package, folder = sys.argv[1:]
 def adb(*a):
     return subprocess.run(["adb", *a], capture_output=True, timeout=60).stdout.decode(errors="replace")
 
-def words():
-    """Every word on the screen, with the middle of its place."""
+def words(top=False):
+    """Every word on the screen, with the middle of its place. When a word is there twice: the lowest one, or the top one."""
     adb("shell", "uiautomator", "dump", "/sdcard/tour.xml")
     found = {}
     try:
@@ -19,7 +19,7 @@ def words():
     for node in tree.iter("node"):
         x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
         for t in (node.get("text"), node.get("content-desc")):
-            if t:
+            if t and not (top and t in found):
                 found[t] = ((x1 + x2) // 2, (y1 + y2) // 2)
     return found
 
@@ -89,7 +89,7 @@ subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-up.png", shell=T
 time.sleep(6)
 crashed()
 for page in ("Tone", "Reverb", "EQ"):
-    tap(page); time.sleep(2)
+    x, y = words(top=True)[page]; adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
 tap("Equalizer menu"); tap("Use free bands"); tap("Add band"); time.sleep(3)
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-bands.png", shell=True)
 crashed()
