@@ -313,6 +313,10 @@ TEST("session", "the equalizer is in the sound, and is remembered") {
     for (int i = 0; i < 5; ++i) r.s->turn(Knob::SliderGain, 6, i);
     r.s->turn(Knob::Sliders, 31);
     CHECK(r.s->knob(Knob::Sliders) == 31 && std::abs(r.s->knob(Knob::SliderGain, 0) - 6) < .01 && std::abs(r.s->knob(Knob::SliderGain, 30)) < .01);
+    CHECK(!r.s->spreadSliders(5, 16000) && !r.s->spreadSliders(100, 300) && !r.s->spreadSliders(100, NAN));
+    CHECK(r.s->spreadSliders(40, 10000) && r.s->knob(Knob::Sliders) == 31);
+    CHECK(r.s->knob(Knob::SliderFreq, 0) == 40 && r.s->knob(Knob::SliderFreq, 30) == 10000 && std::abs(r.s->knob(Knob::SliderFreq, 15) - std::sqrt(40 * 10000.)) < .1);
+    CHECK(std::abs(r.s->knob(Knob::SliderGain, 0) - 6) < .01 && std::abs(r.s->knob(Knob::SliderGain, 30)) < .01);
     for (const auto& p : r.s->reverbs()) CHECK(r.s->loadReverb(p.name) && r.s->knob(Knob::ReverbOn) == 1);
 }
 TEST("session", "meters and the song shape show the real sound") {

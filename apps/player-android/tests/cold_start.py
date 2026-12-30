@@ -8,17 +8,15 @@ def adb(*a):
     return subprocess.run(["adb", *a], capture_output=True, timeout=60).stdout
 
 def lit():
-    """Part of the screen's upper middle (the badge) that is not near black."""
+    """Rows of the left rail with its cyan light in them. Nothing else on the phone has a light there."""
     b = adb("exec-out", "screencap")
     w, h = struct.unpack("<II", b[:8])
     head = len(b) - w * h * 4
-    n = got = 0
-    for y in range(h * 4 // 100, h * 12 // 100, 6):
-        for x in range(w * 42 // 100, w * 58 // 100, 6):
-            r, g, bl = b[head + (y * w + x) * 4:][:3]
-            n += 1
-            got += max(r, g, bl) > 30  # low, as a tip on the first start dims what is behind it
-    return got / n
+    rows = range(h * 38 // 100, h * 52 // 100, 8)
+    def cyan(y):
+        line = b[head + y * w * 4:head + (y * w + w // 10) * 4]
+        return any(min(line[x + 1], line[x + 2]) > line[x] + 40 for x in range(0, len(line), 4))
+    return sum(map(cyan, rows)) / len(rows)
 
 for i in range(3):
     adb("shell", "am", "force-stop", package)
@@ -29,7 +27,7 @@ for i in range(3):
     window = next((l.split()[-1] for l in said.splitlines() if "TotalTime" in l), "?")
     while True:
         asked = time.monotonic()
-        if lit() > .25 or asked - t > 40:
+        if lit() > .8 or asked - t > 40:
             break
     took = f"{asked - t:.1f} s" if asked - t <= 40 else "never in 40 s"
     print(f"MEASURE cold start {i + 1}: window {window} ms, picture on the glass at most {took} after the start", flush=True)

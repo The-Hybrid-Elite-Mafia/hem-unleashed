@@ -34,6 +34,9 @@ object Icons {
     val likeOff = line("likeOff", THUMB)
     val dislike = solid("dislike", THUMB_DOWN)
     val dislikeOff = line("dislikeOff", THUMB_DOWN)
+    private const val HEART = "M12 21C7 17.500 3 13.500 3 8.700A5 5 0 0 1 12 6a5 5 0 0 1 9 2.700C21 13.500 17 17.500 12 21z"
+    val heart = solid("heart", HEART)
+    val brokenHeart = solid("brokenHeart", "M10.600 20C6.500 17 3 13.300 3 8.700A5 5 0 0 1 10.300 4.300L8.800 8.800l3.200 3-2 4.200zM12.600 20.500C17.200 17.200 21 13.400 21 8.700A5 5 0 0 0 12.400 5.400L11.200 8.200l3.300 3.200-2.300 4.700z")
     val lyrics = line("lyrics", "M4 6h16M4 11h11M4 16h14M4 21h8")
     val close = line("close", "M5 5l14 14M19 5L5 19")
     val back = line("back", "M15 5l-7 7 7 7")

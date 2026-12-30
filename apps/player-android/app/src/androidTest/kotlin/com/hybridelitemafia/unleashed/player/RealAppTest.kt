@@ -361,6 +361,22 @@ class RealAppTest {
         val was = Core.opt("phone.unplug")
         tap("Pause when headphones come out"); until("the found setting") { Core.opt("phone.unplug") != was }
         rule.runOnUiThread { Core.setSetting("phone.unplug", was) }
+        // The volume pop-up turns the phone, and asks before a big jump.
+        val sound = app.getSystemService(android.media.AudioManager::class.java)!!; val most = sound.getStreamMaxVolume(3)
+        fun loud() = Math.round(sound.getStreamVolume(3) * 100f / most)
+        val level = sound.getStreamVolume(3)
+        sound.setStreamVolume(3, Math.round(most * .2f), 0)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } // from the search back to the menu
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Volume")); tap("Volume"); shot("22-volume")
+        tap("30%"); until("30 percent") { loud() in 27..34 }
+        tap("100%"); sees("big jump"); assertTrue(loud() in 27..34); tap("Turn it up"); until("all of it") { loud() == 100 }
+        sound.setStreamVolume(3, level, 0)
+        // Hearts in place of thumbs.
+        rule.runOnUiThread { Core.setSetting("look.rate", "3"); Core.pause() }
+        until("hearts") { Core.opt("look.rate") == "3" }
+        for (i in 1..4) { rule.runOnUiThread { if (rule.activity.onBackPressedDispatcher.hasEnabledCallbacks()) rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        tap("Like", true); until("the like") { Core.song?.liked == 1 }; shot("23-hearts"); tap("Like", true); until("no like") { Core.song?.liked == 0 }
+        rule.runOnUiThread { Core.setSetting("look.rate", "0") }
         // The widget's words and side buttons follow the settings.
         rule.runOnUiThread { Core.setSetting("widget.keys", "2"); Core.setSetting("widget.artist", "0"); Core.setSetting("widget.letters", "3"); Core.setSetting("widget.corner", "2") }
         until("the settings") { Core.opt("widget.keys") == "2" && Core.opt("widget.artist") == "0" && Core.opt("widget.corner") == "2" }
@@ -396,6 +412,9 @@ class RealAppTest {
         until("the color to be kept") { Core.get("band.colors") == "0:00FF00" }; shot("21-band-colored")
         tap("Menu for band 1", true); tap("Color"); tap("Standard"); until("our color again") { Core.get("band.colors").isEmpty() }
         if (!bands) { rule.onAllNodesWithContentDescription("Equalizer menu").onFirst().performSemanticsAction(SemanticsActions.OnClick); tap("Use sliders") }
+        rule.onAllNodesWithContentDescription("Equalizer menu").onFirst().performSemanticsAction(SemanticsActions.OnClick); tap("Lowest and highest slider")
+        rule.onNode(hasContentDescription("Lowest slider in Hz")).performTextReplacement("50"); rule.onNode(hasContentDescription("Highest slider in Hz")).performTextReplacement("12000"); hideKeys(); tap("Set")
+        until("the new ends") { Tone(Native.ask(Do.Knobs)).sliders.let { it.first().first == 50.0 && it.last().first == 12000.0 } }
     }
 
     @Test fun f_song_details_headphones_car_and_delete() {

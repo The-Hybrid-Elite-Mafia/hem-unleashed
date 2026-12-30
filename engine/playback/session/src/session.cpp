@@ -778,6 +778,16 @@ dsp::Settings Session::sound() const {
 void Session::setSound(const dsp::Settings& s) { p_->setTone(s); }
 
 namespace {
+// The sliders of `s` take the place of the old curve as closely as they can.
+void keepShape(const dsp::Settings& old, dsp::Settings& s) {
+    for (size_t i = 0; i < size_t(s.graphicCount); ++i) {
+        const double x = std::log2(s.graphicFreq[i]);
+        size_t j = 0;
+        while (j + 2 < size_t(old.graphicCount) && std::log2(old.graphicFreq[j + 1]) < x) ++j;
+        const double a = std::log2(old.graphicFreq[j]), c = std::log2(old.graphicFreq[j + 1]);
+        s.graphicGain[i] = std::lerp(old.graphicGain[j], old.graphicGain[j + 1], std::clamp((x - a) / (c - a), 0.0, 1.0));
+    }
+}
 // Reads or writes one control. `set` null = read.
 double touch(dsp::Settings& s, Knob k, int at, const double* set) {
     const auto num = [&](double& x) { if (set) x = *set; return x; };
@@ -829,16 +839,9 @@ double touch(dsp::Settings& s, Knob k, int at, const double* set) {
         case Knob::HiResBlock: return pick(s.hiResBlockSize, 16384);
         case Knob::Sliders:
             if (set && std::isfinite(*set) && int(*set) != s.graphicCount) {
-                // The new sliders take the place of the old curve as closely as they can.
                 const dsp::Settings old = s;
                 dsp::setGraphicLayout(s, std::clamp(int(*set), dsp::kMinGraphicBands, dsp::kMaxGraphicBands));
-                for (size_t i = 0; i < size_t(s.graphicCount); ++i) {
-                    const double x = std::log2(s.graphicFreq[i]);
-                    size_t j = 0;
-                    while (j + 2 < size_t(old.graphicCount) && std::log2(old.graphicFreq[j + 1]) < x) ++j;
-                    const double a = std::log2(old.graphicFreq[j]), c = std::log2(old.graphicFreq[j + 1]);
-                    s.graphicGain[i] = std::lerp(old.graphicGain[j], old.graphicGain[j + 1], std::clamp((x - a) / (c - a), 0.0, 1.0));
-                }
+                keepShape(old, s);
             }
             return s.graphicCount;
         case Knob::SliderFreq: return slider ? num(s.graphicFreq[b]) : 0;
@@ -862,6 +865,16 @@ void Session::turn(Knob k, double v, int at) {
     auto s = sound();
     touch(s, k, at, &v);
     p_->setTone(s);
+}
+bool Session::spreadSliders(double low, double high) {
+    if (!std::isfinite(low) || !std::isfinite(high) || low < 10 || high > 24000 || high < low * 4) return false;
+    auto s = sound();
+    const dsp::Settings old = s;
+    const int n = s.graphicCount;
+    for (int i = 0; i < n; ++i) s.graphicFreq[size_t(i)] = i == n - 1 ? high : low * std::pow(high / low, double(i) / (n - 1));
+    keepShape(old, s);
+    p_->setTone(s);
+    return true;
 }
 int Session::addBand() {
     auto s = sound();

@@ -71,7 +71,7 @@ fun BackupPlace(x: Screens, open: () -> Unit) = Page("Backup", { x.back() }, Tab
 
 /** What the buttons under the play button can be. */
 val PlayerKeys = linkedMapOf("sleep" to "Sleep", "repeat" to "Repeat", "shuffle" to "Shuffle", "lyrics" to "Lyrics", "queue" to "Queue", "playlist" to "Add to a playlist",
-    "mark" to "Bookmark this place", "speed" to "Speed", "back" to "Back 10 seconds", "forward" to "Forward 10 seconds", "details" to "Song details", "share" to "Share", "check" to "Check the sound")
+    "mark" to "Bookmark this place", "speed" to "Speed", "back" to "Back 10 seconds", "forward" to "Forward 10 seconds", "details" to "Song details", "share" to "Share", "check" to "Check the sound", "volume" to "Volume")
 
 fun Screens.speedMenu() = menu("Speed", "The pitch stays the same", *listOf(50, 75, 90, 100, 110, 125, 150, 175, 200).map { v -> Choice(if (v == 100) "Normal" else "%.2f times".format(v / 100f), on = v == Core.num("play.tempo")) { Core.setSetting("play.tempo", "$v") } }.toTypedArray())
 
@@ -89,6 +89,7 @@ fun Screens.playerKeys(): List<PlayerKey> {
         "back" -> PlayerKey("- 10 s") { Core.skip(-10_000) }
         "forward" -> PlayerKey("+ 10 s") { Core.skip(10_000) }
         "details" -> PlayerKey("Details") { if (s != null && !s.stream) go(Place.Tags(listOf(s))) }
+        "volume" -> PlayerKey("Volume") { volume() }
         "share" -> PlayerKey("Share") { if (s != null) host.share(listOf(s)) }
         else -> PlayerKey("Check") { if (s != null && !s.stream) go(Place.Check(s)) }
     } }

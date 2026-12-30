@@ -139,6 +139,14 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
             if (!t.on(K.Parametric)) add(Choice("Number of sliders", "Now ${t.sliders.size}. The shape is kept") {
                 show(Over.Menu("Sliders", choices = listOf(5, 10, 12, 15, 16, 24, 31, 32).map { n -> Choice("$n", on = n == t.sliders.size) { turn(K.Sliders, n.toDouble()) } }))
             })
+            if (!t.on(K.Parametric)) add(Choice("Lowest and highest slider", "Now ${freq(t.sliders.first().first)} to ${freq(t.sliders.last().first)}. The others spread evenly between, and the shape is kept") {
+                fun n(v: Double) = "%.1f".format(java.util.Locale.US, v).removeSuffix(".0")
+                show(Over.Ask("Lowest slider in Hz", n(t.sliders.first().first), number = true, ok = "Set", second = "Highest slider in Hz", secondStart = n(t.sliders.last().first)) { a, b ->
+                    val low = a.replace(',', '.').toDoubleOrNull(); val high = b.replace(',', '.').toDoubleOrNull()
+                    if (low == null || high == null || !Native.ask(Do.Spread, Pack().d(low).d(high)).flag()) Core.message = "Pick 10 to 24000 Hz, at least two octaves apart"
+                    read()
+                })
+            })
             add(Choice("Set everything flat") { if (t.on(K.Parametric)) t.bands.indices.forEach { turn(K.BandGain, 0.0, it) } else t.sliders.indices.forEach { turn(K.SliderGain, 0.0, it) }; turn(K.Preamp, 0.0) })
             add(Choice("Keep overlapping bands from getting too loud", on = t.on(K.SmoothEq)) { flip(K.SmoothEq) })
             add(Choice("Ease bass and treble near full volume", on = t.on(K.SmoothTone)) { flip(K.SmoothTone) })

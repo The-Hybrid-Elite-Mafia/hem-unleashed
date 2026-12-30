@@ -33,6 +33,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.Callable
+import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -82,18 +83,25 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
         var chip = true
         private fun keep(b: Bitmap): Bitmap = if (chip) b.copy(Bitmap.Config.HARDWARE, false)?.also { b.recycle() } ?: b else b
         /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
-        fun part(r: Resources, id: Int, k: Float, unit: Float): Part {
+        fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(keep(b).asImageBitmap(), size) }
+        private fun read(r: Resources, id: Int, k: Float, unit: Float): Pair<Bitmap, Float> {
             val o = BitmapFactory.Options()
             val want = min(1f, unit) // the art is stored as a 1440 wide phone shows it
             o.inSampleSize = if (want < .5f) 2 else 1
             o.inScaled = true; o.inDensity = 10_000; o.inTargetDensity = (10_000 * min(1f, want * o.inSampleSize)).roundToInt()
-            val b = BitmapFactory.decodeResource(r, id, o)
-            return Part(keep(b).asImageBitmap(), k * want)
+            return BitmapFactory.decodeResource(r, id, o) to k * want
+        }
+        private var early: Pair<Float, Future<Pair<Bitmap, Float>>>? = null
+        /** The frame is the biggest picture. Reading it can start with the app, before the screen has a size, when the guess is right. */
+        fun begin(r: Resources) {
+            val m = r.displayMetrics; val unit = min(min(m.widthPixels, m.heightPixels).toFloat(), 480 * m.densityDpi / 160f) / 1440
+            synchronized(this) { early = unit to Readers.submit(Callable { read(r, R.drawable.armor_frame, 1f, unit) }) }
         }
         /** The frame for this screen, as four pictures around an empty middle. */
         fun frame(r: Resources, f: Fit): FrameArt {
-            val art = part(r, R.drawable.armor_frame, 1f, f.unit).let { it.image.asAndroidBitmap() to it.k }
-            val whole = if (chip) art.first.copy(Bitmap.Config.ARGB_8888, false).also { art.first.recycle() } else art.first
+            val begun = synchronized(this) { early.also { early = null } }
+            val art = if (begun?.first == f.unit) begun.second.get() else read(r, R.drawable.armor_frame, 1f, f.unit)
+            val whole = art.first
             fun cut(x: Int, y: Int, w: Int, h: Int): ImageBitmap {
                 val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(b)

@@ -69,8 +69,12 @@ object Dac {
         Core.scope.launch { Core.dacChanged() }
     }
 
+    @Volatile private var turner: VolumeProvider? = null
+    /** The DAC's volume, 0 to 1. Null when the phone's own volume is the one that counts. */
+    fun level(): Float? = turner?.takeIf { now != null }?.let { it.currentVolume / STEPS.toFloat() }
+    fun level(to: Float) { turner?.onSetVolumeTo(Math.round(to * STEPS)) }
     /** The phone's volume keys turn the DAC while we hold it. */
-    fun volume(c: Context, d: Held) = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, STEPS, step(c, d.name)) {
+    fun volume(c: Context, d: Held): VolumeProvider = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, STEPS, step(c, d.name)) {
         override fun onAdjustVolume(direction: Int) { if (direction != 0) onSetVolumeTo(currentVolume + direction) }
         override fun onSetVolumeTo(volume: Int) {
             val v = volume.coerceIn(0, STEPS)
@@ -78,7 +82,7 @@ object Dac {
             saved(c).edit().putInt(d.name, v).apply()
             Core.go { Core.io { Native.ask(Do.DacVolume, Pack().d(db(v))) } }
         }
-    }
+    }.also { turner = it }
 
     // Paused for a while: other apps may want it.
     private var rest: Job? = null

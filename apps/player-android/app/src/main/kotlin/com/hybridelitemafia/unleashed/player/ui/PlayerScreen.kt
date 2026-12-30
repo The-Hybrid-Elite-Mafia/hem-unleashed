@@ -33,7 +33,7 @@ data class PlayerState(
     val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
     val keys: List<PlayerKey>? = null, // null: sleep, repeat and shuffle
-    val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", // rate: 0 thumbs, 1 five stars, 2 nothing
+    val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", // rate: 0 thumbs, 1 five stars, 2 nothing, 3 hearts
 )
 
 /** What the player screen can ask for. */
@@ -115,10 +115,10 @@ private fun Controls(p: PlayerState, act: PlayerActions) {
                 }
             }
         }
-        if (p.rateStyle == 0) {
-            RoundKey(Icons.dislike, "Dislike", { act.rate(if (p.rate == Rate.Dislike) Rate.None else Rate.Dislike) }, lit = p.rate == Rate.Dislike, tint = s.warm)
+        if (p.rateStyle == 0 || p.rateStyle == 3) {
+            RoundKey(if (p.rateStyle == 3) Icons.brokenHeart else Icons.dislike, "Dislike", { act.rate(if (p.rate == Rate.Dislike) Rate.None else Rate.Dislike) }, lit = p.rate == Rate.Dislike, tint = s.warm)
             Spacer(Modifier.width(9.u))
-            RoundKey(Icons.like, "Like", { act.rate(if (p.rate == Rate.Like) Rate.None else Rate.Like) }, lit = p.rate == Rate.Like)
+            RoundKey(if (p.rateStyle == 3) Icons.heart else Icons.like, "Like", { act.rate(if (p.rate == Rate.Like) Rate.None else Rate.Like) }, lit = p.rate == Rate.Like)
         }
     }
     val a = LocalArmor.current

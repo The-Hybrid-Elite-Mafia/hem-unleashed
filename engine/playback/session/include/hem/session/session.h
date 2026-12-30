@@ -124,6 +124,8 @@ public:
     void turn(Knob, double value, int at = 0);
     int addBand();              // -1 = no more room
     void removeBand(int);
+    /// The lowest and the highest slider in Hz, the others evenly by pitch between them. The shape is kept. False: not 10 to 24000, or under two octaves apart.
+    bool spreadSliders(double low, double high);
     std::vector<dsp::Preset> presets() const;  // built-in ones first
     int builtIns() const;
     std::string preset() const;

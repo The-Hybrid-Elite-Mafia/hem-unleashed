@@ -182,11 +182,11 @@ class PlayerService : MediaBrowserService() {
     private fun button(icon: Int, title: String, what: String, n: Int = 0) = Notification.Action.Builder(Icon.createWithResource(this, icon), title, press(this, what, n)).build()
     /** The two buttons the listener picked: number, name, picture. */
     private fun extras(): List<Triple<Int, String, Int>> = listOf("note.one", "note.two").map(Core::num).distinct().mapNotNull { n ->
-        val s = Core.song
+        val s = Core.song; val hearts = Core.num("look.rate") == 3
         when (n) {
             1 -> Triple(n, "Close", R.drawable.ic_close)
-            2 -> if (s?.liked == 1) Triple(n, "Remove the like", R.drawable.ic_like) else Triple(n, "Like", R.drawable.ic_like_off)
-            3 -> if (s?.liked == -1) Triple(n, "Remove the dislike", R.drawable.ic_dislike) else Triple(n, "Dislike", R.drawable.ic_dislike_off)
+            2 -> if (s?.liked == 1) Triple(n, "Remove the like", if (hearts) R.drawable.ic_heart else R.drawable.ic_like) else Triple(n, "Like", if (hearts) R.drawable.ic_heart_off else R.drawable.ic_like_off)
+            3 -> if (s?.liked == -1) Triple(n, "Remove the dislike", if (hearts) R.drawable.ic_heart_broken else R.drawable.ic_dislike) else Triple(n, "Dislike", if (hearts) R.drawable.ic_heart_broken_off else R.drawable.ic_dislike_off)
             4 -> Triple(n, "Repeat: ${Core.now.repeat.title}", R.drawable.ic_repeat)
             5 -> Triple(n, "Shuffle: ${Core.now.shuffle.title}", R.drawable.ic_shuffle)
             6 -> Triple(n, "Back 10 seconds", R.drawable.ic_back10)

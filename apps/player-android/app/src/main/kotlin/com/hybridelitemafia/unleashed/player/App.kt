@@ -515,6 +515,7 @@ private fun ColumnScope.MenuList(x: Screens) {
         item { MenuRow("Buttons on the player", "Pick up to four") { x.go(Place.Keys) } }
         items(pages) { p -> MenuRow(p) { x.go(Place.Settings(p)) } }
         item { MenuRow("Show the tips again", "What is not plain to see, once on each page") { x.tipsAgain() } }
+        item { MenuRow("Volume", "Of the phone, or of a USB DAC we play on") { x.volume() } }
         item { MenuRow("What the sound goes through", "File, engine, driver and device, live") { x.audioInfo() } }
         item { MenuRow("Backup", "Save your lists, likes, sound and settings in one file, or bring them back") { x.go(Place.Backup) } }
         item { MenuRow("Save your play counts", "As a table for a spreadsheet: every song, how often, when last, likes and stars") { x.host.saveStats() } }

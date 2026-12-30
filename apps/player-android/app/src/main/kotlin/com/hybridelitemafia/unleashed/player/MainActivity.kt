@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.hybridelitemafia.unleashed.player.ui.Armor.begin(resources)
         Core.start(this)
         setContent { App(this) }
         if (savedInstanceState == null) heard(intent)

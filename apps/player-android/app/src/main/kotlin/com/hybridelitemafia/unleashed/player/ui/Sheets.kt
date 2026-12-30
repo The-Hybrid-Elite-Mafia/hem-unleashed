@@ -28,6 +28,8 @@ sealed class Over {
     class Ask(val title: String, val start: String = "", val number: Boolean = false, val ok: String = "Save", val second: String? = null, val secondStart: String = "", val done: (String, String) -> Unit) : Over()
     /** Pick any color. done(null) means back to our own. */
     class Paint(val title: String, val start: Color, val standard: Color, val done: (Color?) -> Unit) : Over()
+    /** Anything else in a pop-up. */
+    class Own(val title: String, val body: @Composable ColumnScope.(close: () -> Unit) -> Unit) : Over()
     class Facts(val title: String, val buttons: List<Pair<String, () -> Unit>> = emptyList(), val facts: () -> List<Pair<String, String>>) : Over()
 }
 
@@ -71,6 +73,7 @@ fun Overlay(o: Over, close: () -> Unit) {
                         Push(o.ok, done, Modifier.weight(1f), Look.Filled)
                     }
                 }
+                is Over.Own -> { Head(o.title, ""); o.body(this, close) }
                 is Over.Paint -> {
                     Head(o.title, "")
                     fun parts(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
