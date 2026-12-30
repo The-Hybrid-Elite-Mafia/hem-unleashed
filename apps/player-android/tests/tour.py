@@ -45,7 +45,7 @@ time.sleep(2)
 if "No more tips" in words(): # shown once, so the timing before this may have used it up
     tap("No more tips")
 # Each page, and something on it that only the engine or its database can fill in.
-for page, proof in (("Library", "All songs"), ("EQ", "Preamp"), ("Search", None), ("Menu", "Fades and gaps")):
+for page, proof in (("Library", "All Songs"), ("EQ", "Preamp"), ("Search", None), ("Menu", "Headphone corrections")):
     tap(page)
     time.sleep(2)
     if "No more tips" in words():
