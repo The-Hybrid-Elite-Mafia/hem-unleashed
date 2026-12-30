@@ -34,6 +34,8 @@ android {
     // A finished app leaves out the code and pictures nothing uses, and starts faster for it. What the engine calls by name is marked @Keep.
     buildTypes { getByName("release") { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }
     buildTypes { create("measure") { initWith(getByName("release")); signingConfig = signingConfigs.getByName("debug"); matchingFallbacks += "release" } }
+    // For the owner to try on a real phone. Has its own name and place, so the finished app can go beside it later. Signed with a throwaway key, never for release.
+    buildTypes { create("tryout") { initWith(getByName("measure")); applicationIdSuffix = ".tryout"; versionNameSuffix = " test"; matchingFallbacks += "release" } }
     ndkVersion = "29.0.14206865"
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1+" } }

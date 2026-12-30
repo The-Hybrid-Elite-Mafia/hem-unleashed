@@ -529,7 +529,7 @@ private fun ColumnScope.MenuList(x: Screens) {
         item { MenuRow("Save your play counts", "As a table for a spreadsheet: every song, how often, when last, likes and stars") { x.host.saveStats() } }
         item { MenuRow("Headphone button history", "What your headphones sent, and what the player did") { x.over = Over.Facts("Headphone button history") { Buttons.lines() } } }
         item { MenuRow("Clear play counts and history") { x.menu("Clear play counts and history?", "Likes and stars stay", Choice("Clear them", alarm = true) { Core.change(Do.ResetStats, Pack(), "Cleared") }) } }
-        item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later, for the code", "Artwork" to "Copyright 2026 Hybrid Elite Mafia, all rights reserved",
+        item { MenuRow("About", "HEM Unleashed ${BuildConfig.VERSION_NAME}") { x.over = Over.Facts("HEM Unleashed") { listOf("Version" to BuildConfig.VERSION_NAME, "Last start" to com.hybridelitemafia.unleashed.player.ui.Armor.startedMs.let { if (it in 1..60_000) "%.2f seconds to the first picture".format(it / 1000.0) else "Not measured, the app was already running" }, "Made by" to "Hybrid Elite Mafia", "License" to "GPL, version 3 or later, for the code", "Artwork" to "Copyright 2026 Hybrid Elite Mafia, all rights reserved",
             "Built with" to "FFmpeg, TagLib, soxr, libopenmpt, SQLite, Kotlin, Jetpack Compose, and the Saira letters") } } }
     }
 }

@@ -91,6 +91,8 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
         internal fun keep(b: ImageBitmap): ImageBitmap = if (chip) b.asAndroidBitmap().copy(Bitmap.Config.HARDWARE, false)?.asImageBitmap() ?: b else b // the old one may still be on its way to the screen, so it is let go, not thrown out
         /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
         fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(b, size) }
+        /** How long this start took until the first picture was drawn. 0: not yet, or the app was already running without a screen. */
+        var startedMs = 0L; internal set
         internal var note = "" // where the time of the frame went
         private fun read(r: Resources, id: Int, k: Float, unit: Float): Pair<Bitmap, Float> {
             val o = BitmapFactory.Options()
@@ -190,7 +192,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
             withContext(Dispatchers.IO) { val t = SystemClock.elapsedRealtime(); a.frame.toChip(); a.parts.toChip(); Log.i("HEM", "start: to the chip later, ${SystemClock.elapsedRealtime() - t} ms") }
         }
         Canvas(Modifier.fillMaxSize()) {
-            if (!drawnOnce) { drawnOnce = true; Log.i("HEM", "start: first drawn ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the app") }
+            if (!drawnOnce) { drawnOnce = true; Armor.startedMs = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(); Log.i("HEM", "start: first drawn ${Armor.startedMs} ms after the app") }
             val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())
             drawRect(Plate, o + Offset(f.side.toFloat(), f.topHeight.toFloat()), Size((f.fit.width - 2 * f.side).toFloat(), f.middle.toFloat()))
             drawImage(f.top, o)
