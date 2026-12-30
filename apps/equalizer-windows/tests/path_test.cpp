@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <audioclient.h>
+#include <audioclientactivationparams.h>
 #include <endpointvolume.h>
 #include <ksmedia.h>
 #include <mmdeviceapi.h>
@@ -28,6 +29,13 @@ static void check(bool ok, const char* what, double got = 0) { std::printf("%s  
 static void must(HRESULT h, const char* what) { if (FAILED(h)) { std::printf("FAIL  %s: %08lX\n", what, (unsigned long)h); std::fflush(stdout); std::exit(2); } }
 static double now() { LARGE_INTEGER f, t; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t); return double(t.QuadPart) / double(f.QuadPart); }
 
+// Windows' other way to listen: to programs instead of to a device. Here: to this test itself.
+struct Got final : IActivateAudioInterfaceCompletionHandler, IAgileObject {
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr); ComPtr<IAudioClient> c; HRESULT h = E_FAIL;
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; } ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID i, void** o) override { if (i == __uuidof(IUnknown) || i == __uuidof(IActivateAudioInterfaceCompletionHandler)) *o = static_cast<IActivateAudioInterfaceCompletionHandler*>(this); else if (i == __uuidof(IAgileObject)) *o = static_cast<IAgileObject*>(this); else { *o = nullptr; return E_NOINTERFACE; } return S_OK; }
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation* op) override { HRESULT r = E_FAIL; ComPtr<IUnknown> u; h = op->GetActivateResult(&r, &u); if (SUCCEEDED(h)) h = r; if (SUCCEEDED(h)) h = u.As(&c); SetEvent(done); return S_OK; }
+};
 struct Open { ComPtr<IAudioClient> c; HANDLE wake; int ch; double rate; UINT32 size; };
 static Open open(const std::wstring& id, DWORD how = 0) {
     ComPtr<IMMDeviceEnumerator> l; ComPtr<IMMDevice> d; Open o; WAVEFORMATEX* f;
@@ -38,15 +46,23 @@ static Open open(const std::wstring& id, DWORD how = 0) {
     o.wake = CreateEventW(nullptr, FALSE, FALSE, nullptr); must(o.c->SetEventHandle(o.wake), "event"); must(o.c->GetBufferSize(&o.size), "size");
     return o;
 }
+static Open byProgram() {
+    static Got got; ResetEvent(got.done); AUDIOCLIENT_ACTIVATION_PARAMS a{}; a.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK; a.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId(); a.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+    PROPVARIANT v{}; v.vt = VT_BLOB; v.blob.cbSize = sizeof a; v.blob.pBlobData = reinterpret_cast<BYTE*>(&a); ComPtr<IActivateAudioInterfaceAsyncOperation> op;
+    must(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &v, &got, &op), "by program"); WaitForSingleObject(got.done, 5000); must(got.h, "by program");
+    WAVEFORMATEX f{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0}; Open o; o.c = got.c; o.ch = 2; o.rate = 48000; must(o.c->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, &f, nullptr), "by program, start");
+    o.wake = CreateEventW(nullptr, FALSE, FALSE, nullptr); must(o.c->SetEventHandle(o.wake), "event"); o.size = 0; return o;
+}
+static bool inHand = false;  // time sound by when a program gets it, not by when Windows says it plays
 struct Heard { std::vector<float> x; std::vector<double> at; double rate = 0; int lost = 0; };  // at: when each sample was caught
 
 // Plays wave(sample number, rate) like any music program would, and records what Windows hands to the stand-in speakers.
 static Heard listen(const std::wstring& playId, const std::wstring& recId, double seconds, const std::function<float(long, double)>& wave, const std::function<void(long, int, double)>& handed = {}, DWORD how = AUDCLNT_STREAMFLAGS_LOOPBACK) {
     Heard h; bool stop = false; HANDLE set = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::thread rec([&] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED); { Open o = open(recId, how); ComPtr<IAudioCaptureClient> c; must(o.c->GetService(IID_PPV_ARGS(&c)), "capture"); h.rate = o.rate; h.x.reserve(size_t(o.rate * (seconds + 3))); h.at.reserve(h.x.capacity()); must(o.c->Start(), "start"); SetEvent(set); bool first = true;
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED); { Open o = recId.empty() ? byProgram() : open(recId, how); ComPtr<IAudioCaptureClient> c; must(o.c->GetService(IID_PPV_ARGS(&c)), "capture"); h.rate = o.rate; h.x.reserve(size_t(o.rate * (seconds + 3))); h.at.reserve(h.x.capacity()); must(o.c->Start(), "start"); SetEvent(set); bool first = true;
         while (!stop) { WaitForSingleObject(o.wake, 100); BYTE* p; UINT32 n; DWORD say; UINT64 q;
-            while (c->GetBuffer(&p, &n, &say, nullptr, &q) == S_OK) { if ((say & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && !first) ++h.lost; first = false; for (UINT32 i = 0; i < n; ++i) { h.x.push_back(say & AUDCLNT_BUFFERFLAGS_SILENT ? 0.f : ((float*)p)[i * o.ch]); h.at.push_back(q / 1e7 + i / o.rate); } c->ReleaseBuffer(n); } }
+            while (c->GetBuffer(&p, &n, &say, nullptr, &q) == S_OK) { const double t = now(); if ((say & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && !first) ++h.lost; first = false; for (UINT32 i = 0; i < n; ++i) { h.x.push_back(say & AUDCLNT_BUFFERFLAGS_SILENT ? 0.f : ((float*)p)[i * o.ch]); h.at.push_back(inHand ? t : q / 1e7 + i / o.rate); } c->ReleaseBuffer(n); } }
         o.c->Stop(); } CoUninitialize();
     });
     WaitForSingleObject(set, 5000); Sleep(200);
@@ -68,18 +84,23 @@ static Delay delay(const std::wstring& play, const std::wstring& rec, DWORD how 
     std::sort(d.begin(), d.end()); if (d.empty()) return {0, 0, 0, 0};
     return {d[d.size() / 2], d.front(), d.back(), int(d.size())};
 }
-static double level(const std::vector<float>& x, double rate, double hz) {  // the loudness of one pitch in the middle of the recording, dB
-    const size_t from = x.size() / 3, n = x.size() / 3; double a = 0, b = 0; for (size_t i = 0; i < n; ++i) { const double w = 2 * 3.14159265358979 * hz * i / rate, hann = 1 - std::cos(2 * 3.14159265358979 * i / n); a += x[from + i] * hann * std::cos(w); b += x[from + i] * hann * std::sin(w); }
-    return 20 * std::log10(2 * std::hypot(a, b) / n + 1e-9);
+static double level(const std::vector<float>& x) {  // loudness of the middle third, dB of a sine's top
+    const size_t from = x.size() / 3, n = x.size() / 3; double e = 0; for (size_t i = 0; i < n; ++i) e += double(x[from + i]) * x[from + i];
+    return 10 * std::log10(2 * e / double(n) + 1e-12);
+}
+static double wobble(const Heard& h, double hz) {  // how far the pitch strays, in cents (100 cents = one piano key), from the time 50 waves take
+    std::vector<double> up; for (size_t i = size_t(h.rate * 2) + 1; i + size_t(h.rate) < h.x.size(); ++i) if (h.x[i - 1] < 0 && h.x[i] >= 0) up.push_back(double(i) - h.x[i] / (h.x[i] - h.x[i - 1]));
+    double most = 0; for (size_t i = 50; i < up.size(); i += 25) most = std::max(most, std::fabs(1200 * std::log2(50 * h.rate / hz / (up[i] - up[i - 50])))); return most;
 }
 static auto tone(double hz, double loud = .1) { return [=](long n, double r) { return float(loud * std::sin(2 * 3.14159265358979 * hz * n / r)); }; }
 static int breaks(const Heard& h, double hz) {
-    if (level(h.x, h.rate, hz) < -23) return -1;  // the tone is not even there  // places where a steady tone is torn: a sine always follows from its last two samples
+    if (level(h.x) < -23) return -1;  // the tone is not even there  // places where a steady tone is torn: a sine always follows from its last two samples
     const double c = 2 * std::cos(2 * 3.14159265358979 * hz / h.rate); int n = 0; long last = -100000; const long a = long(h.rate), b = long(h.x.size() - h.rate);
     for (long i = a; i < b; ++i) if (std::fabs(h.x[i] - c * h.x[i - 1] + h.x[i - 2]) > .004 && i - last > h.rate / 100) { ++n; last = i; }
     return n;
 }
 
+static ComPtr<IAudioEndpointVolume> volumeOf(const std::wstring& id) { ComPtr<IMMDeviceEnumerator> l; ComPtr<IMMDevice> d; ComPtr<IAudioEndpointVolume> v; must(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&l)), "list"); must(l->GetDevice(id.c_str(), &d), "device"); must(d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)v.GetAddressOf()), "volume"); return v; }
 static std::wstring exe;
 struct App { PROCESS_INFORMATION p{}; };
 static App begin(const wchar_t* how, bool wait = true) {
@@ -107,7 +128,9 @@ int wmain(int argc, wchar_t** argv) {
 
     std::puts("\n== delay");
     const auto plain = delay(speakers, exit); std::printf("straight to the speakers: %.1f ms (%.1f to %.1f, %d of 40 clicks)\n", plain.middle, plain.low, plain.high, plain.found);
-    { const auto c = delay(cable.id, cable.id); std::printf("into the cable alone:     %.1f ms (%.1f to %.1f, %d)\n", c.middle, c.low, c.high, c.found); const auto o = delay(cable.id, cableOut(), 0); std::printf("out of the cable's exit:  %.1f ms (%.1f to %.1f, %d)\n", o.middle, o.low, o.high, o.found); }
+    inHand = true; for (int k = 0; k < 4; ++k) { const auto d = k == 0 ? delay(speakers, speakers) : k == 1 ? delay(cable.id, cable.id) : k == 2 ? delay(cable.id, cableOut(), 0) : delay(cable.id, L"");
+        const char* n[] = {"speakers, listening to the device", "cable, listening to what goes in", "cable, listening at its exit", "cable, listening to programs"}; std::printf("in our hands after: %5.1f ms (%.1f to %.1f, %d)  %s\n", d.middle, d.low, d.high, d.found, n[k]); }
+    inHand = false;
     auto a = begin(L"flat"); check(allAt(cable.id), "everything goes to the cable"); check(owing() && !onceLine().empty(), "the way back is written down");
     Sleep(1500);
     quit(a); alone(); a = begin(L"flat exit"); Sleep(1500);
@@ -117,27 +140,29 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("ADDED DELAY: %.1f ms\n", ours.middle - plain.middle); check(plain.found >= 36 && ours.found >= 36, "clicks found", ours.found);
 
     std::puts("\n== steady sound, 20 s");
-    { const auto d = listen(speakers, exit, 20, tone(1000)); const int n = breaks(d, 1000); std::printf("straight: %d breaks, %d lost by the recorder\n", n, d.lost); check(n >= 0, "tone heard", n); }
-    { const auto d = listen(cable.id, exit, 20, tone(1000)); const int n = breaks(d, 1000); std::printf("through the equalizer: %d breaks, %d lost by the recorder\n", n, d.lost); check(n >= 0, "tone heard", n); }
+    { const auto d = listen(speakers, exit, 20, tone(1000)); const int n = breaks(d, 1000); std::printf("straight: %d breaks, %d lost by the recorder, pitch strays %.2f cents\n", n, d.lost, wobble(d, 1000)); check(n >= 0, "tone heard", n); }
+    { const auto d = listen(cable.id, exit, 20, tone(1000)); const int n = breaks(d, 1000); const double w = wobble(d, 1000); std::printf("through the equalizer: %d breaks, %d lost by the recorder, pitch strays %.2f cents\n", n, d.lost, w); check(w < 4, "pitch stays put, cents", w); check(n >= 0, "tone heard", n); }
 
     std::puts("\n== the curve");
     const double hz[] = {62.5, 250, 1000, 8000}; double straight[4], flat[4];
-    for (int i = 0; i < 4; ++i) { auto h = listen(speakers, exit, 3, tone(hz[i])); straight[i] = level(h.x, h.rate, hz[i]); h = listen(cable.id, exit, 3, tone(hz[i])); flat[i] = level(h.x, h.rate, hz[i]); }
+    for (int i = 0; i < 4; ++i) { auto h = listen(speakers, exit, 3, tone(hz[i])); straight[i] = level(h.x); h = listen(cable.id, exit, 3, tone(hz[i])); flat[i] = level(h.x); }
     for (int i = 0; i < 4; ++i) { char t[80]; std::snprintf(t, sizeof t, "flat changes nothing at %g Hz, dB", hz[i]); std::printf("(straight %.2f dB) ", straight[i]); check(std::fabs(flat[i] - straight[i]) < .3 && std::fabs(straight[i] + 20) < .5, t, flat[i] - straight[i]); }
-    { ComPtr<IMMDeviceEnumerator> l; ComPtr<IMMDevice> d; ComPtr<IAudioEndpointVolume> v; CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&l)); l->GetDevice(cable.id.c_str(), &d); d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)v.GetAddressOf());
-      float was = 0; v->GetMasterVolumeLevel(&was); v->SetMasterVolumeLevel(-12, nullptr); auto h = listen(cable.id, exit, 3, tone(1000)); std::printf("Windows' volume turned down 12 dB on the cable changes the sound by %.1f dB\n", level(h.x, h.rate, 1000) - flat[2]); v->SetMasterVolumeLevel(was, nullptr); }
+    { auto keys = volumeOf(cable.id), real = volumeOf(speakers); float was = 0, got = 0; BOOL m = FALSE; real->GetMasterVolumeLevelScalar(&was);
+      for (float to : {.3f, .75f}) { keys->SetMasterVolumeLevelScalar(to, nullptr); Sleep(300); real->GetMasterVolumeLevelScalar(&got); check(std::fabs(got - to) < .02, "Windows' volume reaches the speakers", got); }
+      keys->SetMute(TRUE, nullptr); Sleep(300); real->GetMute(&m); check(m, "so does mute", m); keys->SetMute(FALSE, nullptr); Sleep(300); real->GetMute(&m); check(!m, "and mute off", m);
+      keys->SetMasterVolumeLevelScalar(was, nullptr); Sleep(300); }
 
     std::puts("\n== the speakers come back");
     double t = now(); quit(a); check(allAt(speakers), "closed the normal way", (now() - t) * 1000); check(!owing() && onceLine().empty(), "nothing left over"); check(alone(), "no copy left running");
     a = begin(L"curve"); Sleep(1000);
     for (int i = 0; i < 4; ++i) {
-        auto h = listen(cable.id, exit, 3, tone(hz[i])); const double got = level(h.x, h.rate, hz[i]) - flat[i];
+        auto h = listen(cable.id, exit, 3, tone(hz[i])); const double got = level(h.x) - flat[i];
         hem::dsp::Engine e; e.prepare(h.rate); hem::dsp::Settings s; s.preampDb = -6; s.graphicGain[1] = 6; s.graphicGain[5] = -6; s.graphicGain[8] = 4; e.setSettings(s);
         std::vector<float> x(size_t(h.rate * 3) * 2); for (size_t k = 0; k < x.size() / 2; ++k) x[k * 2] = x[k * 2 + 1] = tone(hz[i])(long(k), h.rate); e.process(x.data(), int(x.size() / 2)); std::vector<float> m; for (size_t k = 0; k < x.size(); k += 2) m.push_back(x[k]);
-        const double asked = level(m, h.rate, hz[i]) + 20; char tx[80]; std::snprintf(tx, sizeof tx, "curve at %g Hz, asked %.2f dB, got", hz[i], asked); check(std::fabs(got - asked) < .3, tx, got);
+        const double asked = level(m) + 20; char tx[80]; std::snprintf(tx, sizeof tx, "curve at %g Hz, asked %.2f dB, got", hz[i], asked); check(std::fabs(got - asked) < .3, tx, got);
     }
     t = now(); TerminateProcess(a.p.hProcess, 9); double ms = back(speakers, t); check(ms >= 0, "app ended by force, back after ms", ms); check(alone() && !owing(), "guard cleaned up and left");
-    { auto h = listen(defaultOutput(1), exit, 3, tone(1000)); check(std::fabs(level(h.x, h.rate, 1000) - straight[2]) < .3, "and sound plays there"); }
+    { auto h = listen(defaultOutput(1), exit, 3, tone(1000)); check(std::fabs(level(h.x) - straight[2]) < .3, "and sound plays there"); }
 
     a = begin(L"flat"); t = now(); CreateRemoteThread(a.p.hProcess, nullptr, 0, (LPTHREAD_START_ROUTINE)(void*)16, nullptr, 0, nullptr); ms = back(speakers, t); check(ms >= 0, "app really crashed, back after ms", ms);
     { DWORD c = 0; WaitForSingleObject(a.p.hProcess, 8000); GetExitCodeProcess(a.p.hProcess, &c); check(c != 0 && c != STILL_ACTIVE, "it was a crash", c); } alone();

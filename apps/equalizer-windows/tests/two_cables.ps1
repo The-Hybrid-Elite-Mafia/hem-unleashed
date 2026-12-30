@@ -1,7 +1,7 @@
 # HEM Unleashed. GPL-3.0-or-later. FOR THROW-AWAY TEST MACHINES ONLY: puts two free virtual cables on this computer.
 # One is the cable the equalizer uses, the other stands in for real speakers. Both come from their maker's own site, unchanged.
 # Virtual cables by VB-Audio, www.vb-cable.com. They are donationware, all participations are welcome.
-param([switch]$OnlyOurs)
+param([switch]$OnlyOurs, [int]$Wait = 0)
 $ErrorActionPreference = 'Stop'
 $t = Join-Path $env:RUNNER_TEMP 'cables'; New-Item -ItemType Directory -Force $t | Out-Null
 function Fetch($url, $sha, $dir) {
@@ -18,6 +18,8 @@ $store.Close()
 # One of the measurements uses the cable's exit, which Windows counts as a microphone. The app itself does not need this.
 foreach ($r in 'HKLM:', 'HKCU:') { foreach ($k in '', '\NonPackaged') { $p = "$r\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$k"; New-Item $p -Force | Out-Null; Set-ItemProperty $p Value Allow } }
 Set-Service audiosrv -StartupType Automatic; Start-Service audiosrv
+# The cable's own setting for how much sound it holds back, in samples. 0 leaves it as its maker set it (7168). Read when the driver starts.
+if ($Wait) { New-Item 'HKLM:\SOFTWARE\VB-Audio\Cable' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\VB-Audio\Cable' VBAudioCableWDM_Latency -PropertyType DWord -Value $Wait -Force | Out-Null }
 $setups = @("$t\cable\VBCABLE_Setup_x64.exe"); if (-not $OnlyOurs) { $setups += "$t\hifi\HiFiCableAsioBridgeSetup.exe" }
 foreach ($e in $setups) {
   $p = Start-Process $e -ArgumentList '-i', '-h' -PassThru -WorkingDirectory (Split-Path $e)
@@ -26,6 +28,7 @@ foreach ($e in $setups) {
 Restart-Service audiosrv -Force; Start-Sleep 3
 Get-CimInstance Win32_SoundDevice | Format-Table Name, Status -AutoSize | Out-String
 Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table FriendlyName, Status -AutoSize | Out-String
+Get-ItemProperty 'HKLM:\SOFTWARE\VB-Audio\Cable' -ErrorAction SilentlyContinue | Select-Object VBAudio* | Format-List | Out-String
 $g = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
 (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version
 "Memory Integrity running: $($g.SecurityServicesRunning -contains 2)   Secure Boot: $(try { Confirm-SecureBootUEFI } catch { 'unknown' })"

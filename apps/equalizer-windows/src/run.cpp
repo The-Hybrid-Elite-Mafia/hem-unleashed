@@ -4,6 +4,7 @@
 #include <cstdio>
 #include "route.h"
 #include "run.h"
+#include "volume.h"
 
 namespace hem::win {
 namespace {
@@ -48,18 +49,21 @@ int run(const dsp::Settings& s, bool exit, const std::function<void(SoundPath&)>
     if (!startGuard()) { std::puts("the guard did not start"); return 4; }
     auto speakers = sendToCable();
     if (speakers.id.empty()) { std::puts("no speakers to play to"); giveBack(); return 5; }
-    int rc = 0; SoundPath path; path.set(s);
+    int rc = 0; SoundPath path; VolumeLink keys; path.set(s);
     if (!path.start(from, speakers.id, exit)) { std::printf("%s\n", path.error().c_str()); rc = 6; }
     else {
+        if (!keys.start(cable.id, speakers.id)) std::puts("the volume keys could not be passed on");
         std::printf("playing to %ls\n", speakers.name.c_str()); std::fflush(stdout); SetEvent(ready);
         while (WaitForSingleObject(quitEvent, 1000) == WAIT_TIMEOUT) {
             if (path.broken()) {  // the speakers were unplugged, or their settings changed
-                path.stop(); speakers = sendToCable();
+                keys.stop(); path.stop(); speakers = sendToCable();
                 if (speakers.id.empty() || !path.start(exit ? cableOut() : cableIn().id, speakers.id, exit)) { std::puts("waiting for speakers"); path.stop(); }
+                else keys.start(cableIn().id, speakers.id);
             }
             if (report) report(path);
         }
     }
+    keys.stop();
     // Speakers first, then our sound stops: programs move over before the cable goes quiet.
     if (!giveBack()) rc = rc ? rc : 7;
     path.stop(); ResetEvent(ready); ReleaseMutex(one); CloseHandle(one);
