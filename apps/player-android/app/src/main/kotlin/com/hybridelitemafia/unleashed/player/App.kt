@@ -72,8 +72,8 @@ class Screens(val host: MainActivity) {
     var picked by mutableStateOf(emptySet<Int>())
     /** How each kind of list is shown. Remembered. */
     private val kept = mutableStateMapOf<String, String>()
-    private fun keptText(name: String) = kept[name] ?: Core.get(name)
-    private fun keep(name: String, v: String) { kept[name] = v; Core.set(name, v) }
+    fun keptText(name: String) = kept[name] ?: Core.get(name)
+    fun keep(name: String, v: String) { kept[name] = v; Core.set(name, v) }
     private fun order(name: String): Pair<Int, Boolean> = keptText(name).split(' ').let { (it[0].toIntOrNull() ?: 0) to (it.getOrNull(1) == "1") }
     fun sort(k: Kind) = order("sort.${k.name}").let { (Sort.entries.getOrNull(it.first) ?: Sort.Natural) to it.second }
     fun sort(k: Kind, s: Sort, down: Boolean) = keep("sort.${k.name}", "${s.ordinal} ${if (down) 1 else 0}")
@@ -600,6 +600,12 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
                 val k = output
                 Core.go { for (o in all) Core.setSetting(o.id, "").join(); pick(k); Core.message = "Cleared" } } }
         }
+        if (page == "Widgets") item("styles") {
+            val mine = remember { WidgetStyles(x) }; val now = mine.now(all)
+            MenuRow("Your styles", "Keep how the widget looks now under a name, and bring it back later", { Txt(mine.all().firstOrNull { it.second == now }?.first ?: "", body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
+                widgetStyles(x, all) { all = it.filter { o -> o.page == page } }
+            }
+        }
         items(all, key = { it.id }) { o ->
             SettingRow(x, o) { put(o, it) }
         }
@@ -608,6 +614,37 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
             x.menu("Put this page back to standard?", other.joinToString(", ") { it.title }, Choice("Put it back", alarm = true) {
                 Core.go { for (o in other) Core.setSetting(o.id, o.standard).join(); all = Core.io { Core.settings() }.filter { it.page == page }; Core.message = "Back to standard" } }, Choice("Leave it") {}) } }
     }
+}
+
+/** The listener's own widget styles: a name, and what every widget setting was. Kept as lines of "name<tab>id=value;id=value". */
+class WidgetStyles(private val x: Screens) {
+    fun now(all: List<Setting>) = all.filter { it.page == "Widgets" }.associate { it.id to it.value }
+    fun all(): List<Pair<String, Map<String, String>>> = x.keptText("widget.styles").split('\n').mapNotNull { l ->
+        val (name, rest) = l.split('\t').takeIf { it.size == 2 } ?: return@mapNotNull null
+        name to rest.split(';').mapNotNull { w -> w.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    }
+    private fun keep(v: List<Pair<String, Map<String, String>>>) = x.keep("widget.styles", v.joinToString("\n") { (n, m) -> n + "\t" + m.entries.joinToString(";") { "${it.key}=${it.value}" } })
+    private fun clean(name: String) = name.replace(Regex("[\\t\\n\\r]+"), " ").trim().take(40)
+    /** The same name again replaces the old one, in its place. */
+    fun save(text: String, m: Map<String, String>): String? { val name = clean(text).ifEmpty { return null }; val v = all(); keep(if (v.any { it.first == name }) v.map { if (it.first == name) name to m else it } else v + (name to m)); return name }
+    fun rename(old: String, text: String) { val new = clean(text).ifEmpty { return }; keep(all().filter { it.first != new || new == old }.map { if (it.first == old) new to it.second else it }) }
+    fun remove(name: String) = keep(all().filter { it.first != name })
+}
+
+private fun widgetStyles(x: Screens, shown: List<Setting>, done: (List<Setting>) -> Unit) {
+    val mine = WidgetStyles(x); val now = mine.now(shown); val kept = mine.all()
+    fun again() = widgetStyles(x, shown, done)
+    x.menu("Your widget styles", if (kept.isEmpty()) "None yet. Set the widget up the way you like it, then save it here" else "Tap one to use it", *(kept.map { (name, m) ->
+        Choice(name, on = m == now) { Core.go {
+            // Only what this copy of the player still knows, and only what is different.
+            for (o in shown) { val v = m[o.id]; if (v != null && v != o.value) Core.setSetting(o.id, v).join() }
+            done(Core.io { Core.settings() }); Core.message = "Using $name"
+        } }
+    } + Choice("Save how it looks now") {
+        x.over = Over.Ask("Name this style", kept.firstOrNull { it.second == now }?.first ?: "") { t, _ -> mine.save(t, now)?.let { Core.message = "Saved $it" } }
+    } + (if (kept.isEmpty()) emptyList() else listOf(
+        Choice("Rename a style") { x.menu("Rename which?", "", *kept.map { (n, _) -> Choice(n) { x.over = Over.Ask("New name", n) { t, _ -> mine.rename(n, t); again() } } }.toTypedArray()) },
+        Choice("Remove a style", alarm = true) { x.menu("Remove which?", "The widget itself stays as it is", *kept.map { (n, _) -> Choice(n, alarm = true) { mine.remove(n); again() } }.toTypedArray()) }))).toTypedArray())
 }
 
 @Composable

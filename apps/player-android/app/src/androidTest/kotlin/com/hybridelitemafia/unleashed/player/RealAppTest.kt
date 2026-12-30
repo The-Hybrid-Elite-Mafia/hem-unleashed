@@ -449,6 +449,16 @@ class RealAppTest {
             }
             Core.set("player.keys", ""); Core.setSetting("widget.letters", "0"); Core.setSetting("widget.corner", "1"); Core.pause()
         }
+        // A widget style is saved under a name, comes back whole, and can be renamed and removed.
+        rule.runOnUiThread { Core.setSetting("widget.clear", "40"); Core.setSetting("widget.style", "1") }; until("a look") { Core.opt("widget.clear") == "40" && Core.opt("widget.style") == "1" }
+        tap("Menu"); scrollTo(hasText("Widgets")); tap("Widgets"); tap("Your styles"); tap("Save how it looks now")
+        rule.onNode(hasSetTextAction()).performTextInput("Night drive"); tap("Save"); until("the style kept") { Core.get("widget.styles").let { "Night drive\t" in it && "widget.clear=40" in it && "widget.style=1" in it } }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); Core.setSetting("widget.clear", "10"); Core.setSetting("widget.style", "0") }; until("another look") { Core.opt("widget.clear") == "10" && Core.opt("widget.style") == "0" }
+        scrollTo(hasText("Widgets")); tap("Widgets"); tap("Your styles"); shot("29-widget-styles"); tap("Night drive"); until("the style back") { Core.opt("widget.clear") == "40" && Core.opt("widget.style") == "1" }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); Core.setSetting("widget.clear", "10") }; until("a look of its own") { Core.opt("widget.clear") == "10" }
+        scrollTo(hasText("Widgets")); tap("Widgets"); tap("Your styles"); tap("Rename a style"); tap("Night drive"); rule.onNode(hasSetTextAction()).performTextReplacement("Late"); tap("Save"); until("the new name") { Core.get("widget.styles").startsWith("Late\t") }
+        tap("Remove a style"); tap("Late"); until("no styles") { Core.get("widget.styles").isEmpty() }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); Core.setSetting("widget.clear", "10"); Core.setSetting("widget.style", "0") }
         // A settings page goes back to standard, all at once.
         rule.runOnUiThread { Core.setSetting("fade.seek", "0"); Core.setSetting("fade.cross", "7000") }; until("other fades") { Core.opt("fade.cross") == "7000" }
         tap("Menu"); scrollTo(hasText("Fades and gaps")); tap("Fades and gaps")
