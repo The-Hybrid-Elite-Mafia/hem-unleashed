@@ -65,6 +65,7 @@ interface EqActions {
     fun preset(name: String) {}
     fun presetMenu(name: String) {}
     fun bringIn() {}
+    fun visuals() {}
 }
 
 val BandColors = listOf(
@@ -115,6 +116,8 @@ private fun ColumnScope.EqTab(e: EqState, act: EqActions) {
                     val on = t == e.page
                     Push(t.title, { act.page(t) }, Modifier.weight(1f).height(max(if (wide) 140.u else 178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, size = 15)
                 }
+                val on = LocalShow.current != null
+                Push("Visuals", act::visuals, Modifier.weight(1.15f).height(max(if (wide) 140.u else 178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, DarkSkin.accent, size = 15)
             }
             when (e.page) {
                 EqPage.Eq -> EqPageView(e, act, short)
@@ -128,14 +131,15 @@ private fun ColumnScope.EqTab(e: EqState, act: EqActions) {
 @Composable
 private fun ColumnScope.EqPageView(e: EqState, act: EqActions, short: Boolean) {
     val rows: @Composable (Modifier) -> Unit = { m -> if (e.sound.parametric) Bands(e, act, m) else Sliders(e, act, m) }
+    val show = LocalShow.current
     if (LocalWide.current) Row(Modifier.weight(1f)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Curve(e, Modifier.fillMaxWidth().height(200.u)); Low(e, act, false) }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { if (show != null) VisualsWindow(show, max(420.u, 120.dp)) else Curve(e, Modifier.fillMaxWidth().height(200.u)); Low(e, act, false) }
         rows(Modifier.weight(1.2f).fillMaxHeight())
     } else Column(Modifier.weight(1f).then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
         if (short) Quote(e.quote)
-        Panel(if (short) Modifier.fillMaxWidth().height(max(900.u, 330.dp)) else Modifier.fillMaxWidth().weight(1f), plain = true) {
+        Panel(if (short) Modifier.fillMaxWidth().height(if (show != null) max(1300.u, 480.dp) else max(900.u, 330.dp)) else Modifier.fillMaxWidth().weight(1f), plain = true) {
             Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
-                Curve(e, Modifier.fillMaxWidth().height(240.u))
+                if (show != null) VisualsWindow(show, max(520.u, 170.dp)) else Curve(e, Modifier.fillMaxWidth().height(240.u))
                 rows(Modifier.weight(1f))
             }
         }

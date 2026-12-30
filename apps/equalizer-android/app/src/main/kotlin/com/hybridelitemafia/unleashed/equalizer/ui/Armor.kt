@@ -156,7 +156,7 @@ private class Loaded(val fit: Fit, val parts: Armor, val frame: FrameArt)
 
 /** The frame around the whole app. Everything else is drawn on the plate inside it. */
 @Composable
-fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boolean = false, over: @Composable BoxScope.() -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
     val density = LocalDensity.current
     val turned = LocalLayoutDirection.current
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -183,6 +183,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
             drawImage(f.low, o + Offset(0f, (f.topHeight + f.middle).toFloat()))
         }
         CompositionLocalProvider(LocalArmor provides a.parts, LocalUnit provides part, LocalSkin provides DarkSkin, LocalGlass provides glass, LocalWide provides wide) {
+            over()
             // The keyboard may cover the bottom bar, never what is being typed.
             val keys = WindowInsets.ime.getBottom(density)
             fun d(px: Float) = with(density) { px.toDp() }

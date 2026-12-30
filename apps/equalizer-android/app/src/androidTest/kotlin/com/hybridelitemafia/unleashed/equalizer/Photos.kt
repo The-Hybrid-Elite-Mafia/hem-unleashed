@@ -38,6 +38,25 @@ class Photos {
         File(folder, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The visuals, in both sizes, upright and sideways, and their pages. */
+    @Test fun visuals() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            sc.onActivity { app = it; Store.change { Saved(suggest = false, visualsSeconds = 0, liked = setOf(Version.OWN, "knotwork-2", "wax-1"), kicked = setOf("wax-2")) } }
+            play()
+            fun look(id: String) { val v = Visuals.versions(app).first { it.id == id }; ui { play(v) }
+                val end = System.currentTimeMillis() + 90_000; while (app.stage?.playing !== v) { check(System.currentTimeMillis() < end) { "$id never came" }; Thread.sleep(200) }; Thread.sleep(8000) }
+            look(Version.OWN); shot("v1-window")
+            ui { full(true) }; Thread.sleep(3000); shot("v2-full")
+            ui { letHear() }; shot("v3-full-asks"); ui { over = null }
+            ui { full(false); tab = Tab.Menu; sub = Sub.Visuals }; shot("v4-menu")
+            for (p in listOf(Sub.Wall, Sub.Likes, Sub.Kicked)) { ui { sub = p }; shot("v5-${p.name.lowercase()}") }
+            sc.onActivity { Store.change { it.copy(turn = Turn.Sideways) } }; Thread.sleep(12000)
+            look("photo-tunnel-1".takeIf { t -> Visuals.versions(app).any { it.id == t } } ?: "planet-tunnel-1"); shot("v6-sideways-window")
+            ui { full(true) }; shot("v7-sideways-full")
+            sc.onActivity { Store.change { it.copy(turn = Turn.Follow) } }
+        }
+    }
+
     @Test fun all() {
         val hz = List(10) { 31.25 * 2.0.pow(it) }
         val mine = Sound(preamp = -5.0, sliders = hz.zip(listOf(6.0, 5.0, 3.0, 0.0, -2.0, -3.0, -1.0, 2.0, 4.0, 5.0)))

@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The owner's visuals: looks, pictures and drawing code, at one fixed commit of their own branch.
+val visuals: File = rootDir.resolve(".deps/visuals")
+val takeVisuals = tasks.register<Exec>("takeVisuals") { inputs.file(rootDir.resolve("tools/visuals.sh")); commandLine("bash", rootDir.resolve("tools/visuals.sh").path, visuals.path) }
+tasks.configureEach { if (name == "preBuild" || name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(takeVisuals) }
+
 android {
     namespace = "com.hybridelitemafia.unleashed.equalizer"
     compileSdk = 36
@@ -17,7 +22,7 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += System.getenv("HEM_ABIS")?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release") } }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release", "-DHEM_VISUALS=${visuals.path}") } }
     }
     buildTypes {
         release {
@@ -34,6 +39,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets.getByName("main").assets.srcDir(visuals.resolve("assets"))
     testOptions { unitTests { isIncludeAndroidResources = true } }
     lint { abortOnError = true }
     packaging { dex { useLegacyPackaging = false } } // our code lies in the app file unpacked, so the phone can read it in place

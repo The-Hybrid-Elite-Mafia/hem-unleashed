@@ -26,12 +26,30 @@ class MainActivity : ComponentActivity() {
     val bars = Bars()
     val screens = Screens(this)
     lateinit var helper: Helper; private set
+    /** The visuals, from the first time they are turned on. */
+    var stage by mutableStateOf<Stage?>(null)
+    var hasPhoto by mutableStateOf(false); private set
     var helperSays by mutableStateOf("")
 
     private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val mayDraw = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        bars.allowed = ok
+        heard(ok)
         if (!ok) say("Without that permission the bars stay off. The equalizer works either way.")
+    }
+    private var askedAt = 0L
+    private val mayHear = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        heard(ok)
+        // After two times no, Android does not ask any more: only its own settings page can change it.
+        if (!ok && System.currentTimeMillis() - askedAt < 400) {
+            say("Turn it on here: Permissions, Microphone.")
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+    }
+    private val photo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { from ->
+        if (from != null) Thread {
+            val ok = Stage.keepPhoto(this, from)
+            runOnUiThread { if (ok) { hasPhoto = true; stage?.photoChanged(); say("Your picture is in.") } else say("That picture could not be read.") }
+        }.start()
     }
     private var ready: ByteArray = ByteArray(0)
     private val writer = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { to ->
@@ -50,7 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(b)
         Store.start(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        bars.allowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasPhoto = Stage.photoFile(this).exists()
         helper = Helper(this) { r ->
             helperSays = when (r) {
                 Helper.Result.GIVEN -> "Done. You can pick apps now."
@@ -62,10 +80,14 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && b == null) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             val s = Store.saved
-            LaunchedEffect(s.awake) { if (s.awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            LaunchedEffect(s.hideBar) {
+            val showing = screens.visuals && (screens.full || screens.tab == com.hybridelitemafia.unleashed.equalizer.ui.Tab.Eq && screens.page == com.hybridelitemafia.unleashed.equalizer.ui.EqPage.Eq && screens.sub == null)
+            val awake = s.awake || showing && s.visualsAwake
+            LaunchedEffect(awake) { if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            LaunchedEffect(s.hideBar, screens.full) {
                 WindowCompat.getInsetsController(window, window.decorView).run {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (screens.full) return@run hide(WindowInsetsCompat.Type.systemBars())
+                    show(WindowInsetsCompat.Type.navigationBars())
                     if (s.hideBar) hide(WindowInsetsCompat.Type.statusBars()) else show(WindowInsetsCompat.Type.statusBars())
                 }
             }
@@ -80,11 +102,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); EqService.run(this); bars.showing = true }
+    override fun onStart() { super.onStart(); heard(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED); EqService.run(this); bars.showing = true }
     override fun onStop() { bars.showing = false; Store.flush(); super.onStop() }
-    override fun onDestroy() { helper.close(); bars.close(); super.onDestroy() }
+    override fun onDestroy() { helper.close(); bars.close(); stage?.close(); super.onDestroy() }
 
     fun say(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    private fun heard(ok: Boolean) { bars.allowed = ok; stage?.mayHear = ok }
+    fun askToHear() { askedAt = System.currentTimeMillis(); mayHear.launch(Manifest.permission.RECORD_AUDIO) }
+    fun pickPhoto() = launch { photo.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    fun dropPhoto() { Stage.photoFile(this).delete(); hasPhoto = false; stage?.photoChanged() }
     fun askToDraw() = mayDraw.launch(Manifest.permission.RECORD_AUDIO)
     fun writeFile(name: String, bytes: ByteArray) { ready = bytes; launch { writer.launch(name) } }
     fun readFile(done: (String, ByteArray) -> Unit) { taker = done; launch { reader.launch(arrayOf("*/*")) } }

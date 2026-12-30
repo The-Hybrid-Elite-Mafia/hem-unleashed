@@ -19,7 +19,11 @@ import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
 /** Pages that open over the four main ones. */
-enum class Sub(val title: String) { FindApps("Find more apps"), Setup("One-time permission"), Phones("Headphones"), Sound("Sound"), Auto("Presets by themselves"), Look("Look"), Buttons("Headphones and buttons"), Help("Help"), About("About") }
+enum class Sub(val title: String) { FindApps("Find more apps"), Setup("One-time permission"), Phones("Headphones"), Sound("Sound"), Auto("Presets by themselves"), Look("Look"), Buttons("Headphones and buttons"), Help("Help"), About("About"),
+    Visuals("Visuals"), Likes("My likes"), Kicked("Kicked out"), Wall("All the looks");
+    /** Where Back goes. Null: the page under it. */
+    val up: Sub? get() = when (this) { Likes, Kicked, Wall -> Visuals; else -> null }
+}
 
 class Screens(val host: MainActivity) : EqActions {
     var tab by mutableStateOf(Tab.Eq)
@@ -27,6 +31,27 @@ class Screens(val host: MainActivity) : EqActions {
     var sub by mutableStateOf<Sub?>(null)
     var over by mutableStateOf<Over?>(null)
     private val x get() = Store.saved
+
+    // ---- visuals
+    /** On, in the window of the EQ page or over the whole phone. */
+    var visuals by mutableStateOf(false)
+    var full by mutableStateOf(false)
+    private var fullOnly = false
+    override fun visuals() {
+        if (visuals && page == EqPage.Eq) { visuals = false; return }
+        if (!visuals) stage()
+        page = EqPage.Eq
+        openVisuals()
+        if (!host.bars.allowed && !x.visualsAsked) { Store.change { it.copy(visualsAsked = true) }; letHear() }
+    }
+    private fun openVisuals() { fullOnly = x.visualsFull && !visuals; visuals = true; full = x.visualsFull }
+    fun stage() = host.stage ?: Stage(host.applicationContext).also { it.mayHear = host.bars.allowed; host.stage = it }
+    fun full(on: Boolean) { full = on; if (!on && fullOnly) visuals = false; fullOnly = false }
+    fun letHear() = menu("Let the visuals hear the music?", "Android calls this the microphone. We only use it to see the music, never to record or listen to you.",
+        Choice("Yes, move with the music") { host.askToHear() }, Choice("Not now", "They still run, just not with the music") { })
+    fun like() { val v = host.stage?.playing ?: return; Store.change { if (v.id in it.liked) it.copy(liked = it.liked - v.id) else it.copy(liked = it.liked + v.id, kicked = it.kicked - v.id) }; Store.flush() }
+    fun nope() { val v = host.stage?.playing ?: return; Store.change { it.copy(kicked = it.kicked + v.id, liked = it.liked - v.id) }; Store.flush() }
+    fun play(v: Version) { stage().play(v); sub = null; tab = Tab.Eq; page = EqPage.Eq; openVisuals(); if (!host.bars.allowed && !x.visualsAsked) { Store.change { it.copy(visualsAsked = true) }; letHear() } }
 
     fun menu(title: String, detail: String = "", vararg c: Choice?) { over = Over.Menu(title, detail, c.filterNotNull()) }
     fun ask(title: String, start: String = "", number: Boolean = false, ok: String = "Save", done: (String) -> Unit) { over = Over.Ask(title, start, number, ok) { a, _ -> if (a.isNotEmpty()) done(a) } }
@@ -188,7 +213,7 @@ fun App(host: MainActivity) {
         while (host.bars.showing) { val zone = java.time.ZoneId.systemDefault(); value = Quotes.of(first.atZone(zone).toLocalDate(), java.time.LocalDate.now(zone)); delay(5000) }
     }
     val curve = remember(s.sound) { s.sound.picture() }
-    val seeing = host.bars.showing && host.bars.allowed && x.tab == Tab.Eq && x.page != EqPage.Comp && x.sub == null
+    val seeing = host.bars.showing && host.bars.allowed && x.tab == Tab.Eq && x.page != EqPage.Comp && x.sub == null && !x.full && !(x.visuals && x.page == EqPage.Eq)
     LaunchedEffect(seeing, n.playing) {
         if (!seeing || !n.playing) return@LaunchedEffect host.bars.close()
         var turn = 0
@@ -203,10 +228,15 @@ fun App(host: MainActivity) {
         spectrum = { host.bars.levels }, canDraw = host.bars.allowed, preset = s.preset, changed = s.changed, limiter = s.limiter, balance = s.balance, squeeze = s.squeeze, locked = s.locked,
         everything = s.everything, canPick = n.permission, apps = apps, presets = presets, volume = n.volume, volumeMost = n.volumeMost, eqShown = s.eqShown, toneShown = s.toneShown, quote = if (s.quote) quote else "")
 
-    BackHandler(x.sub != null || x.tab != Tab.Eq) { if (x.sub != null) x.sub = null else x.tab = Tab.Eq }
-    ArmorFrame {
+    BackHandler(!x.full && (x.sub != null || x.tab != Tab.Eq)) { if (x.sub != null) x.sub = x.sub?.up else x.tab = Tab.Eq }
+    val show = host.stage?.takeIf { x.visuals }?.let { st -> Show(st, s.liked, host.bars.allowed, x::full, x::like, x::nope, x::letHear) { Store.change { it.copy(kicked = emptySet()) } } }
+    ArmorFrame(over = {
+        // Over the frame too: all of the phone.
+        if (show != null && x.full) VisualsFull(show, x.over != null) { x.full(false) }
+    }) {
         val sub = x.sub
-        if (sub == null) Main(e, x) { MenuTab(x) } else SubPage(sub, x, phones)
+        // While the whole phone is the picture there is no page under it, only pop-ups over it.
+        CompositionLocalProvider(LocalShow provides show.takeIf { !x.full }) { if (!x.full) { if (sub == null) Main(e, x) { MenuTab(x) } else SubPage(sub, x, phones) } }
         x.over?.let { o -> Overlay(o) { if (x.over === o) x.over = null } }
     }
 }
@@ -226,6 +256,7 @@ private fun Head(t: String) = Txt(t, display(19, LocalSkin.current.warm), Modifi
 @Composable
 fun MenuTab(x: Screens) = LazyColumn(Modifier.fillMaxSize()) {
     item { MenuRow("What is it doing?", "What the phone really does with the sound right now") { x.facts() } }
+    item { MenuRow("Visuals", "Moving pictures that go with the music") { x.sub = Sub.Visuals } }
     item { MenuRow("Headphones", "Even out how your headphones sound") { x.sub = Sub.Phones } }
     item { MenuRow("Sound", "Room for boosts, sliders, curve detail, auto save") { x.sub = Sub.Sound } }
     item { MenuRow("Presets by themselves", "Which preset loads with which output") { x.sub = Sub.Auto } }
@@ -241,7 +272,7 @@ fun MenuTab(x: Screens) = LazyColumn(Modifier.fillMaxSize()) {
 @Composable
 private fun SubPage(at: Sub, x: Screens, phones: Int) {
     var find by remember(at) { mutableStateOf(TextFieldValue("")) }
-    Page(at.title, { x.sub = null }, x.tab, x, { if (at == Sub.Phones && phones > 0) Field(find, { find = it }, "Maker and model of your headphones") }) {
+    Page(at.title, { x.sub = at.up }, x.tab, x, { if (at == Sub.Phones && phones > 0) Field(find, { find = it }, "Maker and model of your headphones") }) {
     val s = Store.saved
     val n = Store.now
     fun set(f: (Saved) -> Saved) = Store.change(f)
@@ -337,6 +368,24 @@ private fun SubPage(at: Sub, x: Screens, phones: Int) {
             item { Flip("Pause at zero volume", "And go on when you turn it up again", s.pauseAtZero) { v -> set { it.copy(pauseAtZero = v) } } }
             item { Flip("Start with the phone", "The equalizer is on after a restart, without opening the app", s.boot) { v -> set { it.copy(boot = v) } } }
         }
+        Sub.Visuals -> LazyColumn(list) {
+            val stage = x.stage()
+            item { Flip("Play only my likes", if (s.liked.isEmpty()) "You have no likes yet, so everything plays" else "Off: everything you did not kick out", s.visualsOnlyLiked) { v -> set { it.copy(visualsOnlyLiked = v) } } }
+            item { Choose(x, "Open them", "", s.visualsFull, listOf(Triple(false, "In the window", "Where the curve is"), Triple(true, "Full screen", "The whole phone"))) { v -> set { it.copy(visualsFull = v) } } }
+            item { Choose(x, "A new one every", "", s.visualsSeconds, listOf(5, 10, 20, 30).map { Triple(it, "$it seconds", "") } + Triple(0, "Stay on this one", "Until you press Next")) { v -> set { it.copy(visualsSeconds = v) } } }
+            item { Flip("Keep the screen on", "While the visuals show", s.visualsAwake) { v -> set { it.copy(visualsAwake = v) } } }
+            item { MenuRow("My likes", "${s.liked.size}") { x.sub = Sub.Likes } }
+            item { MenuRow("Kicked out", "${s.kicked.size}") { x.sub = Sub.Kicked } }
+            item { MenuRow("All the looks", "Start any of the ${com.hybridelitemafia.unleashed.equalizer.Visuals.looks(x.host).size}") { x.sub = Sub.Wall } }
+            item { MenuRow("My picture", if (x.host.hasPhoto) "Used in Photo Star, Photo Storm and Photo Tunnel. Tap to change it." else "Pick a photo for Photo Star, Photo Storm and Photo Tunnel. The first two only play when there is one.") {
+                if (x.host.hasPhoto) x.menu("My picture", "", Choice("Pick another") { x.host.pickPhoto() }, Choice("Take it out", alarm = true) { x.host.dropPhoto() }) else x.host.pickPhoto() } }
+            if (!x.host.bars.allowed) item { MenuRow("Let them hear the music", "They run now, but not with the music") { x.letHear() } }
+            if (stage.left.isNotEmpty()) item { MenuRow("Left out on this phone: ${stage.left.keys.joinToString()}", stage.left.values.distinct().joinToString(". ") + ". Tap to try again.") { stage.tryAgain() } }
+        }
+        Sub.Likes -> Voted(list, s.liked, "None yet. Press the thumb up under a visual you like.") { v -> x.menu(v.name, "", Choice("Play it") { x.play(v) }, Choice("Take the like back") { set { it.copy(liked = it.liked - v.id) } }) }
+        Sub.Kicked -> Voted(list, s.kicked, "None. The thumb down under a visual kicks it out, and it lands here.", { Push("Bring them all back", { set { it.copy(kicked = emptySet()) } }, Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth(), Look.Filled) }) { v ->
+            x.menu(v.name, "", Choice("Bring it back") { set { it.copy(kicked = it.kicked - v.id) } }) }
+        Sub.Wall -> Wall(list) { l -> x.play(com.hybridelitemafia.unleashed.equalizer.Visuals.versions(x.host).filter { it.look === l }.let { all -> all.firstOrNull { it.id !in s.kicked } ?: all.first() }) }
         Sub.Help -> LazyColumn(list) {
             item { Head("Nothing changes") }
             item { Words("Turn off any other equalizer app, and sound effects in the phone's own settings. Only one can hold the sound. Then close the music app all the way and open it again.") }

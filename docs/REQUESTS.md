@@ -1,6 +1,10 @@
 # Requests from the Equalizer chat to the Player chat
 
-None yet.
+## Visuals
+- The Equalizer app now runs the visuals with `art/visuals/cpp` from `look` at 9843d70, unchanged. When `engine/visualizer` is ready, please leave its commit
+  in your copy of this file and we switch. We use `Ear`, `Show` and `Painter` exactly as they are in `visuals.h`; if you change those, please say what.
+- One thing we could use in `Painter`: a way to change over without melting, for phones with "Remove animations" on. We now run the melting off unseen, at 48 x 48 pixels.
+- Likes and nopes are kept in each app by `Item::id()`, not shared between the two yet. Sharing needs both apps signed with the one key.
 
 For your information:
 - On Android the Equalizer app loads our curves (from `engine/dsp`) into the phone's own filter on the other app's sound, instead of

@@ -38,6 +38,10 @@ data class Saved(
     val eqShown: Shown = Shown.Db, val toneShown: Shown = Shown.Db,
     val quote: Boolean = true, val awake: Boolean = false, val hideBar: Boolean = false, val turn: Turn = Turn.Follow,
     val resumeWired: Boolean = false, val resumeBluetooth: Boolean = false, val pauseAtZero: Boolean = false, val boot: Boolean = true,
+    /** Visuals: liked and kicked out by Item::id(). The owner's own truck starts out liked. */
+    val liked: Set<String> = setOf(Version.OWN), val kicked: Set<String> = emptySet(), val visualsOnlyLiked: Boolean = false,
+    /** Seconds until the next one. 0: stay on this one. */
+    val visualsSeconds: Int = 10, val visualsFull: Boolean = false, val visualsAwake: Boolean = true, val visualsAsked: Boolean = false,
 )
 
 /** What is true right now. Never saved, never guessed. */
@@ -136,7 +140,9 @@ object Store {
     /** A backup file. False if it is not one of ours. */
     fun restore(t: String): Boolean {
         val new = try { JSONObject(t).takeIf { it.optString("what") == WHAT }?.let(::read) } catch (_: org.json.JSONException) { null } ?: return false
-        change { new }
+        val o = saved
+        // A backup from before there were visuals says nothing about them.
+        change { if (JSONObject(t).has("visuals")) new else new.copy(liked = o.liked, kicked = o.kicked, visualsOnlyLiked = o.visualsOnlyLiked, visualsSeconds = o.visualsSeconds, visualsFull = o.visualsFull, visualsAwake = o.visualsAwake, visualsAsked = o.visualsAsked) }
         return true
     }
 
@@ -156,6 +162,7 @@ object Store {
         put("autoSave", x.autoSave); put("suggest", x.suggest); put("asked", JSONArray(x.asked.toList())); put("eqShown", x.eqShown.name); put("toneShown", x.toneShown.name)
         put("quote", x.quote); put("awake", x.awake); put("hideBar", x.hideBar); put("turn", x.turn.name)
         put("resumeWired", x.resumeWired); put("resumeBluetooth", x.resumeBluetooth); put("pauseAtZero", x.pauseAtZero); put("boot", x.boot)
+        put("visuals", JSONObject().put("liked", JSONArray(x.liked.toList())).put("out", JSONArray(x.kicked.toList())).put("onlyLiked", x.visualsOnlyLiked).put("seconds", x.visualsSeconds).put("full", x.visualsFull).put("awake", x.visualsAwake).put("asked", x.visualsAsked))
     }
     private fun numbers(s: Sound) = JSONArray(s.pack().toList())
     /** Through the engine's own checks, so a damaged file can never load a wild value. */
@@ -167,6 +174,8 @@ object Store {
     private fun read(o: JSONObject): Saved {
         val d = Saved()
         val c = o.optJSONArray("compressor")
+        val v = o.optJSONObject("visuals")
+        fun ids(k: String, or: Set<String>) = v?.optJSONArray(k)?.let { a -> List(a.length()) { a.optString(it) }.toSet() } ?: or
         fun k(i: Int, or: Double, low: Double, high: Double) = (c?.optDouble(i, or) ?: or).let { if (it.isNaN()) or else it.coerceIn(low, high) }
         return Saved(
             on = o.optBoolean("on", d.on), sound = sound(o.optJSONArray("sound")) ?: d.sound, preset = o.optString("preset", d.preset), changed = o.optBoolean("changed"),
@@ -184,6 +193,9 @@ object Store {
             eqShown = pick(o.optString("eqShown"), d.eqShown), toneShown = pick(o.optString("toneShown"), d.toneShown),
             quote = o.optBoolean("quote", true), awake = o.optBoolean("awake"), hideBar = o.optBoolean("hideBar"), turn = pick(o.optString("turn"), d.turn),
             resumeWired = o.optBoolean("resumeWired"), resumeBluetooth = o.optBoolean("resumeBluetooth"), pauseAtZero = o.optBoolean("pauseAtZero"), boot = o.optBoolean("boot", true),
+            liked = ids("liked", d.liked), kicked = ids("out", d.kicked), visualsOnlyLiked = v?.optBoolean("onlyLiked") ?: false,
+            visualsSeconds = (v?.optInt("seconds", 10) ?: 10).let { if (it in listOf(0, 5, 10, 20, 30)) it else 10 },
+            visualsFull = v?.optBoolean("full") ?: false, visualsAwake = v?.optBoolean("awake", true) ?: true, visualsAsked = v?.optBoolean("asked") ?: false,
         )
     }
 }

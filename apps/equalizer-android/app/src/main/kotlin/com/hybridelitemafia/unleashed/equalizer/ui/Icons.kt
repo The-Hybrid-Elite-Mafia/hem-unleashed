@@ -35,6 +35,8 @@ object Icons {
     val dislike = solid("dislike", THUMB_DOWN)
     val dislikeOff = line("dislikeOff", THUMB_DOWN)
     val lyrics = line("lyrics", "M4 6h16M4 11h11M4 16h14M4 21h8")
+    val full = line("full", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5")
+    val unfull = line("unfull", "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5")
     val close = line("close", "M5 5l14 14M19 5L5 19")
     val back = line("back", "M15 5l-7 7 7 7")
     val forward = line("forward", "M9 5l7 7-7 7")
