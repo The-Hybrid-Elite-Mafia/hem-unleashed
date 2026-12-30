@@ -8,7 +8,7 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 |---|---|
 | `looks/*.frag` | 41 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 367 versions: a look, a number and nine settings |
+| `show.json` | 371 versions: a look, a number and nine settings |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -18,6 +18,9 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 
 ## How it must behave, the same in both apps
 - A button **Visuals** turns them on in the big window (cover or curve). Tap the picture: full screen. Back or tap: out again.
+- **Three places, all of them with both sizes** (the owner, Dec 30): the player's main screen, the equalizer page inside the player, and the separate equalizer app.
+- **Two sizes, his choice: in the window, or full screen.** Full screen is a must. It fills the whole phone edge to edge, with the status bar and the navigation bar hidden, upright and sideways. A full screen button he can see is there in all three places, besides the tap. A setting picks which size visuals open in, and the app remembers it.
+- In the player and its equalizer page it is one and the same show: going from one to the other does not start it over.
 - **It runs by itself.** A new one every 10 seconds, always. Setting: 5, 10, 20, 30 seconds, or stay on this one.
 - The new one melts in over 0.6 seconds. No black in between, no freeze.
 - Shuffled: nothing comes round again until the rest had a turn, and never the same look twice in a row. `Show` does this.
