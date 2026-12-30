@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <string>
 
@@ -14,6 +15,8 @@
 
 namespace hem::playback {
 namespace {
+
+std::atomic<int> wantedSession{0}, openSession{0};
 
 class AAudioOut : public Output {
 public:
@@ -51,6 +54,7 @@ public:
                 if (__builtin_available(android 28, *)) {
                     AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
                     AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);
+                    if (const int id = wantedSession; id > 0 && !dop_ && !q.fixedLevel) AAudioStreamBuilder_setSessionId(b, id);
                 }
                 const int rate = q.sampleRate ? (dop_ ? q.sampleRate / 16 : q.sampleRate) : 48000;
                 if (q.bufferMs > 0) AAudioStreamBuilder_setBufferCapacityInFrames(b, int(int64_t(rate) * q.bufferMs * std::max(2, q.bufferCount) / 1000));
@@ -70,6 +74,7 @@ public:
                 }
                 if (q.bufferMs > 0) AAudioStream_setBufferSizeInFrames(s_, int(int64_t(got) * q.bufferMs * std::max(1, q.bufferCount) / 1000));
                 rate_ = got;
+                if (__builtin_available(android 28, *)) openSession = std::max(0, int(AAudioStream_getSessionId(s_)));
                 OutputInfo i;
                 i.driver = Driver::AAudio;
                 i.deviceId = std::to_string(AAudioStream_getDeviceId(s_));
@@ -111,7 +116,10 @@ public:
     }
     void close() override {
         stop();
-        if (s_) AAudioStream_close(s_);
+        if (s_) {
+            AAudioStream_close(s_);
+            openSession = 0;
+        }
         s_ = nullptr;
         lost_ = false;
     }
@@ -262,6 +270,9 @@ private:
     std::atomic<int> inside_{0};
 };
 }  // namespace
+
+void setPhoneSession(int id) { wantedSession = id; }
+int phoneSession() { return openSession; }
 
 std::unique_ptr<Output> makeAAudio() { return std::make_unique<AAudioOut>(); }
 std::unique_ptr<Output> makeOpenSl() { return std::make_unique<OpenSlOut>(); }

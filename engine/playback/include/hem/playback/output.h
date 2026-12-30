@@ -70,6 +70,13 @@ std::vector<Driver> availableDrivers();
 std::vector<DeviceInfo> listDevices(Driver);
 std::unique_ptr<Output> makeOutput(Driver);
 
+#ifdef __ANDROID__
+// The number other apps (a separate equalizer) find our sound by. Used from the next open on, Android 9 and newer.
+// Never put on sound that has to arrive untouched. 0 = none.
+void setPhoneSession(int id);
+int phoneSession();  // what the open output really carries, 0 = none
+#endif
+
 // Gathers what would have gone to the device. Runs as fast as the engine can feed it.
 class CaptureOutput : public Output {
 public:

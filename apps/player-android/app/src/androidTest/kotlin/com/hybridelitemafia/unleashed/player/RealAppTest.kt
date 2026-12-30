@@ -143,6 +143,20 @@ class RealAppTest {
         val was = Core.now.song
         c.transportControls.skipToNext()
         until("next from outside") { Core.now.song != was && Core.now.play == Play.Playing }
+        // A separate equalizer app can find our sound, and take hold of it.
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            var found = 0; var from: String? = null
+            val ear = object : android.content.BroadcastReceiver() { override fun onReceive(x: android.content.Context, i: android.content.Intent) {
+                found = i.getIntExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, 0); from = i.getStringExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME) } }
+            androidx.core.content.ContextCompat.registerReceiver(app, ear, android.content.IntentFilter(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+            app.sendBroadcast(android.content.Intent(PlayerService.WHO))
+            until("the player to say which sound is its own") { found > 0 }
+            app.unregisterReceiver(ear)
+            assertEquals(app.packageName, from)
+            assertEquals(found, Native.ask(Do.Session, Pack().i(0)).i())
+            val eq = android.media.audiofx.Equalizer(0, found)
+            try { assertEquals(0, eq.setEnabled(true)); assertTrue(eq.hasControl()) } finally { eq.release() }
+        }
         // The music must go on when the app leaves the screen.
         fun shown() = rule.activity.lifecycle.currentState
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)

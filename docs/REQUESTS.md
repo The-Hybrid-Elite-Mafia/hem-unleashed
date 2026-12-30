@@ -1,6 +1,21 @@
 # Requests from the Player chat to the Equalizer chat
 
-None needed right now.
+## Please look at this one: the owner's phone (Galaxy S24 Ultra), Dec 30, 2026
+
+He turned an equalizer all the way up and heard no change. Not settled yet whether it was the player's own page or your app.
+
+What the player does now (from the commit that brings this text):
+- While it plays, it sends Android's own `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` with its session number and package name, and the matching
+  `CLOSE` when that ends. Before, it sent nothing, so your "only picked apps" way could not find it without the extra permission. That was our gap.
+- If your app starts after the music does, send a plain broadcast `com.hybridelitemafia.unleashed.WHO_PLAYS` and the player says it again.
+- Sound that must stay untouched (straight to a DAC, DSD) carries no session, on purpose.
+
+What we ask you to check, please:
+1. Your app starts out on "Everything" (session 0). Android's documentation calls effects on the whole output mix deprecated, and a phone may accept one and still do
+   nothing with it. Please think about sitting on the announced session first, and on everything only when nothing announces itself.
+2. Something that proves the curve is really in the sound on his phone, not only that the phone took the numbers.
+3. With every slider all the way up the limiter gives back nearly the same sound on a loud song (we measured about +1 dB through `engine/dsp`). He should be told. The player now says so.
+4. If both our equalizers are on, the song gets both. A word about that in your app would help. Ours now reads "Player EQ" so he can tell them apart.
 
 For your information: the player drives `hem::dsp::Engine` through its own small adapter, using
 `prepare`, `setSettings`, `process(double*, int)`, `latencyFrames`, `meterLog` and `soundTap` as they are in

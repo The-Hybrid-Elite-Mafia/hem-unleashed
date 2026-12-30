@@ -132,6 +132,8 @@ object Core {
                     Native.load(app)
                     Native.listener = { kind, text -> scope.launch { heard(kind, text) } }
                     Native.ask(Do.Open, Pack().s(app.getDatabasePath("hem.db").also { it.parentFile?.mkdirs() }.path))
+                    // Other apps, a separate equalizer above all, find our sound by this number.
+                    Native.ask(Do.Session, Pack().i(app.getSystemService(android.media.AudioManager::class.java).generateAudioSessionId()))
                 }
                 // Read straight from the app. A build without the list simply has no such page.
                 phones = io { try { app.assets.open("headphones.bin").use { Native.ask(Do.PhonesLoad, Pack().b(it.readBytes())).i() } } catch (_: java.io.IOException) { null } }

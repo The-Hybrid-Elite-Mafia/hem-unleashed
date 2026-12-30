@@ -15,6 +15,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.ToneGenerator
+import android.media.audiofx.AudioEffect
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
@@ -83,6 +84,7 @@ class PlayerService : MediaBrowserService() {
         }
         sessionToken = session.sessionToken
         registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(asked, IntentFilter(WHO), RECEIVER_EXPORTED) else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(asked, IntentFilter(WHO))
         contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, silence)
         Core.watchers += ::update
     }
@@ -106,6 +108,18 @@ class PlayerService : MediaBrowserService() {
     private fun beep() { try { val t = ToneGenerator(AudioManager.STREAM_MUSIC, 60); t.startTone(ToneGenerator.TONE_PROP_BEEP, 80); hand.postDelayed({ t.release() }, 400) } catch (_: RuntimeException) { /* the phone has no free tone right now */ } }
     private val silence = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(self: Boolean) { if (Core.now.sounding && Core.on("phone.zero") && Volume.now(this@PlayerService) == 0f) Core.pause() }
+    }
+
+    // A separate equalizer is told which sound is ours, and may ask when it starts after us.
+    private var told = 0
+    private val asked = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { tellSession(0); if (Core.now.sounding) announce() } }
+    private fun announce() { if (Core.ready) tellSession(Native.ask(Do.Session, Pack().i(0)).i()) }
+    private fun tellSession(id: Int) {
+        if (id == told) return
+        fun say(what: String, n: Int) = sendBroadcast(Intent(what).putExtra(AudioEffect.EXTRA_AUDIO_SESSION, n).putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName).putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC))
+        if (told != 0) say(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION, told)
+        if (id != 0) say(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, id)
+        told = id
     }
 
     private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); started = false; stopSelf() }
@@ -148,6 +162,7 @@ class PlayerService : MediaBrowserService() {
             else session.setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
         }
         val s = Core.song
+        if (n.play == Play.Playing) announce()
         if (n.sounding) {
             if (!wake.isHeld) wake.acquire(12 * 3600_000L)
             if (!Core.on("phone.focus")) { if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false } }
@@ -227,6 +242,8 @@ class PlayerService : MediaBrowserService() {
     override fun onDestroy() {
         Core.watchers -= ::update
         running = null
+        tellSession(0)
+        unregisterReceiver(asked)
         unregisterReceiver(unplugged)
         contentResolver.unregisterContentObserver(silence)
         audio.abandonAudioFocusRequest(focus)
@@ -269,6 +286,8 @@ class PlayerService : MediaBrowserService() {
 
     companion object {
         private const val CHANNEL = "player"
+        /** Sent by a separate equalizer that started after us: we answer with which sound is ours. */
+        const val WHO = "com.hybridelitemafia.unleashed.WHO_PLAYS"
         private const val MOST = 500 // as many as a car screen takes
         private val Cars = setOf("com.google.android.projection.gearhead", "com.google.android.googlequicksearchbox", "com.google.android.carassistant")
         private var running: PlayerService? = null

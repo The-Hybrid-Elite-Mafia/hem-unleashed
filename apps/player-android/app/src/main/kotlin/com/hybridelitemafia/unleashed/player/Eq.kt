@@ -45,6 +45,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
     var leftDb by mutableFloatStateOf(-120f); private set
     var rightDb by mutableFloatStateOf(-120f); private set
     var compDb by mutableFloatStateOf(0f); private set
+    private var held = 0
     private val locked = mutableStateListOf<Int>()
 
     /** The listener's own band colors, by the band's place. Kept as "2:FF8800 5:00AAFF". */
@@ -63,6 +64,11 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
             val u = Native.ask(Do.Meters, Pack().i(64))
             leftDb = u.f(); rightDb = u.f(); u.f(); compDb = u.f()
             limiting = u.flag()
+            // Everything pushed up only asks for louder, and the limiter gives none. Say so once, until it is turned down again.
+            val t = tone
+            val up = t != null && t.on(K.Power) && curve.isNotEmpty() && curve.count { it + t[K.Preamp] > 3 } > curve.size * 9 / 10
+            held = if (up && limiting) held + 1 else if (up) held else 0
+            if (held == 30) Core.message = "Everything is turned up, so the limiter is holding it all back. Turn the preamp down to hear the sliders."
             bars = u.floats().also { b -> for (i in b.indices) b[i] = ((b[i] + 72) / 72).coerceIn(0f, 1f) }
             delay(33)
         }

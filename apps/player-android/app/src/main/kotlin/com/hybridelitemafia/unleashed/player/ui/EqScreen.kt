@@ -68,7 +68,7 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
             Glass(Modifier.weight(1f).height(maxOf(172.u, 48.dp)), a.rimScreen, 40) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 36.u), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(18.u).background(if (e.on) s.good else s.idle, CircleShape))
-                    Txt(if (e.on) "Equalizer on" else "Equalizer off", body(14, LocalSkin.current.text, FontWeight.Bold), Modifier.padding(horizontal = 26.u))
+                    Txt(if (e.on) "Player EQ on" else "Player EQ off", body(14, LocalSkin.current.text, FontWeight.Bold), Modifier.padding(horizontal = 26.u))
                     Box(Modifier.weight(1f), Alignment.CenterEnd) { Txt(e.output, body(12, LocalSkin.current.soft, FontWeight.Medium)) }
                 }
             }
