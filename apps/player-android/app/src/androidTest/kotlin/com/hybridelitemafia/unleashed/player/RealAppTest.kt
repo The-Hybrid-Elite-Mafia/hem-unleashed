@@ -266,8 +266,9 @@ class RealAppTest {
         rule.runOnUiThread { Core.changed() }
         // The list of bookmarks plays from the marked place.
         tap("Library"); tap("Folders and list options", true); tap("More lists"); tap("Bookmarks"); sees("The good part"); rule.mainClock.advanceTimeBy(500); shot("11-bookmarks")
-        tap("The good part")
-        until("the marked place") { Core.now.song == s.id && Core.now.play == Play.Playing && Core.now.positionMs in 7000..12_000 }
+        val tapped = System.currentTimeMillis(); tap("The good part")
+        // Ask the engine itself, however slow the phone is: playing from the start could never be this far already.
+        until("the marked place") { val n = Now(Native.ask(Do.Now), true); n.song == s.id && n.play == Play.Playing && n.positionMs >= 7000 && n.positionMs - (System.currentTimeMillis() - tapped) > 1000 }
         rule.runOnUiThread { Core.pause() }
         // Which lists have a button.
         tap("Library"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
