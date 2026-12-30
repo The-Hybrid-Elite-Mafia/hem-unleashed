@@ -61,6 +61,7 @@ const std::vector<Option>& all() {
         {"phone.plug", "Headphones and calls", "Play when headphones are plugged in", "Works while the player is still running", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"phone.bt", "Headphones and calls", "Play when Bluetooth sound connects", "Works while the player is still running", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"phone.buttons", "Headphones and calls", "Answer headphone buttons", "Also the buttons in a car and on a keyboard", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
+        {"phone.open", "Headphones and calls", "Play when the app opens", "Goes on where you stopped", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"phone.calm", "Headphones and calls", "No Bluetooth buttons right after connecting", "Some headphones and cars press play by themselves", K::Number, "1", {}, 0, 20, 1, "s", W::Phone},
         {"phone.beep", "Headphones and calls", "Beep when a headphone button is pressed", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"phone.zero", "Headphones and calls", "Pause when the volume goes to 0", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},

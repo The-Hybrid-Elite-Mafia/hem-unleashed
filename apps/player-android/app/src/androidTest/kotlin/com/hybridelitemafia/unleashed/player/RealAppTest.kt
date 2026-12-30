@@ -216,7 +216,8 @@ class RealAppTest {
         until("the notification") { nm.activeNotifications.isNotEmpty() }
         val c = MediaController(app, nm.activeNotifications.first().notification.extras.get("android.mediaSession") as android.media.session.MediaSession.Token)
         until("the like button") { c.playbackState?.customActions?.any { it.name == "Like" } == true }
-        until("the song on the screen to be the one playing") { Core.song?.id == Core.now.song }
+        // The sound changes a moment before the screen hears of it, so ask the engine itself.
+        until("the song on the screen to be the one playing") { val now = Now(Native.ask(Do.Now), true).song; now != songs[1].id && Core.now.song == now && Core.song?.id == now }
         val id = Core.now.song
         c.transportControls.sendCustomAction("2", null)
         until("the like") { runBlocking { Core.io { Core.songs(listOf(id)).first().liked } } == 1 }
@@ -234,7 +235,9 @@ class RealAppTest {
         rule.runOnUiThread { Core.setSetting("phone.buttons", "1"); Core.setSetting("phone.zero", "1") }; until("the settings") { Core.opt("phone.zero") == "1" && Core.opt("phone.buttons") == "1" }
         val sound = app.getSystemService(android.media.AudioManager::class.java)!!; val level = maxOf(1, sound.getStreamVolume(3))
         sound.setStreamVolume(3, level, 0); sound.setStreamVolume(3, 0, 0); until("volume 0 pauses") { Core.now.play == Play.Paused }
-        sound.setStreamVolume(3, level, 0); rule.runOnUiThread { Core.setSetting("phone.zero", "0"); Core.play() }; until("playing again") { Core.now.play == Play.Playing }
+        sound.setStreamVolume(3, level, 0); rule.runOnUiThread { Core.setSetting("phone.zero", "0"); Core.opened() }; Thread.sleep(700); assertEquals("opening the app plays only when asked to", Play.Paused, Core.now.play)
+        rule.runOnUiThread { Core.setSetting("phone.open", "1") }; until("the setting") { Core.opt("phone.open") == "1" }
+        rule.runOnUiThread { Core.opened() }; until("playing again") { Core.now.play == Play.Playing }; rule.runOnUiThread { Core.setSetting("phone.open", "0") }
         // The widget really draws, in every shape.
         rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small, R.layout.widget_wide, R.layout.widget_cover)) {
             val v = HemWidget.view(app, l, null).apply(app, android.widget.FrameLayout(app))

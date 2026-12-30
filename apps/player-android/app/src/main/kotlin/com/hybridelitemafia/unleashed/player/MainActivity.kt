@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         com.hybridelitemafia.unleashed.player.ui.Armor.begin(resources)
         Core.start(this)
         setContent { App(this) }
-        if (savedInstanceState == null) heard(intent)
+        if (savedInstanceState == null) { heard(intent); if (intent?.action == Intent.ACTION_MAIN) Core.opened() }
         if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notices.launch(Manifest.permission.POST_NOTIFICATIONS)
     }

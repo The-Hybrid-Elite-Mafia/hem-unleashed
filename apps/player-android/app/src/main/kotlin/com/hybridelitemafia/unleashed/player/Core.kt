@@ -193,6 +193,8 @@ object Core {
     fun whenReady(f: suspend () -> Unit) = go { snapshotFlow { ready || broken != null }.first { it }; if (ready) f() }
     private fun tell(what: Do, p: Pack) { whenReady { withContext(inOrder) { Native.ask(what, p) }; refresh() } }
     private fun transport(n: Int) = tell(Do.Transport, Pack().i(n))
+    /** The listener opened the app, not just came back to it. */
+    fun opened() = whenReady { if (on("phone.open") && !now.sounding && now.song != 0L) play() }
     fun playPause() = transport(0)
     fun play() = transport(1)
     fun pause() = transport(2)
