@@ -173,7 +173,15 @@ private fun PlaceLine(at: Float, seek: (Float) -> Unit) {
         contentDescription = "Place in the song"
         progressBarRangeInfo = ProgressBarRangeInfo(at.coerceIn(0f, 1f), 0f..1f)
         setProgress { go(it.coerceIn(0f, 1f)); true }
-    }.pointerInput(Unit) { detectTapGestures { go((it.x / size.width).coerceIn(0f, 1f)) } }) {
+    }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            // The system also hands small areas the touches near them. Those belong to the row, which opens the player.
+            if (down.position.y < 0 || down.position.y > size.height) return@awaitEachGesture
+            down.consume()
+            waitForUpOrCancellation()?.let { it.consume(); go((it.position.x / size.width).coerceIn(0f, 1f)) }
+        }
+    }) {
         val y = size.height / 2; val w = 3.dp.toPx()
         drawLine(s.idle, Offset(w, y), Offset(size.width - w, y), w, StrokeCap.Round)
         if (at > 0) drawLine(s.accent, Offset(w, y), Offset(w + (size.width - 2 * w) * at.coerceIn(0f, 1f), y), w, StrokeCap.Round)
