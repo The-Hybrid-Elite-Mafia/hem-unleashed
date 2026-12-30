@@ -81,4 +81,4 @@ tasks.withType<Test>().configureEach {
 }
 
 // Without the drawing parts, the file that draws is left out too.
-if (!draws) tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach { exclude("**/Pictures.kt") }
+if (!draws) tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach { exclude("**/Pictures.kt", "**/EqSizesTest.kt") }
