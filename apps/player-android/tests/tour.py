@@ -1,6 +1,7 @@
 # HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
 """Uses the finished kind of build by hand, the way a person would: finds words on the screen and taps them.   tour.py <package> <folder for pictures>"""
 import re, subprocess, sys, time
+import xml.etree.ElementTree as ET
 
 package, folder = sys.argv[1:]
 
@@ -11,10 +12,13 @@ def words():
     """Every word on the screen, with the middle of its place."""
     adb("shell", "uiautomator", "dump", "/sdcard/tour.xml")
     found = {}
-    for node in re.findall(r"<node [^>]*>", adb("exec-out", "cat", "/sdcard/tour.xml")):
-        x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
-        for kind in ("text", "content-desc"):
-            t = re.search(rf' {kind}="([^"]*)"', node).group(1)
+    try:
+        tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/tour.xml"))
+    except ET.ParseError: # the phone was still writing it
+        return found
+    for node in tree.iter("node"):
+        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        for t in (node.get("text"), node.get("content-desc")):
             if t:
                 found[t] = ((x1 + x2) // 2, (y1 + y2) // 2)
     return found
