@@ -18,3 +18,7 @@ No outside code is copied into `engine/dsp`.
 - Saira and Saira Semi Condensed, The Saira Project Authors, SIL Open Font License 1.1 (license text is inside the app).
 - Kotlin, AndroidX and Jetpack Compose, Apache 2.0.
 - Tests only, not in the app: Robolectric (MIT and Apache 2.0), JUnit (EPL 1.0).
+
+## Windows
+- VB-CABLE virtual audio cable by VB-Audio (Vincent Burel), www.vb-cable.com. It is donationware: free to use, and all participations are welcome.
+  Used unchanged, as it comes from its maker. It is not part of this repository.
