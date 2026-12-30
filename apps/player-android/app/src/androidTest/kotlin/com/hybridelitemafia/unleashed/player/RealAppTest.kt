@@ -30,7 +30,9 @@ import kotlin.math.*
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class RealAppTest {
     @get:Rule(order = 0) val allow: GrantPermissionRule = if (android.os.Build.VERSION.SDK_INT >= 33) GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS) else GrantPermissionRule.grant()
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    // This dispatcher only runs work when the clock moves, on the main thread. The usual one ran it on whatever thread had just finished reading.
+    @OptIn(ExperimentalTestApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>(kotlinx.coroutines.test.StandardTestDispatcher())
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     // The screen redraws itself all the time while music plays, so nothing here may wait for it to go quiet.
@@ -54,6 +56,12 @@ class RealAppTest {
             until("something to tap again: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
             rule.onAllNodes(m and hasClickAction()).onFirst().performClick()
         }
+    }
+    /** Waits for the page's list first: a page that is just opening does not have one yet. */
+    private fun scrollTo(m: SemanticsMatcher) {
+        until("a list to scroll") { rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().size == 1 }
+        repeat(4) { rule.mainClock.advanceTimeBy(48); Thread.sleep(20) }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(m)
     }
     private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun shot(name: String) {
@@ -279,7 +287,7 @@ class RealAppTest {
         rule.runOnUiThread { rule.activity.readBackup(android.net.Uri.fromFile(file), 127) }
         until("the setting to come back") { Core.opt("fade.cross") == "7000" }
         until("the bookmark to come back") { Native.ask(Do.Bookmarks).list { l(); l(); l(); l(); s() } == listOf("The good part") }
-        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Backup")); tap("Backup"); sees("Save a backup"); rule.mainClock.advanceTimeBy(500); shot("14-backup")
+        tap("Menu"); scrollTo(hasText("Backup")); tap("Backup"); sees("Save a backup"); rule.mainClock.advanceTimeBy(500); shot("14-backup")
         rule.runOnUiThread { Core.set("lists.shown", ""); Core.pause() }
     }
 
@@ -291,10 +299,10 @@ class RealAppTest {
         assertEquals(listOf("Test album"), Core.albumsOf(Kind.Artist, artist.key).map { it.title })
         tap("Library"); tap("Artists"); tap("Tester"); sees("Test album"); sees("Second tone"); rule.mainClock.advanceTimeBy(500); shot("15-artist")
         // Other buttons on the player, and they work.
-        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Buttons on the player")); tap("Buttons on the player")
+        tap("Menu"); scrollTo(hasText("Buttons on the player")); tap("Buttons on the player")
         rule.runOnUiThread { Core.message = null } // it would lie over the lowest rows
         tap("Sleep"); tap("Shuffle"); tap("Lyrics"); tap("Queue")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Speed")); tap("Speed")
+        scrollTo(hasText("Speed")); tap("Speed")
         until("four buttons") { Core.get("player.keys") == "repeat,lyrics,queue,speed" }
         for (i in 1..9) { // back to the player, one screen at a time
             var more = false
@@ -357,7 +365,7 @@ class RealAppTest {
         rule.runOnUiThread { Core.playList(ListRef(), one.id) }
         until("the song to get a cover") { Core.song?.id == one.id }
         tap("Library"); tap("All Songs"); tap("Menu for First 🎵 tone", true); tap("Change the song's details")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Look for a cover on the web")); tap("Look for a cover on the web")
+        scrollTo(hasText("Look for a cover on the web")); tap("Look for a cover on the web")
         assertTrue("asked before the button", asked.isEmpty()); tap("Look"); sees("Tester & Co, 1999"); sees("None"); shot("19-find-cover")
         assertTrue(asked[0].contains("Test+album") && asked[0].contains("Tester")); tap("Tester & Co, 1999")
         until("the picture to be taken") { rule.onAllNodesWithContentDescription("New cover").fetchSemanticsNodes().isNotEmpty() }
@@ -375,7 +383,7 @@ class RealAppTest {
         val level = sound.getStreamVolume(3)
         sound.setStreamVolume(3, Math.round(most * .2f), 0)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } // from the search back to the menu
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Volume")); tap("Volume"); shot("22-volume")
+        scrollTo(hasText("Volume")); tap("Volume"); shot("22-volume")
         tap("30%"); until("30 percent") { loud() in 27..34 }
         tap("100%"); sees("big jump"); assertTrue(loud() in 27..34); tap("Turn it up"); until("all of it") { loud() == 100 }
         sound.setStreamVolume(3, level, 0)
@@ -411,15 +419,15 @@ class RealAppTest {
         }
         // A settings page goes back to standard, all at once.
         rule.runOnUiThread { Core.setSetting("fade.seek", "0"); Core.setSetting("fade.cross", "7000") }; until("other fades") { Core.opt("fade.cross") == "7000" }
-        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Fades and gaps")); tap("Fades and gaps")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Put this page back to standard")); tap("Put this page back to standard"); tap("Put it back")
+        tap("Menu"); scrollTo(hasText("Fades and gaps")); tap("Fades and gaps")
+        scrollTo(hasText("Put this page back to standard")); tap("Put this page back to standard"); tap("Put it back")
         until("the standard fades") { Core.opt("fade.cross") == "5000" && Core.opt("fade.seek") == "1" }
         // Presets are found by name, with their curves.
         tap("EQ"); rule.onAllNodesWithText("Save").onFirst().fetchSemanticsNode()
         rule.runOnUiThread { Native.ask(Do.LoadPreset, Pack().s(Native.ask(Do.Presets).let { it.i(); it.list { s() } }.first())) }
         val names = Native.ask(Do.Presets).let { it.i(); it.list { s() } }; until("the preset's name") { rule.onAllNodesWithText(names.first(), substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText(names.first(), substring = true) and hasClickAction()).onFirst().performClick()
-        sees("Built in"); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("24-presets")
+        sees(names[2]); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("24-presets")
         rule.onNode(hasSetTextAction()).performTextReplacement(names[1]); hideKeys()
         until("only that one") { rule.onAllNodes(hasText(names[2]) and hasClickAction()).fetchSemanticsNodes().isEmpty() }
         rule.onAllNodes(hasText(names[1]) and hasClickAction() and hasSetTextAction().not()).onFirst().performClick(); until("the preset") { Tone(Native.ask(Do.Knobs)).preset == names[1] }
