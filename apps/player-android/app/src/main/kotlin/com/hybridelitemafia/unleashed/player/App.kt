@@ -291,7 +291,9 @@ fun App(host: MainActivity) {
         val v = Core.io { if (Core.get("phones.${device.id}").isNotEmpty() || Native.ask(Do.Assigned, Pack().i(1).s(device.id)).s().isNotEmpty()) emptyList() else Core.phones(Do.PhonesSuggest, device.name).take(5) }
         if (v.isEmpty()) return@LaunchedEffect
         Core.set("phones.${device.id}", "asked")
-        x.menu("Correct the sound of ${device.name}?", "Only while they are connected", *v.map { p -> Choice(p.name, "Measured by ${p.source}, ${p.rig}") { x.usePhone(p, true) } }.toTypedArray(), Choice("No thanks") {})
+        val same = v.size > 1 && v.all { it.name == v[0].name } // then only who measured them tells the lines apart
+        x.menu("Correct the sound of ${device.name}?", "Evens out what these headphones add to the sound, only while they are connected." + (if (same) " Each line is the same headphones, measured by someone else. Pick one and listen." else "") + " Change it later: Menu, Headphone corrections.",
+            *v.map { p -> if (same) Choice("Measured by ${p.source}", p.rig) { x.usePhone(p, true) } else Choice(p.name, "Measured by ${p.source}, ${p.rig}") { x.usePhone(p, true) } }.toTypedArray(), Choice("No thanks", "Leave the sound as it is") {})
     }
     // The first visit to a page says what is not plain to see. Each once.
     LaunchedEffect(x.here, Core.ready, x.over == null) {

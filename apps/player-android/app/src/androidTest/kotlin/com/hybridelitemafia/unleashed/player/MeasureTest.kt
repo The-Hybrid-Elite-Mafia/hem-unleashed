@@ -27,6 +27,8 @@ class MeasureTest {
             look(ins.uiAutomation.rootInActiveWindow)
             throw AssertionError("Waited too long: $what. Message=${Core.message} on the screen: ${seen.joinToString(" | ").take(700)}")
         }
+        // The reader keeps old copies of the screen, and once never noticed the new one. Setting its options again empties that memory.
+        if (System.currentTimeMillis() / 50 % 20 == 0L) ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo
         Thread.sleep(50) } }
     private fun find(n: AccessibilityNodeInfo?, words: String): AccessibilityNodeInfo? {
         if (n == null) return null

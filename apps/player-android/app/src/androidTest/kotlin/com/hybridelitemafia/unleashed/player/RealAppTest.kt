@@ -144,12 +144,16 @@ class RealAppTest {
         c.transportControls.skipToNext()
         until("next from outside") { Core.now.song != was && Core.now.play == Play.Playing }
         // The music must go on when the app leaves the screen.
-        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        fun shown() = rule.activity.lifecycle.currentState
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        until("the home screen") { shown() == androidx.lifecycle.Lifecycle.State.CREATED }
         val a = Native.ask(Do.Now).let { Now(it, true) }
         Thread.sleep(1500)
         val b = Native.ask(Do.Now).let { Now(it, true) }
         assertTrue("stopped in the background: ${a.positionMs} to ${b.positionMs}", b.play == Play.Playing && (b.positionMs - a.positionMs > 800 || b.song != a.song))
-        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        assertEquals("the app stayed away", androidx.lifecycle.Lifecycle.State.CREATED, shown())
+        app.startActivity(Core.open(app).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        until("the app again") { shown() == androidx.lifecycle.Lifecycle.State.RESUMED }
         rule.runOnUiThread { Core.pause() }
     }
 
