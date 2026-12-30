@@ -324,6 +324,8 @@ object Core {
         tell()
         if (Dac.now == null) scope.launch { delay(4500); lookAgain() }
     }
+    /** When Bluetooth sound last connected. */
+    var bluetoothAt = -60_000L; private set
     private fun watchDevices() {
         val audio = app.getSystemService(AudioManager::class.java)
         fun look() {
@@ -343,6 +345,7 @@ object Core {
             override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
                 look()
                 val was = first
+                if (!was && added.any { it.isSink && kind(it) == 2 }) bluetoothAt = SystemClock.elapsedRealtime()
                 first = false
                 if (!was && now.sounding && !Dac.ours() && on("phone.usb") && added.any { it.isSink && kind(it) == 3 }) return pause()
                 if (was || now.sounding || song == null || Dac.ours()) return

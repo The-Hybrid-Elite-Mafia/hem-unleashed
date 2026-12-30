@@ -360,7 +360,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve,
 };
 
 void act(int what, In& in, Out& o) {
@@ -538,6 +538,7 @@ void act(int what, In& in, Out& o) {
         case kDuck: { const double v = in.d(); s.player().setDuck(float(v)); return; }
         case kBackup: { const auto path = in.s(); s.save(); need(lib.backup(path, unsigned(in.i()))); return; }
         case kRestore: { const auto path = in.s(); auto r = s.restore(path, unsigned(in.i())); need(r); o.i(*r); return; }
+        case kPresetCurve: { const auto name = in.s(); const auto v = s.presetCurve(name, in.i()); o.i(int64_t(v.size())); for (const float x : v) o.f(x); return; }
         case kSpread: { const double low = in.d(); o.i(s.spreadSliders(low, in.d())); return; }
         case kAlbumsOf: { const auto k = Kind(in.i()); return putGroups(o, lib.albumsOf(k, in.s())); }
         case kPlaceOf: { const auto l = in.list(); o.i(lib.placeOf(l, char(in.i()))); return; }

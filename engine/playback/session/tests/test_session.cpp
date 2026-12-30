@@ -308,6 +308,22 @@ TEST("session", "the equalizer is in the sound, and is remembered") {
     CHECK(r.s->sound().parametricCount == 0);
     for (int i = 0; i < 64; ++i) CHECK(r.s->addBand() == i);
     CHECK(r.s->addBand() == -1);
+    // The picture of a preset is the curve it really gives, and looking does not load it.
+    const auto was = r.s->preset();
+    CHECK(r.s->presetCurve("no such preset", 50).empty());
+    {
+        const auto name = r.s->presets().at(1).name;
+        const auto seen = r.s->presetCurve(name, 50);
+        CHECK(seen.size() == 50 && r.s->preset() == was);
+        const auto before = r.s->sound();
+        CHECK(r.s->loadPreset(name));
+        r.s->turn(Knob::Power, 1);
+        const auto real = r.s->curve(50);
+        double off = 0, most = 0;
+        for (size_t i = 0; i < seen.size() && i < real.size(); ++i) { off = std::max(off, double(std::abs(seen[i] - real[i]))); most = std::max(most, double(std::abs(seen[i]))); }
+        CHECK(off < .3 && most > .5);
+        r.s->setSound(before);
+    }
     // Changing the number of sliders keeps the shape.
     r.s->turn(Knob::Parametric, 0);
     for (int i = 0; i < 5; ++i) r.s->turn(Knob::SliderGain, 6, i);

@@ -123,8 +123,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
         val u = Native.ask(Do.Presets)
         val builtIn = u.i()
         val names = u.list { s() }
-        val mine = names.drop(builtIn)
-        show(Over.Menu("Presets", choices = (mine + names.take(builtIn)).map { n -> Choice(n, if (n in mine) "Yours" else "", on = n == tone?.preset) { Native.ask(Do.LoadPreset, Pack().s(n)); read() } }))
+        show(Over.Own("Presets") { close -> PresetList(names.take(builtIn), names.drop(builtIn), tone?.preset) { n -> close(); Native.ask(Do.LoadPreset, Pack().s(n)); read() } })
     }
     override fun save() = show(Over.Ask("Save as", tone?.preset ?: "") { n, _ ->
         if (Native.ask(Do.SavePreset, Pack().s(n)).flag()) Core.message = "Saved as $n"
@@ -214,4 +213,32 @@ fun ReverbPage(m: EqModel, show: (Over) -> Unit) = Column(Modifier.fillMaxSize()
         Dial("Mix", K.Mix, 0.0, 1.0, false, .25, pct), Dial("Size", K.Size, 0.0, 1.0, false, .5, pct), Dial("Length", K.Fade, 0.0, 1.0, false, .45, pct), Dial("Damp", K.Damp, 0.0, 1.0, false, .4, pct),
         Dial("Darken", K.Filter, 0.0, 1.0, false, .2, pct), Dial("Pre-delay", K.PreDelay, 0.0, 1.0, false, .1) { "${(it * 250).roundToInt()} ms" }, Dial("Delay mix", K.PreDelayMix, 0.0, 1.0, false, 1.0, pct)))
     Push("Rooms", { show(Over.Menu("Rooms", choices = Native.ask(Do.Reverbs).list { s() }.map { n -> Choice(n) { Native.ask(Do.LoadReverb, Pack().s(n)); m.read() } })) }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
+}
+
+/** Every preset with a small picture of its real curve. */
+@Composable
+private fun ColumnScope.PresetList(ours: List<String>, mine: List<String>, now: String?, use: (String) -> Unit) {
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue()) }
+    var which by remember { mutableIntStateOf(0) }
+    val shown = (if (which == 2) emptyList() else mine) + (if (which == 1) emptyList() else ours)
+    val found = shown.filter { it.contains(text.text.trim(), ignoreCase = true) }
+    Field(text, { text = it }, "Find a preset", hint = "Find a preset")
+    if (mine.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(6.dp)) {
+        listOf("All", "Yours", "Built in").forEachIndexed { i, t -> Push(t, { which = i }, Modifier.weight(1f), if (i == which) Look.Chosen else Look.Plain) }
+    }
+    Glass(Modifier.fillMaxWidth().padding(top = 6.dp).weight(1f, false)) { androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
+        items(found.size, key = { found[it] }) { i ->
+            val n = found[i]; val s = LocalSkin.current; val on = n == now
+            val curve by produceState(FloatArray(0), n) { value = Core.io { Native.ask(Do.PresetCurve, Pack().s(n).i(48)).floats() } }
+            MenuRow(n, if (n in mine) "Yours" else "", {
+                Canvas(Modifier.size(84.dp, 34.dp)) {
+                    fun y(db: Float) = size.height / 2 - (db / 15f).coerceIn(-1f, 1f) * size.height / 2
+                    drawLine(s.idle, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
+                    for (k in 1 until curve.size) drawLine(if (on) s.accent else s.warm, androidx.compose.ui.geometry.Offset(size.width * (k - 1) / (curve.size - 1), y(curve[k - 1])), androidx.compose.ui.geometry.Offset(size.width * k / (curve.size - 1), y(curve[k])), 2.dp.toPx())
+                }
+                if (on) Pick(true)
+            }) { use(n) }
+        }
+        if (found.isEmpty()) item { BasicTextBlock("No preset with that name", Modifier.padding(16.dp)) }
+    } }
 }

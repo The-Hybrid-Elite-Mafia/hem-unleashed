@@ -68,6 +68,7 @@ class Screens(val host: MainActivity) {
     val trail = mutableStateListOf<Place>(Place.Player)
     var over by mutableStateOf<Over?>(null)
     var picking by mutableStateOf(false)
+    var begun = false
     var picked by mutableStateOf(emptySet<Int>())
     /** How each kind of list is shown. Remembered. */
     private val kept = mutableStateMapOf<String, String>()
@@ -271,6 +272,13 @@ fun App(host: MainActivity) {
         if (android.os.Build.VERSION.SDK_INT >= 27) host.setShowWhenLocked(lock)
         else if (lock) host.window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
+    val full = Core.on("look.full")
+    LaunchedEffect(full) { androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView).run {
+        systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val bar = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+        if (full) hide(bar) else show(bar)
+    } }
+    LaunchedEffect(Core.ready) { if (Core.ready && !x.begun) { x.begun = true; if (Core.num("look.start") == 1 && x.here == Place.Player) x.tab(Tab.Library) } }
     val size = Core.num("look.size").coerceIn(70, 150) / 100f
     val real = LocalDensity.current
     val device = Core.device
@@ -566,6 +574,10 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
         items(all, key = { it.id }) { o ->
             SettingRow(x, o) { put(o, it) }
         }
+        val other = all.filter { it.value != it.standard }
+        if (output < 0 && other.isNotEmpty()) item("standard") { MenuRow("Put this page back to standard", if (other.size == 1) "One setting is different" else "${other.size} settings are different") {
+            x.menu("Put this page back to standard?", other.joinToString(", ") { it.title }, Choice("Put it back", alarm = true) {
+                Core.go { for (o in other) Core.setSetting(o.id, o.standard).join(); all = Core.io { Core.settings() }.filter { it.page == page }; Core.message = "Back to standard" } }, Choice("Leave it") {}) } }
     }
 }
 

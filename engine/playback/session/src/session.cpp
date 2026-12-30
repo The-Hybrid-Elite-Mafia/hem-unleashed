@@ -1082,11 +1082,9 @@ bool Session::loadReverb(const std::string& n) {
     return false;
 }
 
-std::vector<float> Session::curve(int points) const {
-    const auto s = sound();
+static std::vector<float> curveOf(const dsp::Settings& s, double rate, int points) {
     std::vector<float> v(size_t(std::max(points, 0)), 0.f);
     if (!s.processing || points < 2) return v;
-    const double rate = std::max(p_->player->status().engineRate, 44100);
     const dsp::EqCurve eq(s, rate);
     for (int i = 0; i < points; ++i) {
         const double hz = 20 * std::pow(1000.0, double(i) / (points - 1));
@@ -1096,6 +1094,18 @@ std::vector<float> Session::curve(int points) const {
         v[size_t(i)] = float(d);
     }
     return v;
+}
+std::vector<float> Session::curve(int points) const { return curveOf(sound(), std::max(p_->player->status().engineRate, 44100), points); }
+std::vector<float> Session::presetCurve(const std::string& name, int points) const {
+    dsp::Settings s;
+    {
+        std::lock_guard g(p_->m);
+        const auto* p = p_->find(name);
+        if (!p) return {};
+        p->applyTo(s);
+    }
+    s.processing = true;
+    return curveOf(s, 48000, points);
 }
 Session::Meters Session::meters(int bars) {
     Meters r;

@@ -161,6 +161,8 @@ public:
 
     // The curve of everything that is on, evenly spread by pitch from 20 Hz to 20 kHz.
     std::vector<float> curve(int points) const;
+    /// The curve a preset would give, without loading it. Empty: no such preset.
+    std::vector<float> presetCurve(const std::string& name, int points) const;
     struct Meters {
         dsp::MeterReading level;
         std::vector<float> bars;  // dB, spread like the curve. Empty when nothing plays

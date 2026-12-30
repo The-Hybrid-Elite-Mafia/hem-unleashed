@@ -14,6 +14,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.ToneGenerator
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
@@ -63,8 +64,16 @@ class PlayerService : MediaBrowserService() {
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) = Core.playWords(query ?: "")
                 override fun onCustomAction(action: String, extras: Bundle?) = extra(action.toInt())
                 override fun onMediaButtonEvent(i: Intent): Boolean {
-                    if (pressed(i)) return true
                     @Suppress("DEPRECATION") val k = i.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                    val first = k?.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0
+                    val deaf = when {
+                        !Core.on("phone.buttons") -> "not answered, the setting is off"
+                        Core.device.kind == 2 && SystemClock.elapsedRealtime() - Core.bluetoothAt < Core.num("phone.calm") * 1000L -> "not answered, Bluetooth had just connected"
+                        else -> null
+                    }
+                    if (deaf != null) { if (first) Buttons.add(k!!.keyCode, deaf); return true }
+                    if (first && Core.on("phone.beep")) beep()
+                    if (pressed(i)) return true
                     if (k?.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0) Buttons.add(k.keyCode, "done as it says")
                     return super.onMediaButtonEvent(i)
                 }
@@ -74,6 +83,7 @@ class PlayerService : MediaBrowserService() {
         }
         sessionToken = session.sessionToken
         registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, silence)
         Core.watchers += ::update
     }
 
@@ -91,6 +101,11 @@ class PlayerService : MediaBrowserService() {
         }
         update()
         return START_NOT_STICKY
+    }
+
+    private fun beep() { try { val t = ToneGenerator(AudioManager.STREAM_MUSIC, 60); t.startTone(ToneGenerator.TONE_PROP_BEEP, 80); hand.postDelayed({ t.release() }, 400) } catch (_: RuntimeException) { /* the phone has no free tone right now */ } }
+    private val silence = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(self: Boolean) { if (Core.now.sounding && Core.on("phone.zero") && Volume.now(this@PlayerService) == 0f) Core.pause() }
     }
 
     private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); started = false; stopSelf() }
@@ -158,7 +173,7 @@ class PlayerService : MediaBrowserService() {
             }
         }
         val title = n.streamTitle.ifEmpty { s?.title ?: "" }
-        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear", "text", "artist", "keys", "full").map { Core.opt("widget.$it") }}"
+        val key = "${s?.id} $title ${n.lengthMs} ${n.sounding} ${picture.second != null} $extras ${Core.on("note.cover")} ${Core.on("note.keep")} ${listOf("style", "clear", "text", "artist", "keys", "full", "letters", "corner").map { Core.opt("widget.$it") }}"
         if (key == shown) return
         shown = key
         HemWidget.draw(this, picture.second)
@@ -213,6 +228,7 @@ class PlayerService : MediaBrowserService() {
         Core.watchers -= ::update
         running = null
         unregisterReceiver(unplugged)
+        contentResolver.unregisterContentObserver(silence)
         audio.abandonAudioFocusRequest(focus)
         if (wake.isHeld) wake.release()
         session.release()

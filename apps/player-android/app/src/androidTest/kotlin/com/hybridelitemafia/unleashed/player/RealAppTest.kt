@@ -220,6 +220,13 @@ class RealAppTest {
         press(2); until("two presses: next") { Core.now.song != was && Core.now.song != 0L }
         press(3); until("three presses: back") { Core.now.song == was }
         assertEquals(listOf("three", "two", "one"), Buttons.lines().take(3).map { it.second.substringAfter(": ").substringBefore(' ') })
+        // Buttons that are turned off do nothing, and the history says so.
+        rule.runOnUiThread { Core.setSetting("phone.buttons", "0") }; until("buttons off") { Core.opt("phone.buttons") == "0" }
+        press(1); until("the history") { Buttons.lines().first().second.contains("the setting is off") }; Thread.sleep(500); assertEquals(Play.Playing, Core.now.play)
+        rule.runOnUiThread { Core.setSetting("phone.buttons", "1"); Core.setSetting("phone.zero", "1") }; until("the settings") { Core.opt("phone.zero") == "1" && Core.opt("phone.buttons") == "1" }
+        val sound = app.getSystemService(android.media.AudioManager::class.java)!!; val level = maxOf(1, sound.getStreamVolume(3))
+        sound.setStreamVolume(3, level, 0); sound.setStreamVolume(3, 0, 0); until("volume 0 pauses") { Core.now.play == Play.Paused }
+        sound.setStreamVolume(3, level, 0); rule.runOnUiThread { Core.setSetting("phone.zero", "0"); Core.play() }; until("playing again") { Core.now.play == Play.Playing }
         // The widget really draws, in every shape.
         rule.runOnUiThread { for (l in listOf(R.layout.widget_row, R.layout.widget_tall, R.layout.widget_small, R.layout.widget_wide, R.layout.widget_cover)) {
             val v = HemWidget.view(app, l, null).apply(app, android.widget.FrameLayout(app))
@@ -402,6 +409,20 @@ class RealAppTest {
             }
             Core.set("player.keys", ""); Core.setSetting("widget.letters", "0"); Core.setSetting("widget.corner", "1"); Core.pause()
         }
+        // A settings page goes back to standard, all at once.
+        rule.runOnUiThread { Core.setSetting("fade.seek", "0"); Core.setSetting("fade.cross", "7000") }; until("other fades") { Core.opt("fade.cross") == "7000" }
+        tap("Menu"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Fades and gaps")); tap("Fades and gaps")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Put this page back to standard")); tap("Put this page back to standard"); tap("Put it back")
+        until("the standard fades") { Core.opt("fade.cross") == "5000" && Core.opt("fade.seek") == "1" }
+        // Presets are found by name, with their curves.
+        tap("EQ"); rule.onAllNodesWithText("Save").onFirst().fetchSemanticsNode()
+        rule.runOnUiThread { Native.ask(Do.LoadPreset, Pack().s(Native.ask(Do.Presets).let { it.i(); it.list { s() } }.first())) }
+        val names = Native.ask(Do.Presets).let { it.i(); it.list { s() } }; until("the preset's name") { rule.onAllNodesWithText(names.first(), substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText(names.first(), substring = true) and hasClickAction()).onFirst().performClick()
+        sees("Built in"); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("24-presets")
+        rule.onNode(hasSetTextAction()).performTextReplacement(names[1]); hideKeys()
+        until("only that one") { rule.onAllNodes(hasText(names[2]) and hasClickAction()).fetchSemanticsNodes().isEmpty() }
+        rule.onAllNodes(hasText(names[1]) and hasClickAction() and hasSetTextAction().not()).onFirst().performClick(); until("the preset") { Tone(Native.ask(Do.Knobs)).preset == names[1] }
         // A band gets its own color, and gives it back.
         tap("EQ"); rule.runOnUiThread { Core.set("band.colors", "") }
         val bands = Native.ask(Do.Knobs).let { Tone(it).on(K.Parametric) }
