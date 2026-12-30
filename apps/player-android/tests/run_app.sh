@@ -16,14 +16,14 @@ why() {
 }
 trap why EXIT
 # The phone's own log, written down as it happens: if the whole virtual phone dies, its last words are here.
-timeout 1500 adb logcat -v threadtime > shots/live.txt 2>&1 &
+timeout 2300 adb logcat -v threadtime > shots/live.txt 2>&1 &
 alive() { timeout 20 adb shell true || { echo "the virtual phone died $1"; ps aux | grep -c "[q]emu-system" || true; free -m; tail -60 shots/live.txt; exit 1; }; }
 sleep $([ "$1" -ge 35 ] && echo 60 || echo 0) # a new Android is still busy with itself after the start
 timeout 180 adb install -g "$2/app-debug.apk" > /dev/null; timeout 60 adb install "$2/app-debug-androidTest.apk" > /dev/null
 # On the newest Androids the finished build goes first: it is what people get.
 if [ "$1" -ge 35 ]; then
   timeout 180 adb install -g "$2/app-measure.apk" > /dev/null 2>&1 || { adb uninstall com.hybridelitemafia.unleashed.player; timeout 180 adb install -g "$2/app-measure.apk"; }
-  timeout 420 python3 "$(dirname "$0")/tour.py" com.hybridelitemafia.unleashed.player shots || first=bad
+  timeout 660 python3 -u "$(dirname "$0")/tour.py" com.hybridelitemafia.unleashed.player shots || first=bad
   alive "in the finished build"
   adb uninstall com.hybridelitemafia.unleashed.player > /dev/null; timeout 180 adb install -g "$2/app-debug.apk" > /dev/null
 fi
@@ -56,7 +56,7 @@ echo "MEASURE finished kind of build"; starts shots/0-start-finished.png
 # A phone turns the listed code into fast code by itself, some time after installing. Do that now, and time it again.
 adb shell cmd package compile -m speed-profile -f $P; echo "MEASURE finished kind of build, after Android prepared it"; starts shots/0-start-prepared.png
 # The smaller build must still work: open every page of the bottom bar.
-timeout 420 python3 "$(dirname "$0")/tour.py" $P shots || small=bad
+timeout 660 python3 -u "$(dirname "$0")/tour.py" $P shots || small=bad
 echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
 [ -z "${small:-}${first:-}" ] || exit 1

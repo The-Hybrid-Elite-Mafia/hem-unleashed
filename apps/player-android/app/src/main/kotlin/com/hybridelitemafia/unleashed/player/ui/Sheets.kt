@@ -19,6 +19,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
+import kotlin.math.roundToInt
 
 class Choice(val title: String, val detail: String = "", val on: Boolean? = null, val alarm: Boolean = false, val act: () -> Unit)
 
@@ -83,7 +84,13 @@ fun Overlay(o: Over, close: () -> Unit) {
                     Glass(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Box(Modifier.fillMaxWidth().height(44.dp).background(c, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).semantics { contentDescription = "This color" })
                         Txt("Color", body(13, s.soft), Modifier.padding(top = 10.dp))
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 85.u).height(8.dp).background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) })))
+                        // Six blends of two colors beside each other. One blend of seven makes some graphics drivers crash.
+                        Canvas(Modifier.fillMaxWidth().padding(horizontal = 85.u).height(8.dp)) {
+                            for (i in 0..5) {
+                                val from = (size.width * i / 6).roundToInt().toFloat(); val to = (size.width * (i + 1) / 6).roundToInt().toFloat()
+                                drawRect(Brush.horizontalGradient(listOf(Color.hsv(i * 60f, 1f, 1f), Color.hsv((i + 1) * 60f, 1f, 1f)), from, to), Offset(from, 0f), Size(to - from, size.height))
+                            }
+                        }
                         Slide("Color", hsv[0] / 360, { set(0, it * 360) }, Modifier.fillMaxWidth(), tint = c)
                         Txt("Strength", body(13, s.soft)); Slide("Strength", hsv[1], { set(1, it) }, Modifier.fillMaxWidth(), tint = c)
                         // Not all the way down: a black band could not be seen.
