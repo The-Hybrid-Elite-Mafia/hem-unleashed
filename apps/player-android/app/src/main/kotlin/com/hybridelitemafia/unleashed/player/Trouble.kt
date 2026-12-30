@@ -37,7 +37,8 @@ object Trouble {
     /** What happened since the last look, or null. Reads files, so not on the main thread. */
     fun last(c: Context): String? {
         val own = file(c).takeIf { it.exists() }?.let { f -> f.readText().also { f.delete() } }
-        val until = seen(c).takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
+        // What closed an older copy, before this one was put on, is no news about this one.
+        val until = maxOf(seen(c).takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0, c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime)
         seen(c).writeText("${System.currentTimeMillis()}")
         val old = if (Build.VERSION.SDK_INT >= 30) phone(c, until) else null
         return listOfNotNull(own, old).joinToString("\n").ifEmpty { null }
