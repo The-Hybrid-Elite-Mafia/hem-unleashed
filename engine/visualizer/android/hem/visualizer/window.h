@@ -57,6 +57,7 @@ private:
     void (*post64_)(AChoreographer*, void (*)(int64_t, void*), void*) = nullptr;
     Ear ear_;
     std::vector<float> mono_;
+    int owed_ = 0, tries_ = 0;  // pictures a new place still gets while the music is paused, so that it is not empty
     long long last_ = 0, tickAt_ = 0;
     double between_ = 1 / 60.;  // the screen's own ticks
     bool posted_ = false, drawing_ = false;

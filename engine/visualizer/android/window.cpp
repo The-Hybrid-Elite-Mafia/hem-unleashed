@@ -101,7 +101,7 @@ bool Window::surface() {
             else SAY("no surface, %x", eglGetError()), drop();
         }
         if (!w) stage_.rest();
-        last_ = 0, drawing_ = false;
+        last_ = 0, drawing_ = false, owed_ = w ? 12 : 0, tries_ = 0;
         g.lock();
         if (mine_) ANativeWindow_release(mine_);
         mine_ = w;
@@ -137,7 +137,7 @@ void Window::beat() {
 void Window::picture(long long now) {
     if (surface_ == EGL_NO_SURFACE) return;
     const auto state = heart_.state();
-    if (state == Sound::Paused && !stage_.busy()) {
+    if (state == Sound::Paused && !stage_.busy() && owed_ <= 0) {
         if (drawing_) drawing_ = false, stage_.rest();
         last_ = 0;
         return;
@@ -156,7 +156,14 @@ void Window::picture(long long now) {
     int w = 0, h = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &w), eglQuerySurface(display_, surface_, EGL_HEIGHT, &h);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (!stage_.frame(*heard, w, h, since, pace)) return;
+    const auto before = owed_ > 0 ? stage_.playing().pictures : 0;
+    const bool drew = stage_.frame(*heard, w, h, since, pace);
+    // Counted off when a real picture came. With nothing to show at all it gives up after some seconds.
+    if (owed_ > 0) {
+        if (stage_.playing().pictures > before) --owed_;
+        else if (++tries_ > 600) owed_ = 0;
+    }
+    if (!drew) return;
     if (eglSwapBuffers(display_, surface_)) return;
     const int e = eglGetError();
     SAY("the picture did not get to the screen: %x", e);
@@ -181,7 +188,7 @@ void Window::run() {
             if (quit_) break;
         }
         const bool there = surface();
-        const bool go = there && (heart_.state() != Sound::Paused || stage_.busy());
+        const bool go = there && (heart_.state() != Sound::Paused || stage_.busy() || owed_ > 0);
         if (go) beat();
         // Paused but in sight: look now and then whether the music goes on. Out of sight: sleep until someone calls.
         ALooper_pollOnce(go ? 500 : there ? 100 : -1, nullptr, nullptr, nullptr);

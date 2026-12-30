@@ -631,6 +631,12 @@ class RealAppTest {
         rule.runOnUiThread { Core.pause() }; until("pause") { Core.now.play == Play.Paused }
         Thread.sleep(4000); Visuals.run { rule.runOnUiThread { look() } }; val still = now().pictures
         Thread.sleep(2000); rule.runOnUiThread { Visuals.look() }; assertEquals("still drawing while paused", still, now().pictures)
+        // Paused, to another page and back: the picture is there again, and then it stands still again.
+        tap("Library"); Thread.sleep(1500); rule.runOnUiThread { Visuals.look() }; val away = now().pictures
+        tap("EQ"); until("a picture while paused", 60_000) { rule.runOnUiThread { Visuals.look() }; now().pictures >= away + 12 }
+        shot("37-visuals-paused")
+        Thread.sleep(5000); rule.runOnUiThread { Visuals.look() }; val rest = now().pictures
+        Thread.sleep(2000); rule.runOnUiThread { Visuals.look() }; assertEquals("still drawing while paused, after coming back", rest, now().pictures)
         rule.runOnUiThread { Core.play() }; draws("after the pause")
         // The menu: the wall starts one, the kicked out one comes back.
         tap("Menu"); scrollTo(hasText("Visuals")); tap("Visuals"); sees("Open in"); shot("34-visuals-menu")
