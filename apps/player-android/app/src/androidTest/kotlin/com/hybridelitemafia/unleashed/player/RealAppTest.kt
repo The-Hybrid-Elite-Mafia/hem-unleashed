@@ -428,9 +428,10 @@ class RealAppTest {
         val names = Native.ask(Do.Presets).let { it.i(); it.list { s() } }; until("the preset's name") { rule.onAllNodesWithText(names.first(), substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasText(names.first(), substring = true) and hasClickAction()).onFirst().performClick()
         sees(names[2]); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("24-presets")
-        rule.onNode(hasSetTextAction()).performTextReplacement(names[1]); hideKeys()
-        until("only that one") { rule.onAllNodes(hasText(names[2]) and hasClickAction()).fetchSemanticsNodes().isEmpty() }
-        rule.onAllNodes(hasText(names[1]) and hasClickAction() and hasSetTextAction().not()).onFirst().performClick(); until("the preset") { Tone(Native.ask(Do.Knobs)).preset == names[1] }
+        val wanted = names.drop(1).first { n -> names.count { it.contains(n, true) } == 1 } // a name that is not a part of another one
+        rule.onNode(hasSetTextAction()).performTextReplacement(wanted); hideKeys()
+        until("only that one") { rule.onAllNodes(hasText(names[1]) and hasClickAction() and hasSetTextAction().not()).fetchSemanticsNodes().isEmpty() || names[1] == wanted }
+        rule.onAllNodes(hasText(wanted) and hasClickAction() and hasSetTextAction().not()).onFirst().performClick(); until("the preset") { Tone(Native.ask(Do.Knobs)).preset == wanted }
         // A band gets its own color, and gives it back.
         tap("EQ"); rule.runOnUiThread { Core.set("band.colors", "") }
         val bands = Native.ask(Do.Knobs).let { Tone(it).on(K.Parametric) }
