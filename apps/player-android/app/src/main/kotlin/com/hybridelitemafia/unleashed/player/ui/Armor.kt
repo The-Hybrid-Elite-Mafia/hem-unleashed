@@ -38,6 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
@@ -49,7 +50,11 @@ import kotlin.math.roundToInt
 */
 
 /** A picture of one part. `k`: its pixels for each pixel of the original artwork. */
-class Part(val image: ImageBitmap, val k: Float)
+class Part(first: Bitmap, val k: Float) {
+    /** Changes once, to a copy in the graphics chip's own memory. Whatever draws it then draws again by itself. */
+    var image by mutableStateOf(first.asImageBitmap()); private set
+    fun toChip() { image = Armor.keep(image) }
+}
 
 /** Metal around a hole. The corners never stretch, only the straight stretches between them do. */
 class Rim(val part: Part, val cornerX: Float, val cornerY: Float, val margin: Float)
@@ -75,15 +80,17 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
     val rimRound by rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall by rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
     val panel by load(R.drawable.armor_panel, 1f)
 
+    /** The slow part of getting ready, for after the first picture. Not on the drawing thread. */
+    fun toChip() { for (x in waiting) when (val v = x.value) { is Part -> v.toChip(); is Rim -> v.part.toChip() } }
     /** Until every part is there. Not on the drawing thread. */
     fun ready() = apply { waiting.forEach { it.value } }
 
     companion object {
         /** Pictures in the graphics chip's own memory: drawn faster, and not kept twice. Off when drawing without one. */
         var chip = true
-        private fun keep(b: Bitmap): Bitmap = if (chip) b.copy(Bitmap.Config.HARDWARE, false)?.also { b.recycle() } ?: b else b
+        internal fun keep(b: ImageBitmap): ImageBitmap = if (chip) b.asAndroidBitmap().copy(Bitmap.Config.HARDWARE, false)?.asImageBitmap() ?: b else b // the old one may still be on its way to the screen, so it is let go, not thrown out
         /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
-        fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(keep(b).asImageBitmap(), size) }
+        fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(b, size) }
         internal var note = "" // where the time of the frame went
         private fun read(r: Resources, id: Int, k: Float, unit: Float): Pair<Bitmap, Float> {
             val o = BitmapFactory.Options()
@@ -102,7 +109,7 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
         fun frame(r: Resources, f: Fit): FrameArt {
             val begun = synchronized(this) { early.also { early = null } }
             val art = if (begun?.first == f.unit) begun.second.get() else read(r, R.drawable.armor_frame, 1f, f.unit)
-            val whole = art.first; val t0 = SystemClock.elapsedRealtime(); var chipMs = 0L
+            val whole = art.first; val t0 = SystemClock.elapsedRealtime()
             fun cut(x: Int, y: Int, w: Int, h: Int): ImageBitmap {
                 val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(b)
@@ -113,16 +120,21 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
                     c.drawBitmap(whole, android.graphics.Rect((sx.first * k).roundToInt(), (sy.first * k).roundToInt(), min(whole.width, (sx.second * k).roundToInt()), min(whole.height, (sy.second * k).roundToInt())),
                         android.graphics.Rect(dx.first - x, dy.first - y, dx.second - x, dy.second - y), paint)
                 }
-                val t = SystemClock.elapsedRealtime()
-                return keep(b).asImageBitmap().also { chipMs += SystemClock.elapsedRealtime() - t }
+                return b.asImageBitmap()
             }
             val side = f.px(230); val top = f.px(345); val low = f.px(300)
             val middle = f.height - top - low
-            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle(); note = "cut ${SystemClock.elapsedRealtime() - t0 - chipMs}, to the chip $chipMs" }
+            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle(); note = "cut ${SystemClock.elapsedRealtime() - t0}" }
         }
     }
 }
-class FrameArt(val fit: Fit, val top: ImageBitmap, val left: ImageBitmap, val right: ImageBitmap, val low: ImageBitmap, val side: Int, val topHeight: Int, val middle: Int)
+class FrameArt(val fit: Fit, top: ImageBitmap, left: ImageBitmap, right: ImageBitmap, low: ImageBitmap, val side: Int, val topHeight: Int, val middle: Int) {
+    var top by mutableStateOf(top); private set
+    var left by mutableStateOf(left); private set
+    var right by mutableStateOf(right); private set
+    var low by mutableStateOf(low); private set
+    fun toChip() { top = Armor.keep(top); left = Armor.keep(left); right = Armor.keep(right); low = Armor.keep(low) }
+}
 
 /** How the frame meets a screen: the difference goes into the plain stretches of the rails and bars, never into a corner, a light's end or the badge. */
 data class Fit(val width: Int, val height: Int, val unit: Float) {
@@ -173,6 +185,10 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
         val fit = Fit(w, h, if (wide || w > 480 * dp || h / part < 1900) min(part, h / 2100f) else part)
         val got by produceState(if (now) load(res, fit, part) else null, fit) { value?.let { if (it.fit == fit) return@produceState }; value = withContext(Dispatchers.IO) { load(res, fit, part) } }
         val a = got ?: return@BoxWithConstraints
+        if (!now) LaunchedEffect(a) {
+            delay(2500) // the app is on the screen and quiet by then
+            withContext(Dispatchers.IO) { val t = SystemClock.elapsedRealtime(); a.frame.toChip(); a.parts.toChip(); Log.i("HEM", "start: to the chip later, ${SystemClock.elapsedRealtime() - t} ms") }
+        }
         Canvas(Modifier.fillMaxSize()) {
             if (!drawnOnce) { drawnOnce = true; Log.i("HEM", "start: first drawn ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the app") }
             val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())

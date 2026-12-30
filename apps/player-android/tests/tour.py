@@ -36,11 +36,17 @@ def tap(word):
 adb("logcat", "-c")
 adb("shell", "am", "force-stop", package)
 adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
-tap("No more tips")
+wait("Library")
+time.sleep(2)
+if "No more tips" in words(): # shown once, so the timing before this may have used it up
+    tap("No more tips")
 # Each page, and something on it that only the engine or its database can fill in.
 for page, proof in (("Library", "All songs"), ("EQ", "Preamp"), ("Search", None), ("Menu", "Fades and gaps")):
     tap(page)
     time.sleep(2)
+    if "No more tips" in words():
+        tap("No more tips")
+        time.sleep(1)
     subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-{page}.png", shell=True)
     if proof:
         wait(proof)

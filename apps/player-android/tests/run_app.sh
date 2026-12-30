@@ -21,7 +21,7 @@ adb pull /sdcard/Android/data/$P/files/failed-measure.png shots/ > /dev/null 2>&
 starts() {
   adb logcat -c || true
   timeout 200 python3 "$(dirname "$0")/cold_start.py" $P "$1" || true
-  adb logcat -d | grep -o "HEM.*: start: .*" | tail -6 | sed "s/^/MEASURE /" || true
+  adb logcat -d | grep -o "HEM.*: start: .*" | tail -9 | sed "s/^/MEASURE /" || true
 }
 adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE; do adb shell pm grant $P android.permission.$x 2> /dev/null || true; done
 echo "MEASURE test build"; starts shots/0-start.png
