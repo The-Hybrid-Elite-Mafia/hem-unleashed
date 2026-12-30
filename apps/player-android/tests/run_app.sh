@@ -3,7 +3,14 @@
 set -euo pipefail
 . "$(dirname "$0")/../../../engine/playback/tests/start_emulator.sh" "$1"
 mkdir -p shots
-trap 'cp emulator.log shots/emulator.txt; tail -30 emulator.log' EXIT
+# When the virtual phone itself falls over, say in which part of it.
+why() {
+  cp emulator.log shots/emulator.txt; tail -12 emulator.log
+  c=$(ls -t /tmp/cores/* 2> /dev/null | head -1 || true); [ -n "$c" ] || return 0
+  sudo apt-get install -yq gdb > /dev/null 2>&1; q=$(ls "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)
+  sudo timeout 240 gdb -batch -ex "set solib-search-path $ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/vulkan:$ANDROID_HOME/emulator/lib64/qt/lib" -ex bt "$q" "$c" 2>&1 | grep -E "^#|terminated|SIG" | tee shots/emulator-stack.txt | head -40
+}
+trap why EXIT
 # The phone's own log, written down as it happens: if the whole virtual phone dies, its last words are here.
 timeout 1500 adb logcat -v threadtime > shots/live.txt 2>&1 &
 alive() { timeout 20 adb shell true || { echo "the virtual phone died $1"; ps aux | grep -c "[q]emu-system" || true; free -m; tail -60 shots/live.txt; exit 1; }; }

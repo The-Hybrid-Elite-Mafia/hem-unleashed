@@ -40,10 +40,15 @@ def tap(word):
 adb("logcat", "-c")
 adb("shell", "am", "force-stop", package)
 adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
-wait("Library")
+for _ in range(40): # the first start shows tips over everything; the timing before this may have used them up
+    seen = words()
+    if "No more tips" in seen or "Library" in seen:
+        break
 time.sleep(2)
-if "No more tips" in words(): # shown once, so the timing before this may have used it up
+if "No more tips" in words():
     tap("No more tips")
+    time.sleep(1)
+wait("Library")
 # Each page, and something on it that only the engine or its database can fill in.
 for page, proof in (("Library", "All Songs"), ("EQ", "Preamp"), ("Search", None), ("Menu", "Headphone corrections")):
     tap(page)
@@ -90,7 +95,14 @@ time.sleep(6)
 crashed()
 for page in ("Tone", "Reverb", "EQ"):
     x, y = words(top=True)[page]; adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
-tap("Equalizer menu"); tap("Use free bands"); tap("Add band"); time.sleep(3)
+tap("Equalizer menu"); tap("Use free bands")
+for n in range(10): # a headphone correction has ten
+    tap("Add band")
+time.sleep(3)
+for turn in range(12): # there and back, again and again, with a push along the bands
+    tap("Library"); time.sleep(.5); tap("EQ"); time.sleep(1)
+    adb("shell", "input", "swipe", "900", "1100", "200", "1100", "200")
+    crashed()
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-bands.png", shell=True)
 crashed()
 print("MEASURE finished build: equalizer with a loud song, all up, every page and free bands, no crash")

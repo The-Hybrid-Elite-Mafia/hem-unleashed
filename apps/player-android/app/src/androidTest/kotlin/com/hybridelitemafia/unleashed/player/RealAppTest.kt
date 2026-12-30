@@ -47,6 +47,7 @@ class RealAppTest {
     /** Everything the app says it shows, for when a test fails. */
     private fun words() = runCatching { rule.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().flatMap { n -> (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text) ?: emptyList()).map { it.text } }.distinct().joinToString(" | ").take(900) }.getOrElse { "$it" }
     private fun tap(label: String, description: Boolean = false) {
+        step("tap $label")
         val m = if (description) hasContentDescription(label) else hasText(label)
         until("something to tap: $label") { rule.onAllNodes(m and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.runOnUiThread { Core.message = null } // a pop-up message could lie over it
@@ -63,8 +64,10 @@ class RealAppTest {
         repeat(4) { rule.mainClock.advanceTimeBy(48); Thread.sleep(20) }
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(m)
     }
+    private fun step(what: String) { android.util.Log.i("HEMSTEP", what) }
     private fun sees(text: String) = until("the words \"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun shot(name: String) {
+        step("picture $name")
         repeat(12) { rule.mainClock.advanceTimeBy(48); Thread.sleep(25) } // let the finished screen reach the glass
         val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
