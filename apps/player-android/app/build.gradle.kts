@@ -30,6 +30,8 @@ android {
         externalNativeBuild { cmake { arguments("-DHEM_DEPS_ALL=$deps", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release"); targets("hemplayer") } }
         ndk { abiFilters += abis.keys }
     }
+    // For timing only: built like a finished app, but signed with the throwaway test key. Never for people.
+    buildTypes { create("measure") { initWith(getByName("release")); signingConfig = signingConfigs.getByName("debug"); matchingFallbacks += "release" } }
     ndkVersion = "29.0.14206865"
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1+" } }

@@ -256,7 +256,7 @@ object Core {
     fun change(what: Do, p: Pack, done: String? = null) = go {
         io { Native.ask(what, p) }
         lists++
-        song?.let { s -> song = io { songs(listOf(s.id)).firstOrNull() } }
+        song?.let { s -> val fresh = io { songs(listOf(s.id)).firstOrNull() }; if (song?.id == s.id) song = fresh } // not when the next song has begun meanwhile
         tell()
         if (done != null) message = done
     }

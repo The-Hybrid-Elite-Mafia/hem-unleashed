@@ -208,6 +208,7 @@ class RealAppTest {
         until("the notification") { nm.activeNotifications.isNotEmpty() }
         val c = MediaController(app, nm.activeNotifications.first().notification.extras.get("android.mediaSession") as android.media.session.MediaSession.Token)
         until("the like button") { c.playbackState?.customActions?.any { it.name == "Like" } == true }
+        until("the song on the screen to be the one playing") { Core.song?.id == Core.now.song }
         val id = Core.now.song
         c.transportControls.sendCustomAction("2", null)
         until("the like") { runBlocking { Core.io { Core.songs(listOf(id)).first().liked } } == 1 }

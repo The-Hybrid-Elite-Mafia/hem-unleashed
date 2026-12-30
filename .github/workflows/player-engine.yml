@@ -150,6 +150,7 @@ jobs:
         run: |
           ./gradlew --console=plain assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
           mkdir out && cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/
+          HEM_ABIS=x86_64 ./gradlew --console=plain assembleMeasure && cp app/build/outputs/apk/measure/app-measure.apk out/
       - uses: actions/upload-artifact@v4
         with: { name: app, path: apps/player-android/out, retention-days: 3 }
 
