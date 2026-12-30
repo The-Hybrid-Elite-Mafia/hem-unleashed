@@ -295,6 +295,18 @@ fun App(host: MainActivity) {
         x.menu("Correct the sound of ${device.name}?", "Evens out what these headphones add to the sound, only while they are connected." + (if (same) " Each line is the same headphones, measured by someone else. Pick one and listen." else "") + " Change it later: Menu, Headphone corrections.",
             *v.map { p -> if (same) Choice("Measured by ${p.source}", p.rig) { x.usePhone(p, true) } else Choice(p.name, "Measured by ${p.source}, ${p.rig}") { x.usePhone(p, true) } }.toTypedArray(), Choice("No thanks", "Leave the sound as it is") {})
     }
+    // It closed by itself last time: say why, and let the listener pass it on.
+    LaunchedEffect(Unit) {
+        val why = Core.io { try { Trouble.last(host) } catch (_: java.io.IOException) { null } } ?: return@LaunchedEffect
+        x.over = Over.Own("The player closed by itself") { close ->
+            Txt("Sorry. This is why, in words for the person who fixes it. Send it with Share, or take a picture of this page.", body(14, LocalSkin.current.text), Modifier.padding(horizontal = 14.dp), 4)
+            Glass(Modifier.fillMaxWidth().padding(top = 10.dp).weight(1f, false)) { Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) { Txt(why, body(10, LocalSkin.current.text), lines = 400) } }
+            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp)) {
+                Push("Close", close, Modifier.weight(1f))
+                Push("Share", { host.shareText(why) }, Modifier.weight(1f), Look.Filled)
+            }
+        }
+    }
     // The first visit to a page says what is not plain to see. Each once.
     LaunchedEffect(x.here, Core.ready, x.over == null) {
         if (!Core.ready || x.over != null || !Core.on("look.tips")) return@LaunchedEffect

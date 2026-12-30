@@ -57,8 +57,52 @@ for page, proof in (("Library", "All Songs"), ("EQ", "Preamp"), ("Search", None)
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"): # the keyboard covers the bottom row, so put it away like a person would
         adb("shell", "input", "keyevent", "BACK")
         time.sleep(1)
-log = adb("logcat", "-d")
-bad = [l for l in log.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l)]
-if bad or not adb("shell", "pidof", package).strip():
-    sys.exit("tour: the finished kind of build crashed\n" + "\n".join(bad))
+def crashed():
+    log = adb("logcat", "-d")
+    lines = log.splitlines()
+    bad = [n for n, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l)]
+    if bad or not adb("shell", "pidof", package).strip():
+        subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-crash.png", shell=True)
+        sys.exit("tour: the finished kind of build crashed\n" + "\n".join(lines[bad[0]:bad[0] + 45] if bad else lines[-60:]))
+crashed()
 print("MEASURE finished build: Library, EQ, Search and Menu opened and filled in, no crash")
+
+# The way the owner uses it: a loud song playing, the equalizer open, everything pushed up, and staying there.
+import math, os, struct, tempfile, wave
+with tempfile.TemporaryDirectory() as t:
+    f = os.path.join(t, "Loud test.wav")
+    with wave.open(f, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+        one = b"".join(struct.pack("<hh", v, v) for v in (int(32000 * max(-1, min(1, 1.6 * math.sin(i * .03) + .6 * math.sin(i * .31)))) for i in range(44100)))
+        w.writeframes(one * 180)
+    adb("shell", "mkdir", "-p", "/sdcard/Music"); adb("push", f, "/sdcard/Music/Loud test.wav")
+tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
+tap("Library"); tap("Loud test"); time.sleep(3)
+for turn in range(3): # opening it again and again
+    tap("Library"); time.sleep(1); tap("EQ"); time.sleep(2)
+crashed()
+for word, (x, y) in words().items():
+    if word.endswith(" hertz"):
+        adb("shell", "input", "swipe", str(x), str(y), str(x), str(max(1, y - 900)), "250")
+time.sleep(1)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-up.png", shell=True)
+time.sleep(6)
+crashed()
+for page in ("Tone", "Reverb", "EQ"):
+    tap(page); time.sleep(2)
+tap("Equalizer menu"); tap("Use free bands"); tap("Add band"); time.sleep(3)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-eq-bands.png", shell=True)
+crashed()
+print("MEASURE finished build: equalizer with a loud song, all up, every page and free bands, no crash")
+
+# When it does close by itself, the next start must say why.
+if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 31:
+    adb("root"); time.sleep(3); adb("wait-for-device")
+    adb("shell", "kill", "-SEGV", adb("shell", "pidof", package).strip()); time.sleep(5)
+    adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
+    wait("The player closed by itself")
+    subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-why.png", shell=True)
+    said = max(words(), key=len)
+    if "SIGSEGV" not in said or ".so" not in said:
+        sys.exit("tour: the reason is not told: " + said)
+    print("MEASURE finished build: a crash is told at the next start")

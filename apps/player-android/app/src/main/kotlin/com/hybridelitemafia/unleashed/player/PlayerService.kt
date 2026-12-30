@@ -41,6 +41,7 @@ class PlayerService : MediaBrowserService() {
     override fun onCreate() {
         super.onCreate()
         running = this
+        Trouble.watch(this)
         Core.start(this)
         audio = getSystemService(AudioManager::class.java)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hem:music")

@@ -30,7 +30,7 @@ echo "MEASURE finished kind of build"; starts shots/0-start-finished.png
 # A phone turns the listed code into fast code by itself, some time after installing. Do that now, and time it again.
 adb shell cmd package compile -m speed-profile -f $P; echo "MEASURE finished kind of build, after Android prepared it"; starts shots/0-start-prepared.png
 # The smaller build must still work: open every page of the bottom bar.
-timeout 300 python3 "$(dirname "$0")/tour.py" $P shots || small=bad
+timeout 420 python3 "$(dirname "$0")/tour.py" $P shots || small=bad
 echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
 [ -z "${small:-}" ] || exit 1

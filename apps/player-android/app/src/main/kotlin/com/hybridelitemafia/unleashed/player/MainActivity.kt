@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Trouble.watch(this)
         enableEdgeToEdge()
         com.hybridelitemafia.unleashed.player.ui.Armor.begin(resources)
         Core.start(this)
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private val saveTable = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let(::writeStats) }
     fun saveStats() = saveTable.launch("HEM Unleashed play counts ${java.time.LocalDate.now()}.csv")
     fun writeStats(to: Uri) = Core.go { put(to, Core.io { statsTable(Core.songs(Core.ids(ListRef(Kind.AllSongs)).toList())) }.toByteArray()) }
+
+    fun shareText(t: String) = try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), null)) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has nothing to share with" }
 
     override fun onStop() { super.onStop(); if (Core.ready) Core.save() }
 
