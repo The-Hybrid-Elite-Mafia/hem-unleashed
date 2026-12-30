@@ -1,0 +1,89 @@
+#version 300 es
+// HEM Unleashed visuals. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+precision highp float;
+out vec4 fragColor;
+uniform vec2 u_resolution;
+uniform float u_time;
+uniform float u_bass;
+uniform float u_mid;
+uniform float u_treble;
+uniform float u_level;
+uniform float u_beat;
+uniform sampler2D u_audio;
+uniform float K_HUE;
+uniform float K_SPREAD;
+uniform float K_DRIFT;
+uniform float K_MIRROR;
+uniform float K_TWIST;
+uniform float K_SPIN;
+uniform float K_ZOOM;
+uniform float K_SPEED;
+uniform float K_PUNCH;
+float H_t,H_b,H_m,H_h,H_l,H_k;vec4 H_at,H_out;
+vec2 H_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float H_m2(){return min(u_resolution.x,u_resolution.y);}
+vec2 H_fold(vec2 p){if(K_MIRROR<.5)return p;float g=6.2831853/floor(K_MIRROR+.5),r=length(p),a=atan(p.y,p.x+1e-6)+1.5707963;a=abs(mod(a,g)-.5*g)-1.5707963+.5*g;return r*vec2(cos(a),sin(a));}
+vec2 H_in(vec2 p){p=H_rot(p,K_SPIN*H_t)*K_ZOOM;return H_rot(p,K_TWIST*exp(-length(p)*.9));}
+vec2 H_un(vec2 p){p=H_rot(p,-K_TWIST*exp(-length(p)*.9));return H_rot(p/K_ZOOM,-K_SPIN*H_t);}
+vec3 H_hue(vec3 c,float s){float v=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b)),d=v-n;if(d<.002)return c;
+ float h=v==c.r?(c.g-c.b)/d:v==c.g?2.+(c.b-c.r)/d:4.+(c.r-c.g)/d;h=mod(h/6.+s,1.);
+ vec3 k=clamp(abs(fract(h+vec3(1.,.6666667,.3333333))*6.-3.)-1.,0.,1.);return n+d*k;}
+float H_turn(vec2 p){return K_HUE+K_SPREAD*length(p)+K_DRIFT*H_t;}
+
+const float TAU=6.2831853;
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+float band(float x){float m=texture(u_audio,vec2(x,.25)).r;return m*m*m*2.;}
+vec3 hue(float x){return .5+.5*cos(TAU*(x+vec3(.0,.33,.67)));}
+float h1(float n){n=fract(n*.1031);n*=n+33.33;n*=n+n;return fract(n);}
+float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+// Neon City: two cities face to face, one on the ground and one hanging from the sky. Every tower is a slice of the song.
+float tm;
+float tall(vec2 id,float s){float h=h2(id+s*31.7),g=h2(id.yx+s*11.3);return .25+1.0*g*g+1.3*band(.006+.24*h*h)*(.35+.65*g);}
+void H_look(){
+ vec2 uv=(H_at.xy-.5*u_resolution)*2./min(u_resolution.x,u_resolution.y);
+ tm=H_t;
+ vec3 ro=vec3(2.2*sin(tm*.23),.7*sin(tm*.31),tm*1.9);
+ vec3 rd=normalize(vec3(uv*vec2(1.,1.)*.62,.78-.06*H_k));
+ rd.xy=rot(.55*sin(tm*.27)+.22*tm)*rd.xy;rd.yz=rot(.28*sin(tm*.37))*rd.yz;rd.xz=rot(.55*sin(tm*.19))*rd.xz;
+ vec2 id=floor(ro.xz),st=sign(rd.xz),iv=1./max(abs(rd.xz),1e-4),sd=(st*(id-ro.xz)+st*.5+.5)*iv;
+ float t=0.,L=2.55;vec3 col=vec3(0),n=vec3(0);bool hit=false;float hh=0.,sg=1.;vec2 hid=id;
+ // clear street down the middle where the camera flies
+ for(int i=0;i<44;i++){
+  float t1=min(sd.x,sd.y);
+  for(int k=0;k<2;k++){
+   float s=k==0?1.:-1.,h=tall(id,s),top=-L+h,y0=s*(ro.y+rd.y*t),y1=s*(ro.y+rd.y*t1);
+   if(y0<top){if(t>.05){hit=true;hh=h;sg=s;hid=id;}break;}
+   if(y1<top){float tt=(top*s-ro.y)/rd.y;if(tt>=t&&tt<=t1){t=tt;n=vec3(0,s,0);hit=true;hh=h;sg=s;hid=id;break;}}
+  }
+  if(hit)break;
+  t=t1;if(sd.x<sd.y){sd.x+=iv.x;id.x+=st.x;n=vec3(-st.x,0,0);}else{sd.y+=iv.y;id.y+=st.y;n=vec3(0,0,-st.y);}
+  if(t>34.)break;
+ }
+ vec3 fog=mix(vec3(.30,.0,.42),vec3(.0,.10,.40),.5+.5*sin(rd.y*3.+tm*.4));
+ if(hit){
+  vec3 p=ro+rd*t;float px=t*2.4/min(u_resolution.x,u_resolution.y);
+  vec3 b=hue(h2(hid*.37+sg)*.55+hid.y*.021+tm*.03+(sg>0.?0.:.5));b=mix(b,b*b,.75);
+  vec2 f=fract(p.xz)-.5;float y=sg*p.y+L;
+  if(abs(n.y)>.5){float e=max(abs(f.x),abs(f.y)),q=smoothstep(.40-px,.47,e);col=b*(.25+.9*hh*.4)+b*q*2.4+vec3(1.)*q*q*.2*H_k;float ring=smoothstep(.06+px,.02,abs(length(f)-.22));col+=(b.zxy)*ring*1.5;}
+  else{
+   float u=abs(n.x)>.5?f.y:f.x;vec2 w=vec2((u+.5)*5.,y*5.),wi=floor(w),wf=abs(fract(w)-.5);
+   float on=step(.45,h2(wi+hid*7.+floor(tm*.35+h2(hid)*5.))),win=smoothstep(.36+px*3.,.28,max(wf.x,wf.y))*on*smoothstep(.10,.03,px);
+   float edge=smoothstep(.44-px,.49,abs(u))+smoothstep(.10+px,.02,hh-y);
+   float lvl=y/max(hh,.01);
+   col=b*(.05+.25*lvl)+mix(b.yzx+.15,vec3(1.,.8,.4),.35)*win*(.7+.8*lvl)+b*edge*1.8;
+  }
+  float r=exp(-t*.075);col=mix(fog*.5,col,r);
+ }else col=fog*.5;
+ // light rushing through the streets
+ float a=.5+.5*sin((ro.z+rd.z*t)*.5-tm*9.);col+=hue(tm*.05+.2)*a*a*a*a*.07*H_b*step(0.,t-1.);
+ col=1.-exp(-col*1.7);H_out=vec4(clamp(col,0.,1.),1.);
+}
+
+void main(){
+ H_t=u_time*K_SPEED;H_b=clamp(.5+(u_bass-.5)*K_PUNCH,0.,1.);H_m=u_mid;H_h=u_treble;H_l=u_level;H_k=clamp(u_beat*K_PUNCH,0.,1.5);
+ vec2 s=(gl_FragCoord.xy-.5*u_resolution)*2./H_m2();
+ vec2 p=H_in(H_fold(s));
+ H_at=vec4(p*H_m2()*.5+.5*u_resolution,0.,1.);
+ H_look();
+ fragColor=vec4(H_hue(clamp(H_out.rgb,0.,1.),H_turn(s)),1.);
+}

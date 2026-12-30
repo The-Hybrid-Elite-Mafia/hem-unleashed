@@ -1,0 +1,376 @@
+// HEM Unleashed visuals. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+#include "visuals.h"
+
+#include <GLES3/gl3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+
+namespace hem::visuals {
+namespace {
+constexpr double kPi = std::numbers::pi;
+}
+
+// ---------- hearing ----------
+Ear::Ear() : window_(kWindow), re_(kWindow), im_(kWindow), cos_(kWindow / 2), sin_(kWindow / 2), smooth_(kWindow / 2), swap_(kWindow) {
+    for (int i = 0; i < kWindow; ++i) {
+        std::uint32_t r = 0;
+        for (int b = 0; b < 11; ++b) if (i >> b & 1) r |= 1u << (10 - b);
+        swap_[i] = r;
+    }
+    for (int i = 0; i < kWindow / 2; ++i) cos_[i] = std::cos(2 * kPi * i / kWindow), sin_[i] = -std::sin(2 * kPi * i / kWindow);
+    silence();
+}
+
+void Ear::reset() {
+    std::ranges::fill(smooth_, 0);
+    last_ = 0, average_ = .01, since_ = 1;
+    silence();
+}
+
+const Heard& Ear::silence() {
+    std::fill_n(out_.picture.begin(), 512, std::uint8_t(0));
+    std::fill_n(out_.picture.begin() + 512, 512, std::uint8_t(128));
+    out_.bass = out_.mid = out_.treble = out_.level = out_.beat = 0;
+    return out_;
+}
+
+const Heard& Ear::step(const float* mono, int count, double rate, double dt) {
+    constexpr int n = kWindow;
+    const int have = std::clamp(count, 0, n);
+    if (have < 16 || rate < 8000) return silence();
+    mono += count - have;
+    const double steps = std::clamp(dt, .001, .1) * 60;  // the rules below are written for 60 steps a second
+    std::ranges::fill(re_, 0);
+    std::ranges::fill(im_, 0);
+    for (int i = 0; i < have; ++i) {
+        const double w = .42 - .5 * std::cos(2 * kPi * i / have) + .08 * std::cos(4 * kPi * i / have);
+        const double x = std::isfinite(mono[i]) ? double(mono[i]) : 0;
+        re_[swap_[i]] = x * w;
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        const int h = len / 2, st = n / len;
+        for (int i = 0; i < n; i += len)
+            for (int k = 0, q = 0; k < h; ++k, q += st) {
+                const int u = i + k, v = u + h;
+                const double xr = re_[v] * cos_[q] - im_[v] * sin_[q], xi = re_[v] * sin_[q] + im_[v] * cos_[q];
+                re_[v] = re_[u] - xr, im_[v] = im_[u] - xi, re_[u] += xr, im_[u] += xi;
+            }
+    }
+    const double keep = std::pow(.68, steps);
+    std::array<std::uint8_t, n / 2> loud{};
+    // The looks expect 48 kHz: slot i is the pitch i * 48000 / 2048.
+    const double per = 48000. / rate;
+    for (int i = 0; i < n / 2; ++i) {
+        const double at = i * per;
+        const int k = int(at);
+        double m = 0;
+        if (k + 1 < n / 2) {
+            const double a = std::hypot(re_[k], im_[k]);
+            m = (at == k ? a : a + (at - k) * (std::hypot(re_[k + 1], im_[k + 1]) - a)) / have;
+        }
+        smooth_[i] = keep * smooth_[i] + (1 - keep) * m;
+        const double db = smooth_[i] > 0 ? 20 * std::log10(smooth_[i]) : -200;
+        loud[i] = std::uint8_t(std::clamp(std::floor(255 * (db + 92) / 80), 0., 255.));
+    }
+    double energy = 0;
+    for (int i = 0; i < 512; ++i) {
+        out_.picture[i] = std::uint8_t((loud[2 * i] + loud[2 * i + 1]) >> 1);
+        const double x = mono[std::int64_t(i) * have / 512];
+        const int w = int(std::clamp(std::floor(128 * (1 + (std::isfinite(x) ? x : 0))), 0., 255.));
+        out_.picture[512 + i] = std::uint8_t(w);
+        energy += (w - 128) / 128. * (w - 128) / 128.;
+    }
+    const auto part = [&](double lo, double hi) {
+        const int a = int(std::ceil(lo * n / 48000)), b = int(std::ceil(std::min(n / 2., hi * n / 48000)));
+        double s = 0;
+        for (int i = a; i < b; ++i) s += loud[i];
+        return s / (255. * std::max(1, b - a));
+    };
+    const double bass = part(25, 190), rise = std::max(0., bass - last_);
+    last_ = bass;
+    since_ += steps / 60;
+    if (rise > 2 * average_ + .01 && bass > .18 && since_ > .23) out_.beat = 1, since_ = 0;
+    else out_.beat = float(out_.beat * std::exp(-steps * (1000. / 60) / 170));
+    average_ += (1 - std::pow(.97, steps)) * (rise - average_);
+    out_.bass = float(bass), out_.mid = float(part(190, 3000)), out_.treble = float(part(3000, 15000));
+    out_.level = float(std::min(1., 3 * std::sqrt(energy / 512)));
+    return out_;
+}
+
+// ---------- the show ----------
+Show::Show(std::vector<Item> all, std::set<std::string> photoLooks, std::uint64_t seed) : all_(std::move(all)), photoLooks_(std::move(photoLooks)), random_(seed) {}
+void Show::setPhoto(bool there) { if (photo_ != there) photo_ = there, queue_.clear(); }
+void Show::setOnlyLiked(bool on) { if (onlyLiked_ != on) onlyLiked_ = on, queue_.clear(); }
+void Show::setVotes(std::set<std::string> liked, std::set<std::string> out) { liked_ = std::move(liked), out_ = std::move(out), queue_.clear(); }
+void Show::like(const std::string& id) { liked_.insert(id), out_.erase(id); }
+void Show::nope(const std::string& id) { out_.insert(id), liked_.erase(id); }
+void Show::bringBack() { out_.clear(), queue_.clear(); }
+
+bool Show::plays(const Item& i) const {
+    if (!photo_ && photoLooks_.contains(i.look)) return false;
+    const auto id = i.id();
+    if (out_.contains(id)) return false;
+    return !onlyLiked_ || liked_.contains(id);
+}
+
+int Show::count() const { return int(std::ranges::count_if(all_, [&](const Item& i) { return plays(i); })); }
+
+void Show::deal() {
+    std::vector<int> left;
+    for (int i = 0; i < int(all_.size()); ++i) if (plays(all_[size_t(i)])) left.push_back(i);
+    if (left.empty() && onlyLiked_) {  // likes that cannot play now, or none yet: everything, not a black screen
+        onlyLiked_ = false;
+        for (int i = 0; i < int(all_.size()); ++i) if (plays(all_[size_t(i)])) left.push_back(i);
+        onlyLiked_ = true;
+    }
+    std::ranges::shuffle(left, random_);
+    std::vector<std::string> recent;
+    if (!now_.look.empty()) recent.push_back(now_.look);
+    queue_.clear();
+    while (!left.empty()) {
+        const auto look = [&](int i) -> const std::string& { return all_[size_t(i)].look; };
+        auto it = std::ranges::find_if(left, [&](int i) { return std::ranges::find(recent, look(i)) == recent.end(); });
+        if (it == left.end()) it = std::ranges::find_if(left, [&](int i) { return recent.empty() || look(i) != recent.back(); });
+        if (it == left.end()) it = left.begin();
+        queue_.push_back(*it);
+        recent.push_back(look(*it));
+        if (recent.size() > 5) recent.erase(recent.begin());
+        left.erase(it);
+    }
+    std::ranges::reverse(queue_);  // taken from the back
+}
+
+const Item* Show::peek() {
+    while (!queue_.empty() && out_.contains(all_[size_t(queue_.back())].id())) queue_.pop_back();
+    if (queue_.empty()) deal();
+    return queue_.empty() ? nullptr : &all_[size_t(queue_.back())];
+}
+
+const Item* Show::next() {
+    const Item* i = peek();
+    if (i) now_ = *i, queue_.pop_back();
+    return i;
+}
+
+// ---------- drawing ----------
+namespace {
+const char* const kVertex = "#version 300 es\nvoid main(){vec2 q=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(q*2.-1.,0,1);}";
+const char* const kCopy = "#version 300 es\nprecision highp float;\nuniform sampler2D from,was;uniform vec3 fade;out vec4 o;\n"
+                          "void main(){vec2 p=gl_FragCoord.xy/fade.yz;vec3 c=texture(from,p).rgb;if(fade.x>0.)c=mix(c,texture(was,p).rgb,fade.x);o=vec4(c,1.);}";
+constexpr unsigned kDone = 0x91B1;  // GL_COMPLETION_STATUS_KHR
+void soft() {
+    for (const unsigned k : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, k, GL_LINEAR);
+    for (const unsigned k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, k, GL_CLAMP_TO_EDGE);
+}
+}  // namespace
+
+unsigned Painter::build(unsigned kind, const char* text) {
+    const unsigned s = glCreateShader(kind);
+    glShaderSource(s, 1, &text, nullptr);
+    glCompileShader(s);
+    return s;
+}
+
+void Painter::start() {
+    if (vertex_) return;
+    int n = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+    for (int i = 0; i < n; ++i) if (const auto* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, unsigned(i))); e && !std::strcmp(e, "GL_KHR_parallel_shader_compile")) canAsk_ = true;
+    vertex_ = build(GL_VERTEX_SHADER, kVertex);
+    const unsigned f = build(GL_FRAGMENT_SHADER, kCopy);
+    copy_ = glCreateProgram();
+    glAttachShader(copy_, vertex_), glAttachShader(copy_, f), glLinkProgram(copy_), glDeleteShader(f);
+    copyFromAt_ = glGetUniformLocation(copy_, "from"), copyWasAt_ = glGetUniformLocation(copy_, "was"), copyFadeAt_ = glGetUniformLocation(copy_, "fade");
+    glGenVertexArrays(1, &array_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glGenTextures(1, &audio_), glBindTexture(GL_TEXTURE_2D, audio_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 512, 2, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr), soft();
+    const std::uint8_t none[4] = {};
+    glGenTextures(1, &photo_), glBindTexture(GL_TEXTURE_2D, photo_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, none), soft();
+    glGenTextures(3, picture_), glGenFramebuffers(3, buffer_);
+}
+
+Painter::~Painter() {
+    for (auto& [k, p] : programs_) glDeleteProgram(p.id), glDeleteShader(p.shader);
+    if (!vertex_) return;
+    glDeleteShader(vertex_), glDeleteProgram(copy_), glDeleteVertexArrays(1, &array_), glDeleteTextures(1, &audio_), glDeleteTextures(1, &photo_);
+    glDeleteTextures(3, picture_), glDeleteFramebuffers(3, buffer_);
+}
+
+void Painter::warm(const std::string& look, const std::string& shader) {
+    start();
+    if (programs_.contains(look)) return;
+    Program p;
+    p.shader = build(GL_FRAGMENT_SHADER, shader.c_str());
+    p.id = glCreateProgram();
+    glProgramParameteri(p.id, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    glAttachShader(p.id, vertex_), glAttachShader(p.id, p.shader), glLinkProgram(p.id);
+    programs_[look] = std::move(p);
+}
+
+bool Painter::ready(const std::string& look) {
+    const auto it = programs_.find(look);
+    if (it == programs_.end()) return false;
+    if (it->second.done || !canAsk_) return true;
+    int ok = 0;
+    glGetProgramiv(it->second.id, kDone, &ok);
+    return ok;
+}
+
+std::string Painter::finish(Program& p) {
+    if (p.done) return {};
+    int ok = 0;
+    glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char why[2048] = "";
+        if (p.shader) glGetShaderInfoLog(p.shader, sizeof why, nullptr, why);
+        if (!why[0]) glGetProgramInfoLog(p.id, sizeof why, nullptr, why);
+        return why[0] ? why : "it would not link";
+    }
+    if (p.shader) glDeleteShader(p.shader), p.shader = 0;
+    int n = 0;
+    glGetProgramiv(p.id, GL_ACTIVE_UNIFORMS, &n);
+    for (int i = 0; i < n; ++i) {
+        char name[128];
+        int size;
+        unsigned type;
+        glGetActiveUniform(p.id, unsigned(i), sizeof name, nullptr, &size, &type, name);
+        p.at[name] = glGetUniformLocation(p.id, name);
+    }
+    p.done = true;
+    return {};
+}
+
+std::string Painter::use(const std::string& look) {
+    const auto it = programs_.find(look);
+    if (it == programs_.end()) return "it was never started";
+    if (auto why = finish(it->second); !why.empty()) {
+        glDeleteProgram(it->second.id), glDeleteShader(it->second.shader);
+        programs_.erase(it);
+        return why;
+    }
+    if (!now_.empty()) scales_[now_] = scale_;
+    if (width_ && !now_.empty()) {  // the picture on screen now becomes the one that melts away
+        std::swap(picture_[front_], picture_[2]), std::swap(buffer_[front_], buffer_[2]);
+        fade_ = 1;
+    }
+    now_ = look;
+    clear_ = true;
+    frames_ = 0, spent_ = 0;
+    if (const auto s = scales_.find(look); s != scales_.end()) scale_ = s->second;
+    return {};
+}
+
+void Painter::photo(const std::uint8_t* rgba, int w, int h) {
+    start();
+    std::vector<std::uint8_t> up(size_t(w) * size_t(h) * 4);
+    for (int y = 0; y < h; ++y) std::memcpy(up.data() + size_t(y) * size_t(w) * 4, rgba + size_t(h - 1 - y) * size_t(w) * 4, size_t(w) * 4);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glBindTexture(GL_TEXTURE_2D, photo_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, up.data()), soft();
+}
+
+void Painter::screen(int w, int h) { viewW_ = std::max(1, w), viewH_ = std::max(1, h); }
+void Painter::setScale(float s) { scale_ = std::clamp(s, .16f, 1.f); }
+
+void Painter::clear() {
+    for (int i = 0; i < 2; ++i) glBindFramebuffer(GL_FRAMEBUFFER, buffer_[i]), glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT);
+    clear_ = false;
+}
+
+void Painter::sizes() {
+    const int w = std::max(48, int(std::lround(viewW_ * scale_))), h = std::max(48, int(std::lround(viewH_ * scale_)));
+    if (w == width_ && h == height_ && !clear_) return;
+    if (w != width_ || h != height_ || clear_) {
+        for (int i = 0; i < 2; ++i) {  // the third keeps its own size
+            glBindTexture(GL_TEXTURE_2D, picture_[i]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr), soft();
+            glBindFramebuffer(GL_FRAMEBUFFER, buffer_[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture_[i], 0);
+        }
+        width_ = w, height_ = h;
+        clear();
+    }
+}
+
+void Painter::draw(const Heard& h, const Mix& m, double dt) {
+    start();
+    const auto it = programs_.find(now_);
+    if (it == programs_.end() || !viewW_) return;
+    int target = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+    // Slower than about 42 pictures a second: draw smaller. Room to spare: draw bigger again.
+    if (selfScaling_ && dt > 0 && dt < .25) {
+        spent_ += dt;
+        if (++frames_ >= 24) {
+            const double a = spent_ / frames_;
+            frames_ = 0, spent_ = 0;
+            if (a > .024 && scale_ > .16f) scale_ = std::max(.16f, scale_ * std::max(.6f, float(.019 / a)));
+            else if (a < .0178 && scale_ < 1) scale_ = std::min(1.f, scale_ * 1.12f);
+        }
+    }
+    sizes();
+    time_ += std::clamp(dt, 0., .1) * m.speed;  // speed is already in the time, so K_SPEED stays 1
+    glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glDisable(GL_SCISSOR_TEST), glDisable(GL_CULL_FACE), glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindVertexArray(array_);
+    const auto bind = [](unsigned slot, unsigned t) { glActiveTexture(GL_TEXTURE0 + slot), glBindTexture(GL_TEXTURE_2D, t); };
+    const Program& p = it->second;
+    glUseProgram(p.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    bind(0, audio_), glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 512, 2, GL_RED, GL_UNSIGNED_BYTE, h.picture.data());
+    bind(1, picture_[front_]), bind(2, photo_);
+    front_ ^= 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, buffer_[front_]), glViewport(0, 0, width_, height_);
+    const auto at = [&](const char* n) { const auto u = p.at.find(n); return u == p.at.end() ? -1 : u->second; };
+    const auto one = [&](const char* n, float v) { glUniform1f(at(n), v); };  // -1 is ignored
+    glUniform2f(at("u_resolution"), float(width_), float(height_));
+    one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat);
+    glUniform1i(at("u_audio"), 0), glUniform1i(at("u_previous"), 1), glUniform1i(at("u_image"), 2);
+    one("K_HUE", m.hue), one("K_SPREAD", m.spread), one("K_DRIFT", m.drift), one("K_MIRROR", m.mirror), one("K_TWIST", m.twist);
+    one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // on the screen, with the last look melting away on top
+    glBindFramebuffer(GL_FRAMEBUFFER, unsigned(target)), glViewport(0, 0, viewW_, viewH_);
+    glUseProgram(copy_);
+    bind(0, picture_[front_]), bind(1, fade_ > 0 ? picture_[2] : picture_[front_]);
+    glUniform1i(copyFromAt_, 0), glUniform1i(copyWasAt_, 1), glUniform3f(copyFadeAt_, fade_, float(viewW_), float(viewH_));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    fade_ = std::max(0.f, fade_ - float(std::clamp(dt, 0., .1) / .6));
+    glActiveTexture(GL_TEXTURE0);
+}
+
+bool Painter::save(const std::string& look, std::vector<std::uint8_t>& to) const {
+    const auto it = programs_.find(look);
+    if (it == programs_.end() || !it->second.done) return false;
+    int n = 0;
+    glGetProgramiv(it->second.id, GL_PROGRAM_BINARY_LENGTH, &n);
+    if (n <= 0) return false;
+    to.resize(size_t(n) + 4);
+    unsigned kind = 0;
+    glGetProgramBinary(it->second.id, n, nullptr, &kind, to.data() + 4);
+    std::memcpy(to.data(), &kind, 4);
+    return glGetError() == GL_NO_ERROR;
+}
+
+bool Painter::restore(const std::string& look, const std::vector<std::uint8_t>& from) {
+    start();
+    if (from.size() < 5 || programs_.contains(look)) return false;
+    unsigned kind;
+    std::memcpy(&kind, from.data(), 4);
+    Program p;
+    p.id = glCreateProgram();
+    glProgramBinary(p.id, kind, from.data() + 4, int(from.size() - 4));
+    while (glGetError() != GL_NO_ERROR) {}
+    int ok = 0;
+    glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+    if (!ok) return glDeleteProgram(p.id), false;  // another driver version: build it from the text again
+    programs_[look] = std::move(p);
+    return true;
+}
+
+}  // namespace hem::visuals
