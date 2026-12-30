@@ -2,16 +2,28 @@
 # Installs the real app in an Android emulator and uses it.   run_app.sh <api> <folder with the two apks>
 set -euo pipefail
 . "$(dirname "$0")/../../../engine/playback/tests/start_emulator.sh" "$1"
-trap 'mkdir -p shots; tail -40 emulator.log | tee shots/emulator.txt' EXIT
+mkdir -p shots
+trap 'cp emulator.log shots/emulator.txt; tail -30 emulator.log' EXIT
+# The phone's own log, written down as it happens: if the whole virtual phone dies, its last words are here.
+timeout 1500 adb logcat -v threadtime > shots/live.txt 2>&1 &
+alive() { timeout 20 adb shell true || { echo "the virtual phone died $1"; ps aux | grep -c "[q]emu-system" || true; free -m; tail -60 shots/live.txt; exit 1; }; }
 sleep $([ "$1" -ge 35 ] && echo 60 || echo 0) # a new Android is still busy with itself after the start
 timeout 180 adb install -g "$2/app-debug.apk" > /dev/null; timeout 60 adb install "$2/app-debug-androidTest.apk" > /dev/null
+# On the newest Androids the finished build goes first: it is what people get.
+if [ "$1" -ge 35 ]; then
+  timeout 180 adb install -g "$2/app-measure.apk" > /dev/null 2>&1 || { adb uninstall com.hybridelitemafia.unleashed.player; timeout 180 adb install -g "$2/app-measure.apk"; }
+  timeout 420 python3 "$(dirname "$0")/tour.py" com.hybridelitemafia.unleashed.player shots || first=bad
+  alive "in the finished build"
+  adb uninstall com.hybridelitemafia.unleashed.player > /dev/null; timeout 180 adb install -g "$2/app-debug.apk" > /dev/null
+fi
 timeout 60 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 P=com.hybridelitemafia.unleashed.player
 adb logcat -c || true
 T=$P.test/androidx.test.runner.AndroidJUnitRunner
 adb get-state # a virtual phone that is gone must say so here, not hang
 timeout 600 adb shell am instrument -w -e class $P.RealAppTest $T | tee result.txt || true
-mkdir -p shots; adb pull /sdcard/Android/data/$P/files/. shots/ > /dev/null 2>&1 || true
+alive "in the app tests"
+ adb pull /sdcard/Android/data/$P/files/. shots/ > /dev/null 2>&1 || true
 adb logcat -d > shots/log.txt || true
 grep -E "driver .* Hz" shots/log.txt || true
 # Frame times and memory, on a fresh start and with 200 songs. Virtual phones have no graphics chip, so compare, do not trust the size.
@@ -36,6 +48,6 @@ adb shell cmd package compile -m speed-profile -f $P; echo "MEASURE finished kin
 timeout 420 python3 "$(dirname "$0")/tour.py" $P shots || small=bad
 echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
-[ -z "${small:-}" ] || exit 1
+[ -z "${small:-}${first:-}" ] || exit 1
 grep -q "^OK (" measure.txt || { echo "measuring failed"; exit 1; }
 if ! grep -q "^OK (" result.txt; then grep -E "FATAL|AndroidRuntime|F DEBUG|F libc|hemplayer" shots/log.txt | tail -60; exit 1; fi
