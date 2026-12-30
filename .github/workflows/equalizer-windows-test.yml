@@ -1,0 +1,17 @@
+name: equalizer-windows-test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sound-path:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S apps/equalizer-windows -B build -A x64
+      - run: cmake --build build --config Release --parallel 4 --target hem_eq_path path_test drift_test
+      - run: build/Release/drift_test.exe
+      - run: apps/equalizer-windows/tests/two_cables.ps1
+        shell: pwsh
+      - run: build/Release/path_test.exe "$PWD/build/Release/hem_eq_path.exe" "Hi-Fi"
+        shell: pwsh
