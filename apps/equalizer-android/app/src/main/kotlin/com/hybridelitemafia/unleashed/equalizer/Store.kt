@@ -32,7 +32,7 @@ data class Saved(
     /** Preset names that load by themselves, by output kind and by device. */
     val forKind: Map<Kind, String> = emptyMap(), val forDevice: Map<String, String> = emptyMap(),
     /** 0 all, 1 half, 2 none of the drop a preset asks for. */
-    val drop: Int = 1, val spare: Boolean = true, val spareBluetooth: Boolean = false,
+    val drop: Int = 2, val spare: Boolean = true, val spareBluetooth: Boolean = false,
     val detail: Detail = Detail.Normal,
     val autoSave: Boolean = false, val suggest: Boolean = true, val asked: Set<String> = emptySet(),
     val eqShown: Shown = Shown.Db, val toneShown: Shown = Shown.Db,
@@ -131,6 +131,8 @@ object Store {
     fun usedWith(name: String) = saved.forKind.filterValues { it == name }.keys.map { it.title } + saved.forDevice.filterValues { it == name }.keys.map { it.substringAfter(' ') } +
         saved.apps.values.filter { it.preset == name }.map { it.name }
 
+    /** Takes away everything that turns the music down. The curve stays. */
+    fun louder() = change { it.copy(drop = 2, limiter = true, squeeze = it.squeeze.copy(on = false)) }
     /** Back to a flat, untouched sound. Presets, apps and the other settings stay. */
     fun reset() = change { it.copy(sound = with(Sound(parametric = it.sound.parametric, sliders = it.sound.sliders.map { s -> s.first to 0.0 }), it.sound).copy(bands = emptyList()),
         preset = "", changed = false, locked = emptySet(), limiter = true, balance = 0.0, squeeze = Squeeze()) }
@@ -148,7 +150,7 @@ object Store {
 
     private const val WHAT = "HEM Unleashed EQ settings"
     private fun write(x: Saved) = JSONObject().apply {
-        put("what", WHAT); put("version", 1)
+        put("what", WHAT); put("version", 2)
         put("on", x.on); put("sound", numbers(x.sound)); put("preset", x.preset); put("changed", x.changed)
         put("limiter", x.limiter); put("balance", x.balance); put("locked", JSONArray(x.locked.toList()))
         val c = x.squeeze
@@ -188,7 +190,7 @@ object Store {
             presets = o.optJSONArray("presets")?.let { a -> List(a.length()) { a.optJSONObject(it) }.mapNotNull { p -> sound(p?.optJSONArray("sound"))?.let { Preset(p!!.optString("name", "Preset"), it, true) } }.distinctBy { it.name } } ?: emptyList(),
             forKind = o.optJSONObject("forKind")?.let { a -> a.map().mapNotNull { n -> Kind.entries.firstOrNull { it.name == n }?.let { it to a.optString(n) } }.toMap() } ?: emptyMap(),
             forDevice = o.optJSONObject("forDevice")?.let { a -> a.map().associateWith { a.optString(it) } } ?: emptyMap(),
-            drop = o.optInt("drop", d.drop).coerceIn(0, 2), spare = o.optBoolean("spare", d.spare), spareBluetooth = o.optBoolean("spareBluetooth"), detail = pick(o.optString("detail"), d.detail),
+            drop = if (o.optInt("version", 1) < 2) d.drop else o.optInt("drop", d.drop).coerceIn(0, 2) /* until version 2 it started out turning the music down */, spare = o.optBoolean("spare", d.spare), spareBluetooth = o.optBoolean("spareBluetooth"), detail = pick(o.optString("detail"), d.detail),
             autoSave = o.optBoolean("autoSave"), suggest = o.optBoolean("suggest", true), asked = o.optJSONArray("asked")?.let { a -> List(a.length()) { a.optString(it) }.toSet() } ?: emptySet(),
             eqShown = pick(o.optString("eqShown"), d.eqShown), toneShown = pick(o.optString("toneShown"), d.toneShown),
             quote = o.optBoolean("quote", true), awake = o.optBoolean("awake"), hideBar = o.optBoolean("hideBar"), turn = pick(o.optString("turn"), d.turn),

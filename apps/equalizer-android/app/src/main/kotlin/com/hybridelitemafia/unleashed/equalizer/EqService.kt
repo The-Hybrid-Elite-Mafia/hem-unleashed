@@ -100,7 +100,7 @@ class EqService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, notification())
         when (i?.action) {
             FLIP -> Store.change { it.copy(on = !it.on) }
-            CLOSE -> { stopSelf(); return START_NOT_STICKY }
+            CLOSE -> { quit(this); return START_NOT_STICKY }
         }
         if (!alive) {
             alive = true
@@ -264,6 +264,11 @@ class EqService : Service() {
         const val CLOSE = "close"
         private const val VOLUME = "android.media.VOLUME_CHANGED_ACTION"
         fun run(c: Context, action: String? = null) = c.startForegroundService(Intent(c, EqService::class.java).setAction(action))
+        /** All the way closed: off the sound, out of the notifications, and off the list of open apps. It stays closed until it is opened again. */
+        fun quit(c: Context) {
+            c.stopService(Intent(c, EqService::class.java))
+            c.getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        }
         fun label(c: Context, pkg: String): String = try { c.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } } catch (_: android.content.pm.PackageManager.NameNotFoundException) { pkg }
         fun kind(d: AudioDeviceInfo) = when (d.type) {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG -> Kind.Wired

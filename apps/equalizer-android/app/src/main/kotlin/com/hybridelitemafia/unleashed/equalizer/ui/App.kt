@@ -37,6 +37,21 @@ class Screens(val host: MainActivity) : EqActions {
     var visuals by mutableStateOf(false)
     var full by mutableStateOf(false)
     private var fullOnly = false
+    override fun quit() = menu("Close HEM EQ?", "The equalizer lets go of the sound and the app closes all the way. Your settings stay. It comes back when you open it.",
+        Choice("Close it") { EqService.quit(host) }, Choice("Keep it running") { })
+    /** What turns the music down right now, in words. */
+    private fun quieter(): List<String> {
+        val n = Store.now
+        val pre = Native.curve(x.sound.pack(), DoubleArray(0))[0]
+        val down = x.shape(null, if (if (n.kind == Kind.Bluetooth) x.spareBluetooth else x.spare) n.spareDb else 0.0).room.gain(pre)
+        return listOfNotNull(if (x.squeeze.on) "The compressor is on. It turns loud music down a lot." else null,
+            if (down < -.5) "Your preset turns everything down ${"%.0f".format(-down)} dB to make room for its boosts." else null)
+    }
+    fun tooQuiet() {
+        val why = quieter()
+        if (why.isEmpty()) menu("Too quiet?", "Nothing here is set to turn the music down. If sliders are below the middle, those pitches are quieter. Also look if another equalizer is on, like the one in the player.", Choice("OK") { })
+        else menu("Too quiet?", why.joinToString(" "), Choice("Make it louder", "Turns that off. Your curve stays. Big boosts can break up on loud songs.") { Store.louder(); host.say("Done.") }, Choice("Leave it") { })
+    }
     override fun visuals() {
         if (visuals && page == EqPage.Eq) { visuals = false; return }
         if (!visuals) stage()
@@ -86,6 +101,7 @@ class Screens(val host: MainActivity) : EqActions {
         if (!x.sound.parametric) Choice("Number of sliders", "${x.sound.sliders.size} now") { sliderMenu() } else null,
         Choice("Correct my headphones") { sub = Sub.Phones },
         Choice("Sound settings") { sub = Sub.Sound },
+        Choice("Too quiet?", "See what turns the music down") { tooQuiet() },
         Choice("What is it doing?") { facts() },
         Choice("Reset", alarm = true) { reset() })
     fun sliderMenu() = menu("Number of sliders", "Your curve is kept", *listOf(5, 10, 12, 15, 16, 24, 31, 32).map { n -> Choice("$n", on = n == x.sound.sliders.size) { Store.sound(x.sound.withSliders(Native.layout(n))) } }.toTypedArray(),
@@ -255,6 +271,7 @@ private fun Head(t: String) = Txt(t, display(19, LocalSkin.current.warm), Modifi
 
 @Composable
 fun MenuTab(x: Screens) = LazyColumn(Modifier.fillMaxSize()) {
+    item { MenuRow("Too quiet?", "See what turns the music down, and turn that off") { x.tooQuiet() } }
     item { MenuRow("What is it doing?", "What the phone really does with the sound right now") { x.facts() } }
     item { MenuRow("Visuals", "Moving pictures that go with the music") { x.sub = Sub.Visuals } }
     item { MenuRow("Headphones", "Even out how your headphones sound") { x.sub = Sub.Phones } }
@@ -265,6 +282,7 @@ fun MenuTab(x: Screens) = LazyColumn(Modifier.fillMaxSize()) {
     item { MenuRow("Save a backup", "Every setting and preset in one file") { x.host.writeFile("HEM EQ backup.json", Store.text().toByteArray()) } }
     item { MenuRow("Bring a backup back", "Replaces the settings and presets you have now") { x.host.readFile { _, b ->
         x.menu("Replace everything?", "Your settings and presets now are swapped for the ones in the file", Choice("Keep mine") { }, Choice("Replace", alarm = true) { x.host.say(if (Store.restore(String(b))) "Your backup is back." else "That is not a backup from this app.") }) } } }
+    item { MenuRow("Close HEM EQ", "Stops the equalizer and closes the app all the way") { x.quit() } }
     item { MenuRow("Help", "When nothing changes, or it sounds wrong") { x.sub = Sub.Help } }
     item { MenuRow("About", "Version and licenses") { x.sub = Sub.About } }
 }
@@ -393,7 +411,7 @@ private fun SubPage(at: Sub, x: Screens, phones: Int) {
             item { Head("An app is not in the list") }
             item { Words("Many music apps announce themselves when they start. Others do not, and need the one-time permission on the Apps page.") }
             item { Head("Everything got quieter") }
-            item { Words("Boosts need room. Go to Menu, Sound, Room for boosts and pick Half or None.") }
+            item { Words("Go to Menu, Too quiet? It says what turns the music down, and one tap turns that off.") }
             item { Head("It crackles, or voices and picture do not match") }
             item { Words("Go to Menu, Sound, Curve detail and pick Quick. If it still sounds broken, pick Simple.") }
             item { Head("It stops after a while") }

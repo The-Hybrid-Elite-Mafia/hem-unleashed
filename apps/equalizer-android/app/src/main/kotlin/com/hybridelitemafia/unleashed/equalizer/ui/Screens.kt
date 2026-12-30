@@ -66,6 +66,7 @@ interface EqActions {
     fun presetMenu(name: String) {}
     fun bringIn() {}
     fun visuals() {}
+    fun quit() {}
 }
 
 val BandColors = listOf(
@@ -99,12 +100,16 @@ private fun ColumnScope.EqTab(e: EqState, act: EqActions) {
             val told = if (!e.on) "Turned off" else e.problem.ifEmpty { if (!e.working) "Waiting for sound" else "Working on ${e.target.ifEmpty { "everything" }}" }
             Row(Modifier.fillMaxSize().padding(horizontal = 36.u), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(18.u).background(if (!e.on) s.idle else if (e.problem.isNotEmpty()) s.alarm else if (e.working) s.good else s.idle, CircleShape))
-                Txt(told, body(14, s.text, FontWeight.Bold), Modifier.padding(horizontal = 26.u).weight(1f))
-                if (e.problem.isEmpty()) Txt(e.output, body(12, s.soft, FontWeight.Medium), Modifier.widthIn(max = 330.u))
+                Column(Modifier.padding(horizontal = 26.u).weight(1f)) {
+                    Txt(told, body(if (wide) 14 else 13, s.text, FontWeight.Bold))
+                    if (!wide && e.problem.isEmpty()) Txt(e.output, body(11, s.soft, FontWeight.Medium))
+                }
+                if (wide && e.problem.isEmpty()) Txt(e.output, body(12, s.soft, FontWeight.Medium), Modifier.widthIn(max = 330.u))
             }
         }
         Toggle(e.on, "Equalizer", act::power)
         if (wide && e.page == EqPage.Eq) RoundKey(Icons.more, "Equalizer menu", act::eqMenu)
+        RoundKey(Icons.close, "Close the app", act::quit)
     }
     BoxWithConstraints(Modifier.weight(1f)) {
         val h = maxHeight
@@ -114,7 +119,7 @@ private fun ColumnScope.EqTab(e: EqState, act: EqActions) {
             Row(Modifier.fillMaxWidth().padding(top = if (e.quote.isEmpty() || short || wide) 18.u else 0.dp, bottom = 10.u)) {
                 EqPage.entries.forEach { t ->
                     val on = t == e.page
-                    Push(t.title, { act.page(t) }, Modifier.weight(1f).height(max(if (wide) 140.u else 178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, size = 15)
+                    Push(t.title, { act.page(t) }, Modifier.weight(1f).height(max(if (wide) 140.u else 178.u, 48.dp)).semantics { selected = on; if (t == EqPage.Comp) stateDescription = if (e.squeeze.on) "Compressor on" else "Compressor off" }, if (on || t == EqPage.Comp && e.squeeze.on) Look.Chosen else Look.Plain, if (on) DarkSkin.warm else DarkSkin.accent, size = 15) // blue: it is working on the sound
                 }
                 val on = LocalShow.current != null
                 Push("Visuals", act::visuals, Modifier.weight(1.15f).height(max(if (wide) 140.u else 178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, DarkSkin.accent, size = 15)

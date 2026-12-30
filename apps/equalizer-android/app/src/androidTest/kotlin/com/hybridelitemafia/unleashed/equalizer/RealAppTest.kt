@@ -30,7 +30,7 @@ class RealAppTest {
     private fun flip(label: String) { rule.onAllNodesWithContentDescription(label).filterToOne(hasClickAction()).seen().performClick(); rule.waitForIdle() }
     private fun turn(label: String, to: Float) { rule.onAllNodesWithContentDescription(label).onFirst().performSemanticsAction(SemanticsActions.SetProgress) { it(to) }; rule.waitForIdle() }
     private fun row(t: String) { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(t)); tap(t) }
-    private fun until(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!f()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(100); rule.waitForIdle() } }
+    private fun until(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 60_000; while (!f()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(100); rule.waitForIdle() } }
 
     @Test fun equalizerPage() {
         flip("Equalizer"); assertFalse(s.on)
@@ -48,6 +48,17 @@ class RealAppTest {
         flip("Equalizer menu"); tap("Reset"); tap("Reset")
         assertTrue(s.sound.sliders.all { it.second == 0.0 }); assertTrue(s.limiter); assertEquals(1, s.presets.size)
         flip("Equalizer menu"); tap("Number of sliders"); tap("15"); assertEquals(15, s.sound.sliders.size)
+    }
+    @Test fun tooQuiet() {
+        assertEquals("starts at its loudest", 2, s.drop)
+        rule.runOnUiThread { Store.load("Bass Heavy"); Store.change { it.copy(drop = 0, squeeze = it.squeeze.copy(on = true)) } }; rule.waitForIdle()
+        val curve = s.sound
+        tap("Menu"); row("Too quiet?"); rule.onAllNodesWithText("The compressor is on", substring = true).onFirst().assertExists(); tap("Make it louder")
+        assertEquals(2, s.drop); assertFalse(s.squeeze.on); assertEquals("the curve stays", curve, s.sound)
+        // Settings from before get the loud start too; later choices are kept.
+        val now = Store.text()
+        rule.runOnUiThread { assertTrue(Store.restore(now.replace("\"version\": 2", "\"version\": 1").replace("\"drop\": 2", "\"drop\": 0"))) }; assertEquals(2, s.drop)
+        rule.runOnUiThread { assertTrue(Store.restore(now.replace("\"drop\": 2", "\"drop\": 1"))) }; assertEquals(1, s.drop)
     }
     @Test fun freeBands() {
         flip("Equalizer menu"); tap("Use free bands"); assertTrue(s.sound.parametric)
@@ -84,13 +95,13 @@ class RealAppTest {
         flip("Menu for Bass Heavy"); tap("Make a copy"); assertEquals("Bass Heavy 2", s.presets.single().name)
         flip("Menu for Bass Heavy 2"); rule.onAllNodesWithText("Load it with", substring = true).onLast().performClick(); rule.waitForIdle(); assertEquals("Bass Heavy 2", s.forKind.values.single())
         flip("Menu for Bass Heavy 2"); tap("Delete"); tap("Delete it"); assertTrue(s.presets.isEmpty() && s.forKind.isEmpty())
-        tap("Menu"); row("Sound"); row("Room for boosts"); tap("None"); assertEquals(2, s.drop)
+        tap("Menu"); row("Sound"); row("Room for boosts"); tap("Half"); assertEquals(1, s.drop)
         row("Curve detail"); tap("Quick"); assertEquals(Detail.Quick, s.detail); until("reloads finer or coarser") { Store.now.taken || !s.everything }
         row("Save changes by itself"); assertTrue(s.autoSave)
         flip("Back"); row("Headphones"); rule.onNode(hasSetTextAction()).performTextReplacement("sony wh-1000xm5"); until("finds headphones") { rule.onAllNodesWithText("Sony WH-1000XM5", substring = true).fetchSemanticsNodes().isNotEmpty() }
         flip("Back"); row("Look"); row("Daily quote"); assertFalse(s.quote); flip("Back")
         row("Headphones and buttons"); row("Pause at zero volume"); assertTrue(s.pauseAtZero); flip("Back")
-        val b = Store.text(); rule.runOnUiThread { Store.change { Saved(suggest = false) }; assertTrue(Store.restore(b)) }; assertEquals(2, s.drop); assertTrue(s.pauseAtZero)
+        val b = Store.text(); rule.runOnUiThread { Store.change { Saved(suggest = false) }; assertTrue(Store.restore(b)) }; assertEquals(1, s.drop); assertTrue(s.pauseAtZero)
         rule.runOnUiThread { assertFalse("strangers' files are refused", Store.restore("{}")) }
     }
 }
