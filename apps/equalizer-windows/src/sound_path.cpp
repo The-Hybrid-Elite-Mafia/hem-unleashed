@@ -21,7 +21,7 @@ struct End {
     ~End() { if (wake) CloseHandle(wake); }
 };
 // Shared mode, woken by Windows, with the shortest step the device's driver offers.
-HRESULT open(const std::wstring& id, End& e) {
+HRESULT open(const std::wstring& id, End& e, DWORD how = 0) {
     ComPtr<IMMDeviceEnumerator> list; ComPtr<IMMDevice> d; HRESULT h;
     if (FAILED(h = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&list)))) return h;
     if (FAILED(h = list->GetDevice(id.c_str(), &d))) return h;
@@ -31,14 +31,14 @@ HRESULT open(const std::wstring& id, End& e) {
     e.channels = f->nChannels; e.rate = f->nSamplesPerSec;
     if (!isFloat || f->wBitsPerSample != 32) { CoTaskMemFree(f); return AUDCLNT_E_UNSUPPORTED_FORMAT; }
     ComPtr<IAudioClient3> c3; UINT32 usual = 0, unit = 0, least = 0, most = 0; h = E_FAIL;
-    if (SUCCEEDED(e.client.As(&c3)) && SUCCEEDED(c3->GetSharedModeEnginePeriod(f, &usual, &unit, &least, &most))) {
+    if (!how && SUCCEEDED(e.client.As(&c3)) && SUCCEEDED(c3->GetSharedModeEnginePeriod(f, &usual, &unit, &least, &most))) {
         h = c3->InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, least, f, nullptr);
         if (SUCCEEDED(h)) e.step = least;
     }
     if (FAILED(h)) {
         e.client.Reset(); REFERENCE_TIME step = 0;
         if (SUCCEEDED(h = d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(e.client.GetAddressOf()))) && SUCCEEDED(h = e.client->GetDevicePeriod(&step, nullptr)))
-            h = e.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, f, nullptr);
+            h = e.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK | how, 0, 0, f, nullptr);
         e.step = UINT32(step * e.rate / 1e7 + .5);
     }
     CoTaskMemFree(f); if (FAILED(h)) return h;
@@ -55,11 +55,11 @@ struct Urgent {  // Windows' own arrangement for sound threads
 
 struct SoundPath::Io { End in, out; ComPtr<IAudioCaptureClient> from; ComPtr<IAudioRenderClient> to; std::vector<float> work; };
 
-bool SoundPath::start(const std::wstring& cableOutId, const std::wstring& speakerId) {
+bool SoundPath::start(const std::wstring& cable, const std::wstring& speakerId, bool exit) {
     stop(); broken_ = false; gaps_ = 0; error_.clear(); io_ = new Io;
     const auto fail = [&](const char* what, HRESULT h) { char t[96]; std::snprintf(t, sizeof t, "%s, Windows says %08lX", what, static_cast<unsigned long>(h)); error_ = t; broken_ = true; delete io_; io_ = nullptr; return false; };
     HRESULT h;
-    if (FAILED(h = open(cableOutId, io_->in))) return fail("the cable could not be opened", h);
+    if (FAILED(h = open(cable, io_->in, exit ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK))) return fail("the cable could not be opened", h);
     if (FAILED(h = open(speakerId, io_->out))) return fail("the speakers could not be opened", h);
     if (FAILED(h = io_->in.client->GetService(IID_PPV_ARGS(&io_->from)))) return fail("the cable gives no sound", h);
     if (FAILED(h = io_->out.client->GetService(IID_PPV_ARGS(&io_->to)))) return fail("the speakers take no sound", h);

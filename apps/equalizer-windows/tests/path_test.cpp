@@ -109,6 +109,9 @@ int wmain(int argc, wchar_t** argv) {
     const auto plain = delay(speakers, exit); std::printf("straight to the speakers: %.1f ms (%.1f to %.1f, %d of 40 clicks)\n", plain.middle, plain.low, plain.high, plain.found);
     auto a = begin(L"flat"); check(allAt(cable.id), "everything goes to the cable"); check(owing() && !onceLine().empty(), "the way back is written down");
     Sleep(1500);
+    quit(a); alone(); a = begin(L"flat exit"); Sleep(1500);
+    const auto other = delay(defaultOutput(1), exit); std::printf("by the cable's exit:      %.1f ms (%.1f to %.1f, %d of 40 clicks)\n", other.middle, other.low, other.high, other.found);
+    quit(a); alone(); a = begin(L"flat"); Sleep(1500);
     const auto ours = delay(defaultOutput(1), exit); std::printf("through the equalizer:    %.1f ms (%.1f to %.1f, %d of 40 clicks)\n", ours.middle, ours.low, ours.high, ours.found);
     std::printf("ADDED DELAY: %.1f ms\n", ours.middle - plain.middle); check(plain.found >= 36 && ours.found >= 36, "clicks found", ours.found);
 

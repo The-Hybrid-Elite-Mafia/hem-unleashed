@@ -1,5 +1,5 @@
 // HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
-// Cable exit -> our engine -> the speakers.
+// The cable -> our engine -> the speakers.
 #pragma once
 #include <atomic>
 #include <string>
@@ -12,7 +12,9 @@ namespace hem::win {
 class SoundPath {
 public:
     ~SoundPath() { stop(); }
-    bool start(const std::wstring& cableOutId, const std::wstring& speakerId);  // false: see error()
+    // Listens to what programs play into `cable`. That is not a microphone to Windows, so it asks for no permission and shows no microphone sign.
+    // With `exit` true, `cable` is the cable's exit instead, which Windows does treat as a microphone. Only there to compare the two.
+    bool start(const std::wstring& cable, const std::wstring& speakerId, bool exit = false);  // false: see error()
     void stop();
     bool broken() const { return broken_.load(); }   // a device went away; stop, then start again
     const std::string& error() const { return error_; }

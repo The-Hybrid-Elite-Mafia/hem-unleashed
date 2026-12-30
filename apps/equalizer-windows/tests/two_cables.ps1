@@ -14,6 +14,8 @@ Fetch 'https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v10
 $store = New-Object Security.Cryptography.X509Certificates.X509Store 'TrustedPublisher', 'LocalMachine'; $store.Open('ReadWrite')
 Get-ChildItem $t -Recurse -Include *.exe, *.sys, *.cat | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name): $($s.Status), $($s.SignerCertificate.Subject)"; if ($s.SignerCertificate) { $store.Add($s.SignerCertificate) } }
 $store.Close()
+# The test listens to the stand-in speakers' exit, which Windows counts as a microphone. The app itself does not need this.
+foreach ($r in 'HKLM:', 'HKCU:') { foreach ($k in '', '\NonPackaged') { $p = "$r\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$k"; New-Item $p -Force | Out-Null; Set-ItemProperty $p Value Allow } }
 Set-Service audiosrv -StartupType Automatic; Start-Service audiosrv
 foreach ($e in "$t\cable\VBCABLE_Setup_x64.exe", "$t\hifi\HiFiCableAsioBridgeSetup.exe") {
   $p = Start-Process $e -ArgumentList '-i', '-h' -PassThru -WorkingDirectory (Split-Path $e)

@@ -86,7 +86,9 @@ std::wstring notePath() {
 }
 bool isCable(const Device& d) { return d.name.find(L"VB-Audio Virtual Cable") != std::wstring::npos; }
 std::vector<Device> outputs() { return all(eRender); }
-Device cableIn() { for (auto& d : all(eRender)) if (isCable(d)) return d; return {}; }
+// The cable has two entrances, an ordinary one and one with 16 channels. Ours is the ordinary one.
+Device cableIn() { Device other; for (auto& d : all(eRender)) if (isCable(d)) { if (d.name.find(L"16") == std::wstring::npos) return d; other = d; } return other; }
+static bool toCable(const std::wstring& id) { for (auto& d : all(eRender)) if (d.id == id) return isCable(d); return false; }
 std::wstring cableOut() { for (auto& d : all(eCapture)) if (isCable(d)) return d.id; return {}; }
 std::wstring defaultOutput(int role) {
     auto e = list(); ComPtr<IMMDevice> d;
@@ -103,7 +105,7 @@ Device sendToCable() {
     std::wstring was[3], old[3]; const bool note = readNote(old);
     for (int r = 0; r < 3; ++r) {
         was[r] = defaultOutput(r);
-        if (was[r] == cable.id || was[r].empty()) was[r] = pick(note ? old[r] : L"").id;  // we were cut off before, or the cable was already chosen
+        if (was[r].empty() || toCable(was[r])) was[r] = pick(note ? old[r] : L"").id;  // we were cut off before, or the cable was already chosen
     }
     const auto speakers = pick(was[1]);
     if (speakers.id.empty() || !writeNote(was)) return {};
@@ -114,9 +116,9 @@ Device sendToCable() {
 
 bool giveBack() {
     std::wstring was[3]; if (!readNote(was)) { askForUndo(false); return true; }
-    const auto cable = cableIn(); bool ok = true;
+    bool ok = true;
     for (int r = 0; r < 3; ++r) {
-        if (cable.id.empty() || defaultOutput(r) != cable.id) continue;
+        if (const auto at = defaultOutput(r); !at.empty() && !toCable(at)) continue;
         const auto to = pick(was[r]);
         ok = !to.id.empty() && setDefault(to.id, r) && defaultOutput(r) == to.id && ok;
     }
