@@ -498,10 +498,21 @@ class RealAppTest {
         assertTrue(hd.isNotEmpty() && hd[0].name.contains("600"))
         tap("Menu"); tap("Headphone corrections")
         rule.onNode(hasSetTextAction()).performTextInput("hd 600")
+        Native.ask(Do.Turn, Pack().i(K.Parametric.ordinal).d(1.0).i(0)) // free bands, as when it is tied to a headphone
         sees(hd[0].name); shot("8-headphones"); tap(hd[0].name); tap("Use it now")
         until("the correction") { Tone(Native.ask(Do.Knobs)).preset.startsWith(hd[0].name) }
         until("the pop-up to close") { rule.onAllNodes(hasText("Use it now")).fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        // All its bands arrive whole, and the equalizer page opens with them.
+        Native.ask(Do.Knobs).let { u ->
+            val t = Tone(u)
+            assertEquals("numbers left over", 0, u.left)
+            assertTrue("bands: ${t.bands.size}", t.bands.size >= 5)
+            for (b in t.bands) assertTrue("a band: ${b.toList()}", b[0].toInt() in 3..5 && b[1] == 0.0 && b[2] == 1.0 && b[3] in 20.0..20000.0 && abs(b[4]) <= 30 && b[5] in .05..20.0)
+            assertTrue("a correction moves something", t.bands.any { it[4] != 0.0 })
+        }
+        tap("EQ"); until("every band's menu") { rule.onAllNodesWithContentDescription("Menu for band 1").fetchSemanticsNodes().isNotEmpty() }
+        shot("28-headphone-bands")
         // What a car sees: lists, songs, and a song that starts when picked.
         lateinit var b: MediaBrowser
         val got = java.util.concurrent.ConcurrentHashMap<String, List<MediaBrowser.MediaItem>>()

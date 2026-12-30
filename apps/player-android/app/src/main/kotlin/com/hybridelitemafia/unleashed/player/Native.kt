@@ -50,6 +50,8 @@ class Pack {
 /** An answer from the player. */
 class Unpack(b: ByteArray) {
     private val b = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+    /** How much is still unread. Nothing may be, once everything was taken out. */
+    val left get() = b.remaining()
     fun i() = b.int
     fun flag() = b.int != 0
     fun l() = b.long

@@ -307,6 +307,8 @@ TEST("session", "the equalizer is in the sound, and is remembered") {
     r.s->removeBand(0);
     CHECK(r.s->sound().parametricCount == 0);
     for (int i = 0; i < 64; ++i) CHECK(r.s->addBand() == i);
+    for (int i = 0; i < 64; ++i)
+        CHECK(r.s->knob(Knob::BandType, i) == 3 && r.s->knob(Knob::BandSide, i) == 0 && r.s->knob(Knob::BandOn, i) == 1 && r.s->knob(Knob::BandFreq, i) == 1000 && r.s->knob(Knob::BandGain, i) == 0 && r.s->knob(Knob::BandWidth, i) == 1.5);
     CHECK(r.s->addBand() == -1);
     // The picture of a preset is the curve it really gives, and looking does not load it.
     const auto was = r.s->preset();

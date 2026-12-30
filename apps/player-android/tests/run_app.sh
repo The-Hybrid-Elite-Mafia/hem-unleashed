@@ -6,6 +6,9 @@ mkdir -p shots
 # When the virtual phone itself falls over, say in which part of it.
 why() {
   cp emulator.log shots/emulator.txt; tail -12 emulator.log
+  # It may still be writing its record, which is big.
+  for _ in $(seq 60); do pgrep -f qemu-system > /dev/null && [ -n "$(ls /tmp/cores 2> /dev/null)" ] || break; sleep 1; done
+  ls -la /tmp/cores || true
   c=$(ls -t /tmp/cores/* 2> /dev/null | head -1 || true); [ -n "$c" ] || return 0
   sudo apt-get install -yq gdb > /dev/null 2>&1; q=$(ls "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)
   sudo timeout 240 gdb -batch -ex "set solib-search-path $ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/vulkan:$ANDROID_HOME/emulator/lib64/qt/lib" -ex bt "$q" "$c" 2>&1 | grep -E "^#|terminated|SIG" | tee shots/emulator-stack.txt | head -40

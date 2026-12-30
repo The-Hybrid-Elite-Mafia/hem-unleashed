@@ -350,6 +350,8 @@ void need(const playback::Result<T>& r) {
     if (!r) throw std::runtime_error(r.error().message);
 }
 
+// How many knobs there are. Named here because the message `kKnobs` below hides the count of the same name.
+constexpr int kKnobCount = int(Knob::BandWidth) + 1;
 enum Do {
     kOpen, kNow, kPlayList, kPlayQueue, kTransport, kSeek, kSkip, kRepeat, kShuffle, kSleep, kEnqueue, kSave,
     kIds, kSongs, kGroups, kFolders, kCounts, kLike, kStars, kResetStats, kForget, kBookmark, kBookmarks, kDropBookmark,
@@ -490,10 +492,10 @@ void act(int what, In& in, Out& o) {
             o.s(s.preset()).i(s.presetChanged()).i(sliders).i(bands).i(int(Knob::SliderFreq));
             for (int k = 0; k < int(Knob::SliderFreq); ++k) o.d(s.knob(Knob(k)));
             for (int i = 0; i < sliders; ++i) o.d(s.knob(Knob::SliderFreq, i)).d(s.knob(Knob::SliderGain, i));
-            for (int i = 0; i < bands; ++i) for (int k = int(Knob::BandType); k < kKnobs; ++k) o.d(s.knob(Knob(k), i));
+            for (int i = 0; i < bands; ++i) for (int k = int(Knob::BandType); k < kKnobCount; ++k) o.d(s.knob(Knob(k), i));
             return;
         }
-        case kTurn: { const int k = in.i(); const double v = in.d(); if (k >= 0 && k < kKnobs) s.turn(Knob(k), v, in.i()); return; }
+        case kTurn: { const int k = in.i(); const double v = in.d(); if (k >= 0 && k < kKnobCount) s.turn(Knob(k), v, in.i()); return; }
         case kAddBand: o.i(s.addBand()); return;
         case kRemoveBand: return s.removeBand(in.i());
         case kPresets: { const auto v = s.presets(); o.i(s.builtIns()).i(int64_t(v.size())); for (const auto& p : v) o.s(p.name); return; }
