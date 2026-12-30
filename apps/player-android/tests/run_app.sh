@@ -40,6 +40,7 @@ grep -E "driver .* Hz|visuals: |full screen is" shots/log.txt | tail -20 || true
 # Frame times and memory, on a fresh start and with 200 songs. Virtual phones have no graphics chip, so compare, do not trust the size.
 adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE; do adb shell pm grant $P android.permission.$x 2> /dev/null || true; done
 adb logcat -c || true
+adb shell am force-stop $P; timeout 300 python3 "$(dirname "$0")/tour.py" $P settle || true
 timeout 300 adb shell am instrument -w -e class $P.MeasureTest $T | tee measure.txt || true
 adb logcat -d | grep -o "MEASURE .*" || true
 adb pull /sdcard/Android/data/$P/files/failed-measure.png shots/ > /dev/null 2>&1 || true

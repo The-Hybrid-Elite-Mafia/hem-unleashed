@@ -88,11 +88,12 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
             if (e.parametric) Bands(e, act, Modifier.weight(1.2f).fillMaxHeight()) else Sliders(e, act, Modifier.weight(1.2f).fillMaxHeight())
         } else BoxWithConstraints(Modifier.weight(1f)) {
             val tall = visual != null && e.parametric // the knobs of free bands need their full height, so there the page scrolls
-            val short = tall || maxHeight < if (visual != null) 1390.u else 1050.u
+            val tight = !tall && e.parametric && maxHeight < 1620.u // a lower curve leaves the knobs their numbers
+            val short = tall || maxHeight < if (visual != null) 1390.u else if (e.parametric) 1500.u else 1050.u
             Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
-                Panel(if (short) Modifier.fillMaxWidth().height(if (tall) 1660.u else if (visual != null) 1180.u else 860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
+                Panel(if (short) Modifier.fillMaxWidth().height(if (tall) 1660.u else if (visual != null) 1180.u else if (e.parametric) maxOf(1040.u, 350.dp) else 860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
                     Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
-                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else 240.u), visual = visual)
+                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else if (tight) 150.u else 240.u), visual = visual)
                         keys?.invoke()
                         if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
                     }

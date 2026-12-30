@@ -21,6 +21,10 @@ def words(top=False):
         for t in (node.get("text"), node.get("content-desc")):
             if t and not (top and t in found):
                 found[t] = ((x1 + x2) // 2, (y1 + y2) // 2)
+    # A virtual phone that draws without a graphics chip can choke as a whole. Say who, and go on like a person would.
+    if "Wait" in found and "Close app" in found:
+        print("MEASURE note:", [t for t in found if "responding" in t])
+        adb("shell", "input", "tap", *map(str, found["Wait"])); time.sleep(5)
     return found
 
 def wait(word):
@@ -33,11 +37,23 @@ def wait(word):
             subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-stuck.png", shell=True)
             sys.exit(f"tour: never saw '{word}', only {sorted(seen)}")
 
+def alive():
+    return any(adb("shell", "pidof", package).strip() or time.sleep(2) for _ in range(5)) # adb sometimes says nothing at all
+
+if folder == "settle": # let the phone catch its breath, with no question of its own left on the screen
+    calm = 0
+    for _ in range(20):
+        calm = 0 if "Wait" in words() else calm + 1
+        if calm > 3: break
+        time.sleep(3)
+    sys.exit()
+
 def tap(word):
     x, y = wait(word)
     adb("shell", "input", "tap", str(x), str(y))
 
 adb("logcat", "-c")
+adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed") # the phone tells once how to leave full screen; the picture must not be under it
 adb("shell", "am", "force-stop", package)
 adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
 for _ in range(40): # the first start shows tips over everything; the timing before this may have used them up
@@ -68,7 +84,7 @@ def crashed():
     # Only what our own app wrote: other apps on the phone have troubles of their own.
     ours = set(re.findall(rf"Start proc (\d+):{re.escape(package)}/", log)) | set(adb("shell", "pidof", package).split())
     bad = [n for n, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l) and (l.split() + [""] * 3)[2] in ours]
-    if bad or not adb("shell", "pidof", package).strip():
+    if bad or not alive():
         subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-crash.png", shell=True)
         sys.exit("tour: the finished kind of build crashed\n" + "\n".join(lines[bad[0]:bad[0] + 45] if bad else lines[-60:]))
 crashed()
