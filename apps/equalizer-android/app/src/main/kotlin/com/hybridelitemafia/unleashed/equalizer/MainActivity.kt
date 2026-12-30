@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(b: Bundle?) {
+        com.hybridelitemafia.unleashed.equalizer.ui.Armor.begin(resources)
         super.onCreate(b)
         Store.start(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))

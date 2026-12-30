@@ -109,7 +109,7 @@ fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look:
     val lit = look != Look.Plain && (orange || look == Look.Chosen)
     val color = if (look == Look.Alarm) DarkSkin.alarm else if (!lit) DarkSkin.text else if (orange) LitOrange else LitCyan
     Box(
-        modifier.defaultMinSize(minHeight = 48.dp).drawBehind { key(a, if (!lit) a.button else if (orange) a.buttonOrange else a.buttonCyan, unit, down) }
+        modifier.defaultMinSize(minHeight = 48.dp).kept().drawBehind { key(a, if (!lit) a.button else if (orange) a.buttonOrange else a.buttonCyan, unit, down) }
             .clickable(touch, null, role = Role.Button, onClick = onClick).padding(horizontal = 44.u),
         Alignment.Center,
     ) { BasicText(text, Modifier.offset(y = if (down) 4.u else 0.dp), body(size, color, FontWeight.SemiBold).copy(shadow = Under), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(7.sp, size.sp, .5.sp)) }
@@ -125,7 +125,7 @@ fun RoundKey(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Mo
     val around = if (small) hole * 139 / 103 else hole * 300 / 256
     val orange = tint == DarkSkin.warm
     Box(
-        modifier.size(maxOf(around.u, 48.dp)).drawBehind {
+        modifier.size(maxOf(around.u, 48.dp)).kept().drawBehind {
             val c = center; val r = (hole / 2f + 3) * unit
             whole(if (!lit) a.round else if (orange) a.roundOrange else a.roundCyan, Rect(c + Offset(0f, if (down) 4 * unit else 0f), r), if (down) Dim else null)
             rim(if (small) a.rimRoundSmall else a.rimRound, Rect(c, around * unit / 2), unit)
@@ -164,7 +164,7 @@ fun Knob(
     ) {
         Txt(label, body(13, s.soft))
         Canvas(
-            Modifier.size(size.u)
+            Modifier.size(size.u).kept()
                 .pointerInput(Unit) {
                     val full = 220.dp.toPx()
                     var t = 0f
@@ -215,7 +215,13 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
     ) {
         Txt(shown, body(13, if (value == 0f) s.text else tint, FontWeight.SemiBold))
         Canvas(
-            Modifier.weight(1f).fillMaxWidth().pointerInput(range) {
+            Modifier.weight(1f).fillMaxWidth().drawBehind { // the lines reach past the slider's own box
+                val top = 116 * unit
+                if (ticks) for (i in 0..12) {
+                    val y = top + (size.height - 2 * top) * i / 12
+                    drawLine(TickOff, Offset(center.x + 44 * unit, y), Offset(center.x + (if (i % 3 == 0) 66 else 62) * unit, y), 3 * unit)
+                }
+            }.kept().pointerInput(range) {
                 awaitEachGesture {
                     val d = awaitFirstDown()
                     val end = 116 * unit
@@ -241,10 +247,6 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
             val top = 116 * unit
             val travel = size.height - 2 * top
             val x = size.width / 2
-            if (ticks) for (i in 0..12) {
-                val y = top + travel * i / 12
-                drawLine(TickOff, Offset(x + 44 * unit, y), Offset(x + (if (i % 3 == 0) 66 else 62) * unit, y), 3 * unit)
-            }
             drawRoundRect(SlotDark, Offset(x - 32 * unit, 15 * unit), Size(64 * unit, size.height - 30 * unit), CornerRadius(32 * unit))
             val y = top + travel * (0.5f - value / (2 * range))
             val mid = top + travel / 2
@@ -262,7 +264,7 @@ fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modi
     val a = LocalArmor.current; val unit = LocalUnit.current
     val change by rememberUpdatedState(onChange)
     Canvas(
-        modifier.height(48.dp).semantics {
+        modifier.height(48.dp).semantics(mergeDescendants = true) { // a control of its own, also inside something that can be tapped
             contentDescription = label
             progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f)
             setProgress { change(it.coerceIn(0f, 1f)); true }

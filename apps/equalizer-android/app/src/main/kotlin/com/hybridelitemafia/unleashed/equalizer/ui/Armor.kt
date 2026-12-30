@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -27,6 +29,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hybridelitemafia.unleashed.equalizer.R
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import java.util.concurrent.Callable
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -44,37 +54,55 @@ class Part(val image: ImageBitmap, val k: Float)
 /** Metal around a hole. The corners never stretch, only the straight stretches between them do. */
 class Rim(val part: Part, val cornerX: Float, val cornerY: Float, val margin: Float)
 
-class Armor(val unit: Float, private val load: (Int, Float) -> Part) {
-    private fun rim(id: Int, x: Float, y: Float, m: Float) = Rim(load(id, 1f), x, y, m)
-    val button = load(R.drawable.armor_button, .55f); val buttonCyan = load(R.drawable.armor_button_lit_cyan, .55f); val buttonOrange = load(R.drawable.armor_button_lit_orange, .55f)
-    val round = load(R.drawable.armor_round, .58f); val roundCyan = load(R.drawable.armor_round_lit_cyan, .58f); val roundOrange = load(R.drawable.armor_round_lit_orange, .58f)
-    val knob = load(R.drawable.armor_knob_body, .67f); val knobCyan = load(R.drawable.armor_knob_line_cyan, .67f); val knobOrange = load(R.drawable.armor_knob_line_orange, .67f)
-    val capCyan = load(R.drawable.armor_slider_cap_cyan, .54f); val capOrange = load(R.drawable.armor_slider_cap_orange, .54f)
-    val wideCyan = load(R.drawable.armor_slider_cap_wide_cyan, .42f); val wideOrange = load(R.drawable.armor_slider_cap_wide_orange, .42f)
-    val switchOn = load(R.drawable.armor_switch_on, .74f); val switchOff = load(R.drawable.armor_switch_off, .74f)
-    val rimButton = rim(R.drawable.armor_rim_button, 62f, 62f, 22f); val rimWindow = rim(R.drawable.armor_rim_window, 90f, 90f, 22f); val rimScreen = rim(R.drawable.armor_rim_screen, 70f, 70f, 16f)
-    val rimSlot = rim(R.drawable.armor_rim_slot, 46f, 60f, 18f); val rimSlotWide = rim(R.drawable.armor_rim_slot_wide, 60f, 40f, 18f)
-    val rimSquare = rim(R.drawable.armor_rim_square, 62f, 62f, 22f); val rimSwitch = rim(R.drawable.armor_rim_switch, 69f, 69f, 22f)
-    val rimRound = rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall = rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
-    val panel = load(R.drawable.armor_panel, 1f)
+/** Threads for reading the pictures. They end by themselves when there is nothing left to read. */
+private val Readers = ThreadPoolExecutor(6, 6, 2, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+
+class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
+    // The parts are read side by side, on as many cores as there are.
+    private val waiting = ArrayList<Lazy<*>>()
+    private fun <T> later(f: () -> T): Lazy<T> { val job = Readers.submit(Callable { f() }); return lazy { job.get() }.also { waiting += it } }
+    private fun load(id: Int, k: Float) = later { read(id, k) }
+    private fun rim(id: Int, x: Float, y: Float, m: Float) = later { Rim(read(id, 1f), x, y, m) }
+    val button by load(R.drawable.armor_button, .55f); val buttonCyan by load(R.drawable.armor_button_lit_cyan, .55f); val buttonOrange by load(R.drawable.armor_button_lit_orange, .55f)
+    val round by load(R.drawable.armor_round, .58f); val roundCyan by load(R.drawable.armor_round_lit_cyan, .58f); val roundOrange by load(R.drawable.armor_round_lit_orange, .58f)
+    val knob by load(R.drawable.armor_knob_body, .67f); val knobCyan by load(R.drawable.armor_knob_line_cyan, .67f); val knobOrange by load(R.drawable.armor_knob_line_orange, .67f)
+    val capCyan by load(R.drawable.armor_slider_cap_cyan, .54f); val capOrange by load(R.drawable.armor_slider_cap_orange, .54f)
+    val wideCyan by load(R.drawable.armor_slider_cap_wide_cyan, .42f); val wideOrange by load(R.drawable.armor_slider_cap_wide_orange, .42f)
+    val switchOn by load(R.drawable.armor_switch_on, .74f); val switchOff by load(R.drawable.armor_switch_off, .74f)
+    val rimButton by rim(R.drawable.armor_rim_button, 62f, 62f, 22f); val rimWindow by rim(R.drawable.armor_rim_window, 90f, 90f, 22f); val rimScreen by rim(R.drawable.armor_rim_screen, 70f, 70f, 16f)
+    val rimSlot by rim(R.drawable.armor_rim_slot, 46f, 60f, 18f); val rimSlotWide by rim(R.drawable.armor_rim_slot_wide, 60f, 40f, 18f)
+    val rimSquare by rim(R.drawable.armor_rim_square, 62f, 62f, 22f); val rimSwitch by rim(R.drawable.armor_rim_switch, 69f, 69f, 22f)
+    val rimRound by rim(R.drawable.armor_rim_round, 0f, 0f, 22f); val rimRoundSmall by rim(R.drawable.armor_rim_round_small, 0f, 0f, 18f)
+    val panel by load(R.drawable.armor_panel, 1f)
+
+    /** Until every part is there. Not on the drawing thread. */
+    fun ready() = apply { waiting.forEach { it.value } }
 
     companion object {
         /** Pictures in the graphics chip's own memory: drawn faster, and not kept twice. Off when drawing without one. */
         var chip = true
         private fun keep(b: Bitmap): Bitmap = if (chip) b.copy(Bitmap.Config.HARDWARE, false)?.also { b.recycle() } ?: b else b
         /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
-        fun part(r: Resources, id: Int, k: Float, unit: Float): Part {
+        fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(keep(b).asImageBitmap(), size) }
+        internal var note = "" // where the time of the frame went
+        private fun read(r: Resources, id: Int, k: Float, unit: Float): Pair<Bitmap, Float> {
             val o = BitmapFactory.Options()
             val want = min(1f, unit) // the art is stored as a 1440 wide phone shows it
             o.inSampleSize = if (want < .5f) 2 else 1
             o.inScaled = true; o.inDensity = 10_000; o.inTargetDensity = (10_000 * min(1f, want * o.inSampleSize)).roundToInt()
-            val b = BitmapFactory.decodeResource(r, id, o)
-            return Part(keep(b).asImageBitmap(), k * want)
+            return BitmapFactory.decodeResource(r, id, o) to k * want
+        }
+        private var early: Pair<Float, Future<Pair<Bitmap, Float>>>? = null
+        /** The frame is the biggest picture. Reading it can start with the app, before the screen has a size, when the guess is right. */
+        fun begin(r: Resources) {
+            val m = r.displayMetrics; val unit = min(min(m.widthPixels, m.heightPixels).toFloat(), 480 * m.densityDpi / 160f) / 1440
+            synchronized(this) { early = unit to Readers.submit(Callable { read(r, R.drawable.armor_frame, 1f, unit) }) }
         }
         /** The frame for this screen, as four pictures around an empty middle. */
         fun frame(r: Resources, f: Fit): FrameArt {
-            val art = part(r, R.drawable.armor_frame, 1f, f.unit).let { it.image.asAndroidBitmap() to it.k }
-            val whole = if (chip) art.first.copy(Bitmap.Config.ARGB_8888, false).also { art.first.recycle() } else art.first
+            val begun = synchronized(this) { early.also { early = null } }
+            val art = if (begun?.first == f.unit) begun.second.get() else read(r, R.drawable.armor_frame, 1f, f.unit)
+            val whole = art.first; val t0 = SystemClock.elapsedRealtime(); var chipMs = 0L
             fun cut(x: Int, y: Int, w: Int, h: Int): ImageBitmap {
                 val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(b)
@@ -85,11 +113,12 @@ class Armor(val unit: Float, private val load: (Int, Float) -> Part) {
                     c.drawBitmap(whole, android.graphics.Rect((sx.first * k).roundToInt(), (sy.first * k).roundToInt(), min(whole.width, (sx.second * k).roundToInt()), min(whole.height, (sy.second * k).roundToInt())),
                         android.graphics.Rect(dx.first - x, dy.first - y, dx.second - x, dy.second - y), paint)
                 }
-                return keep(b).asImageBitmap()
+                val t = SystemClock.elapsedRealtime()
+                return keep(b).asImageBitmap().also { chipMs += SystemClock.elapsedRealtime() - t }
             }
             val side = f.px(230); val top = f.px(345); val low = f.px(300)
             val middle = f.height - top - low
-            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle() }
+            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle(); note = "cut ${SystemClock.elapsedRealtime() - t0 - chipMs}, to the chip $chipMs" }
         }
     }
 }
@@ -145,6 +174,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
         val got by produceState(if (now) load(res, fit, part) else null, fit) { value?.let { if (it.fit == fit) return@produceState }; value = withContext(Dispatchers.IO) { load(res, fit, part) } }
         val a = got ?: return@BoxWithConstraints
         Canvas(Modifier.fillMaxSize()) {
+            if (!drawnOnce) { drawnOnce = true; Log.i("HEM", "start: first drawn ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the app") }
             val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())
             drawRect(Plate, o + Offset(f.side.toFloat(), f.topHeight.toFloat()), Size((f.fit.width - 2 * f.side).toFloat(), f.middle.toFloat()))
             drawImage(f.top, o)
@@ -162,9 +192,17 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
     }
 }
 private val Plate = Color(0xFF02070A)
-private fun load(r: Resources, f: Fit, unit: Float) = Loaded(f, Armor(unit) { id, k -> Armor.part(r, id, k, unit) }, Armor.frame(r, f))
+private var drawnOnce = false
+private fun load(r: Resources, f: Fit, unit: Float) = Armor(unit) { id, k -> Armor.part(r, id, k, unit) }.let { parts ->
+    val from = SystemClock.elapsedRealtime(); val born = Process.getStartElapsedRealtime()
+    val frame = Armor.frame(r, f); val framed = SystemClock.elapsedRealtime()
+    Loaded(f, parts.ready(), frame).also { Log.i("HEM", "start: art begun ${from - born} ms after the app, frame took ${framed - from} ms (${Armor.note}), all of it ${SystemClock.elapsedRealtime() - from} ms") }
+}
 
 // ---- drawing
+/** Keeps the finished picture of a part, so a frame only copies it. Drawn again when the part itself changes. Nothing may stick out of its box. */
+fun Modifier.kept() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+
 fun DrawScope.whole(p: Part, to: Rect, filter: ColorFilter? = null, alpha: Float = 1f) =
     drawImage(p.image, dstOffset = IntOffset(to.left.roundToInt(), to.top.roundToInt()), dstSize = IntSize(to.width.roundToInt(), to.height.roundToInt()), alpha = alpha, colorFilter = filter)
 
@@ -198,23 +236,26 @@ fun DrawScope.key(a: Armor, p: Part, unit: Float, down: Boolean) {
     rim(r, Rect(Offset.Zero, size), unit)
 }
 
-/** Dark glass in a metal rim. What is inside may scroll; the light on the glass does not. */
+/** The light that falls on glass, `e` pixels in from the edge. */
+private fun DrawScope.light(e: Float, unit: Float) {
+    val w = size.width - 2 * e; val h = size.height - 2 * e
+    val p = Path().apply { moveTo(e, e + 30 * unit); lineTo(e + 30 * unit, e); lineTo(e + w * .5f, e); lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); lineTo(e + 30 * unit, e + h); lineTo(e, e + h - 30 * unit); close() }
+    drawPath(p, Brush.verticalGradient(listOf(Color.White.copy(alpha = .085f), Color.White.copy(alpha = .02f)), e, e + h))
+}
+
+/** Dark glass in a metal rim. What is inside may scroll; the light on the glass does not. `over`: the light also falls over what is inside, for pictures. */
 @Composable
-fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow, round: Int = 46, content: @Composable BoxScope.() -> Unit) {
+fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow, round: Int = 46, over: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val unit = LocalUnit.current
     val s = LocalGlass.current
     val m = (rim.margin - 4).roundToInt().u
     Box(modifier) {
         CompositionLocalProvider(LocalSkin provides s) {
-            Box(Modifier.matchParentSize().padding(m).clip(RoundedCornerShape(round.u)).background(Brush.verticalGradient(listOf(if (s.light) s.panel else Color(0xFF0C1016), s.well))))
+            Box(Modifier.matchParentSize().padding(m).kept().clip(RoundedCornerShape(round.u)).background(Brush.verticalGradient(listOf(if (s.light) s.panel else Color(0xFF0C1016), s.well))).drawBehind { if (!over) light(4 * unit, unit) })
             Box(Modifier.padding(m).clip(RoundedCornerShape(round.u)), content = content)
         }
-        val shine = remember { Path() }
         Canvas(Modifier.matchParentSize()) {
-            val e = rim.margin * unit
-            val w = size.width - 2 * e; val h = size.height - 2 * e
-            shine.rewind(); shine.moveTo(e, e + 30 * unit); shine.lineTo(e + 30 * unit, e); shine.lineTo(e + w * .5f, e); shine.lineTo(e + max(w * .02f, w * .5f - h * .56f), e + h); shine.lineTo(e + 30 * unit, e + h); shine.lineTo(e, e + h - 30 * unit); shine.close()
-            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = .085f), Color.White.copy(alpha = .02f)), e, e + h))
+            if (over) light(rim.margin * unit, unit)
             rim(rim, Rect(Offset.Zero, size), unit)
         }
     }
@@ -224,11 +265,14 @@ fun Glass(modifier: Modifier = Modifier, rim: Rim = LocalArmor.current.rimWindow
 @Composable
 fun Panel(modifier: Modifier = Modifier, plain: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val a = LocalArmor.current; val unit = LocalUnit.current
-    Box(modifier.drawBehind {
+    Box(modifier) {
+        Canvas(Modifier.matchParentSize().kept()) {
         val p = a.panel
         if (plain || size.width < 900 * unit || size.height < 360 * unit) { drawRect(Plate, Offset(16 * unit, 16 * unit), Size(size.width - 32 * unit, size.height - 32 * unit)); rim(a.rimScreen, Rect(Offset.Zero, size), unit) }
         else nine(p, Rect(Offset.Zero, size), 365 * p.k, 145 * p.k, 365 * unit, 145 * unit, sLow = 200 * p.k, dLow = 200 * unit)
-    }, content = content)
+        }
+        content()
+    }
 }
 
 /** The metal switch. It swings over in a moment. */
@@ -236,7 +280,7 @@ fun Panel(modifier: Modifier = Modifier, plain: Boolean = false, content: @Compo
 fun SwitchArt(on: Boolean, modifier: Modifier = Modifier) {
     val a = LocalArmor.current; val unit = LocalUnit.current
     val t by animateFloatAsState(if (on) 1f else 0f, tween(90), label = "switch")
-    Canvas(modifier.size(258.u, 186.u)) {
+    Canvas(modifier.size(258.u, 186.u).kept()) {
         rim(a.rimSwitch, Rect(0f, size.height - 143 * unit, 255 * unit, size.height - 4 * unit).translate(1 * unit, 0f), unit)
         val k = .723f * unit
         fun at(p: Part, slide: Float, alpha: Float) = whole(p, Rect(Offset(5 * unit + slide * 10 * unit, size.height - 2 * unit - 249 * k), Size(p.image.width / p.k * k, 249 * k)), alpha = alpha)

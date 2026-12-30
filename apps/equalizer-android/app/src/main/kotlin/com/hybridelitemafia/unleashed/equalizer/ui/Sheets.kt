@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +26,11 @@ class Choice(val title: String, val detail: String = "", val on: Boolean? = null
 sealed class Over {
     class Menu(val title: String, val detail: String = "", val choices: List<Choice>) : Over()
     class Ask(val title: String, val start: String = "", val number: Boolean = false, val ok: String = "Save", val second: String? = null, val secondStart: String = "", val done: (String, String) -> Unit) : Over()
-    class Facts(val title: String, val facts: () -> List<Pair<String, String>>) : Over()
+    /** Pick any color. done(null) means back to our own. */
+    class Paint(val title: String, val start: Color, val standard: Color, val done: (Color?) -> Unit) : Over()
+    /** Anything else in a pop-up. */
+    class Own(val title: String, val body: @Composable ColumnScope.(close: () -> Unit) -> Unit) : Over()
+    class Facts(val title: String, val buttons: List<Pair<String, () -> Unit>> = emptyList(), val facts: () -> List<Pair<String, String>>) : Over()
 }
 
 @Composable
@@ -68,9 +73,30 @@ fun Overlay(o: Over, close: () -> Unit) {
                         Push(o.ok, done, Modifier.weight(1f), Look.Filled)
                     }
                 }
+                is Over.Own -> { Head(o.title, ""); o.body(this, close) }
+                is Over.Paint -> {
+                    Head(o.title, "")
+                    fun parts(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
+                    var hsv by remember(o) { mutableStateOf(parts(o.start)) }
+                    fun set(i: Int, v: Float) { hsv = hsv.copyOf().also { it[i] = v } }
+                    val c = Color.hsv(hsv[0].coerceIn(0f, 360f), hsv[1], hsv[2])
+                    Glass(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Box(Modifier.fillMaxWidth().height(44.dp).background(c, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).semantics { contentDescription = "This color" })
+                        Txt("Color", body(13, s.soft), Modifier.padding(top = 10.dp))
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 85.u).height(8.dp).background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) })))
+                        Slide("Color", hsv[0] / 360, { set(0, it * 360) }, Modifier.fillMaxWidth(), tint = c)
+                        Txt("Strength", body(13, s.soft)); Slide("Strength", hsv[1], { set(1, it) }, Modifier.fillMaxWidth(), tint = c)
+                        // Not all the way down: a black band could not be seen.
+                        Txt("Brightness", body(13, s.soft)); Slide("Brightness", (hsv[2] - .35f) / .65f, { set(2, .35f + it * .65f) }, Modifier.fillMaxWidth(), tint = c)
+                    } }
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Push("Standard", { close(); o.done(null) }, Modifier.weight(1f))
+                        Push("Use it", { close(); o.done(c) }, Modifier.weight(1f), Look.Filled)
+                    }
+                }
                 is Over.Facts -> {
                     Head(o.title, "")
-                    Glass(Modifier.fillMaxWidth()) { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    Glass(Modifier.fillMaxWidth().weight(1f, false)) { LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(o.facts()) { (k, v) ->
                             val s = LocalSkin.current
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -79,6 +105,9 @@ fun Overlay(o: Over, close: () -> Unit) {
                             }
                         }
                     } }
+                    if (o.buttons.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        o.buttons.forEachIndexed { i, (name, act) -> Push(name, { close(); act() }, Modifier.weight(1f), if (i == o.buttons.lastIndex) Look.Filled else Look.Plain) }
+                    }
                 }
             }
         }
@@ -93,13 +122,13 @@ private fun Head(title: String, detail: String) = Column(Modifier.padding(start 
 }
 
 @Composable
-fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier, lines: Int = 1) {
+fun Field(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, number: Boolean = false, focus: Boolean = false, done: (() -> Unit)? = null, modifier: Modifier = Modifier, lines: Int = 1, hint: String = "") {
     val s = LocalGlass.current
     val f = remember { FocusRequester() }
     BasicTextField(value, onChange, modifier.fillMaxWidth().focusRequester(f).semantics { contentDescription = label }, textStyle = body(17, s.text), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(s.warm),
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (lines > 1) ImeAction.Default else if (done != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = if (done != null) KeyboardActions(onDone = { done() }) else KeyboardActions.Default,
-        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { if (value.text.isEmpty()) Txt(label, body(15, s.soft)); inner() } } })
+        decorationBox = { inner -> Glass(Modifier.fillMaxWidth(), LocalArmor.current.rimScreen, 40) { Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = if (lines > 1) 12.dp else 0.dp), Alignment.CenterStart) { if (value.text.isEmpty()) Txt(hint.ifEmpty { label }, body(17, s.soft), Modifier.clearAndSetSemantics {}); inner() } } })
     if (focus) LaunchedEffect(Unit) { f.requestFocus() }
 }
 
@@ -113,7 +142,12 @@ fun Page(title: String, back: () -> Unit, tab: Tab, act: EqActions, top: @Compos
     Plate(tab, act::tab) {
         TitleRow(title, back = back)
         top()
-        Glass(Modifier.weight(1f).fillMaxWidth()) { Column(Modifier.fillMaxSize(), content = content) }
+        // Whoever scrolls has stopped typing.
+        val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val quiet = remember(keys) { object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset { if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) keys?.hide(); return Offset.Zero }
+        } }
+        Glass(Modifier.weight(1f).fillMaxWidth().nestedScroll(quiet)) { Column(Modifier.fillMaxSize(), content = content) }
     }
 
 @Composable

@@ -36,6 +36,7 @@ android {
     }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     lint { abortOnError = true }
+    packaging { dex { useLegacyPackaging = false } } // our code lies in the app file unpacked, so the phone can read it in place
 }
 
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }

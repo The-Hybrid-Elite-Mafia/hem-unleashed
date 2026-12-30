@@ -1,0 +1,3 @@
+# What Android should turn into fast code ahead of time: all of our own screens and the bridge to the engine.
+HSPLcom/hybridelitemafia/unleashed/equalizer/**;->**(**)**
+Lcom/hybridelitemafia/unleashed/equalizer/**;
