@@ -1,0 +1,8 @@
+# The graphics library of the test machine was not built for this check.
+called_from_lib:libgallium
+race:libgallium
+race:libEGL_mesa
+mutex:libgallium
+deadlock:libLLVM
+deadlock:libEGL_mesa
+deadlock:libgallium
