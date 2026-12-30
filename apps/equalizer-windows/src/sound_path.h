@@ -4,6 +4,7 @@
 #include <atomic>
 #include <string>
 #include <thread>
+#include <utility>
 #include "drift.h"
 #include "hem/dsp/engine.h"
 
@@ -23,6 +24,7 @@ public:
     int skips() const { return drift_.skips(); }
     int gaps() const { return gaps_.load(); }        // times Windows itself said it lost sound from the cable
     double waitMs() const { return drift_.waitingFrames() / inRate_ * 1000 + (engine_.latencyFrames() + outFrames_) / outRate_ * 1000; }
+    std::pair<double, double> longestMs() { return {drift_.longestIn() * 1000, drift_.longestOut() * 1000}; }
     double outStepMs() const { return outFrames_ / outRate_ * 1000; }
     double inStepMs() const { return inFrames_ / inRate_ * 1000; }
 private:

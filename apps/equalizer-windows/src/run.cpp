@@ -34,7 +34,7 @@ int guard(unsigned long pid) {
     return ok ? 0 : 1;
 }
 
-int run(const dsp::Settings& s, bool exit, const std::function<void(const SoundPath&)>& report) {
+int run(const dsp::Settings& s, bool exit, const std::function<void(SoundPath&)>& report) {
     HANDLE one = CreateMutexW(nullptr, FALSE, kRunning);
     const DWORD w = WaitForSingleObject(one, 3000);
     if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) { std::puts("already running"); return 2; }

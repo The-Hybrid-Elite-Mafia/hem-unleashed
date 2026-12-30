@@ -41,12 +41,12 @@ static Open open(const std::wstring& id, DWORD how = 0) {
 struct Heard { std::vector<float> x; std::vector<double> at; double rate = 0; int lost = 0; };  // at: when each sample was caught
 
 // Plays wave(sample number, rate) like any music program would, and records what Windows hands to the stand-in speakers.
-static Heard listen(const std::wstring& playId, const std::wstring& recId, double seconds, const std::function<float(long, double)>& wave, const std::function<void(long, int, double)>& handed = {}) {
+static Heard listen(const std::wstring& playId, const std::wstring& recId, double seconds, const std::function<float(long, double)>& wave, const std::function<void(long, int, double)>& handed = {}, DWORD how = AUDCLNT_STREAMFLAGS_LOOPBACK) {
     Heard h; bool stop = false; HANDLE set = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::thread rec([&] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED); { Open o = open(recId, AUDCLNT_STREAMFLAGS_LOOPBACK); ComPtr<IAudioCaptureClient> c; must(o.c->GetService(IID_PPV_ARGS(&c)), "capture"); h.rate = o.rate; h.x.reserve(size_t(o.rate * (seconds + 3))); h.at.reserve(h.x.capacity()); must(o.c->Start(), "start"); SetEvent(set); bool first = true;
-        while (!stop) { WaitForSingleObject(o.wake, 100); BYTE* p; UINT32 n; DWORD how; UINT64 q;
-            while (c->GetBuffer(&p, &n, &how, nullptr, &q) == S_OK) { if ((how & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && !first) ++h.lost; first = false; for (UINT32 i = 0; i < n; ++i) { h.x.push_back(how & AUDCLNT_BUFFERFLAGS_SILENT ? 0.f : ((float*)p)[i * o.ch]); h.at.push_back(q / 1e7 + i / o.rate); } c->ReleaseBuffer(n); } }
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED); { Open o = open(recId, how); ComPtr<IAudioCaptureClient> c; must(o.c->GetService(IID_PPV_ARGS(&c)), "capture"); h.rate = o.rate; h.x.reserve(size_t(o.rate * (seconds + 3))); h.at.reserve(h.x.capacity()); must(o.c->Start(), "start"); SetEvent(set); bool first = true;
+        while (!stop) { WaitForSingleObject(o.wake, 100); BYTE* p; UINT32 n; DWORD say; UINT64 q;
+            while (c->GetBuffer(&p, &n, &say, nullptr, &q) == S_OK) { if ((say & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && !first) ++h.lost; first = false; for (UINT32 i = 0; i < n; ++i) { h.x.push_back(say & AUDCLNT_BUFFERFLAGS_SILENT ? 0.f : ((float*)p)[i * o.ch]); h.at.push_back(q / 1e7 + i / o.rate); } c->ReleaseBuffer(n); } }
         o.c->Stop(); } CoUninitialize();
     });
     WaitForSingleObject(set, 5000); Sleep(200);
@@ -56,13 +56,13 @@ static Heard listen(const std::wstring& playId, const std::wstring& recId, doubl
     stop = true; rec.join(); return h;
 }
 struct Delay { double middle, low, high; int found; };
-static Delay delay(const std::wstring& play, const std::wstring& rec) {
+static Delay delay(const std::wstring& play, const std::wstring& rec, DWORD how = AUDCLNT_STREAMFLAGS_LOOPBACK) {
     // Clicks at uneven times, so they fall anywhere inside Windows' own steps.
     std::vector<long> clicks; std::vector<double> gave; double rate = 0;
     { long at = 24000; for (int i = 0; i < 40; ++i) { clicks.push_back(at); at += 14400 + (i * 7919) % 4801; } }
     gave.assign(clicks.size(), 0);
     auto h = listen(play, rec, (clicks.back() + 24000) / 48000. , [&](long n, double r) { rate = r; return std::binary_search(clicks.begin(), clicks.end(), n) ? .5f : 0.f; },
-        [&](long at, int n, double t) { for (size_t i = 0; i < clicks.size(); ++i) if (clicks[i] >= at && clicks[i] < at + n) gave[i] = t; });
+        [&](long at, int n, double t) { for (size_t i = 0; i < clicks.size(); ++i) if (clicks[i] >= at && clicks[i] < at + n) gave[i] = t; }, how);
     std::vector<double> d;
     for (size_t i = 0; i < clicks.size(); ++i) { if (gave[i] == 0) continue; double top = .02, when = -1; for (size_t k = 0; k < h.x.size(); ++k) if (h.at[k] > gave[i] - .002 && h.at[k] < gave[i] + .28 && std::fabs(h.x[k]) > top) { top = std::fabs(h.x[k]); when = h.at[k]; } if (when > 0) d.push_back((when - gave[i]) * 1000); }
     std::sort(d.begin(), d.end()); if (d.empty()) return {0, 0, 0, 0};
@@ -107,6 +107,7 @@ int wmain(int argc, wchar_t** argv) {
 
     std::puts("\n== delay");
     const auto plain = delay(speakers, exit); std::printf("straight to the speakers: %.1f ms (%.1f to %.1f, %d of 40 clicks)\n", plain.middle, plain.low, plain.high, plain.found);
+    { const auto c = delay(cable.id, cable.id); std::printf("into the cable alone:     %.1f ms (%.1f to %.1f, %d)\n", c.middle, c.low, c.high, c.found); const auto o = delay(cable.id, cableOut(), 0); std::printf("out of the cable's exit:  %.1f ms (%.1f to %.1f, %d)\n", o.middle, o.low, o.high, o.found); }
     auto a = begin(L"flat"); check(allAt(cable.id), "everything goes to the cable"); check(owing() && !onceLine().empty(), "the way back is written down");
     Sleep(1500);
     quit(a); alone(); a = begin(L"flat exit"); Sleep(1500);

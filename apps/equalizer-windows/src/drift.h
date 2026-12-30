@@ -34,7 +34,7 @@ public:
             }
             for (int t = 0; t < kTaps; ++t) table_[std::size_t(p) * kTaps + t] = float(row[t] / sum);
         }
-        head_ = 0; tail_ = 0; came_ = 0; lump_ = 0;
+        head_ = 0; tail_ = 0; came_ = 0; lump_ = 0; went_ = 0; gapIn_ = 0; gapOut_ = 0;
         frac_ = 0; mean_ = target; speed_ = 0; lean_ = 0; running_ = false; dry_ = 0; skipped_ = 0;
     }
 
@@ -48,6 +48,7 @@ public:
             ring_[at] = in ? in[i * channels] : 0.f;
             ring_[at + 1] = in ? in[i * channels + (channels > 1 ? 1 : 0)] : 0.f;
         }
+        if (const double was = came_.load(std::memory_order_relaxed); was > 0 && now - was > gapIn_.load(std::memory_order_relaxed)) gapIn_.store(now - was, std::memory_order_relaxed);
         came_.store(now, std::memory_order_relaxed);
         lump_.store(frames, std::memory_order_relaxed);
         head_.store(h + n, std::memory_order_release);
@@ -56,6 +57,8 @@ public:
     // Outgoing thread: fills `frames` stereo frames, with silence where there is nothing.
     void take(float* out, int frames, double now) noexcept {
         auto t = tail_.load(std::memory_order_relaxed);
+        if (went_ > 0 && now - went_ > gapOut_.load(std::memory_order_relaxed)) gapOut_.store(now - went_, std::memory_order_relaxed);
+        went_ = now;
         const auto end = head_.load(std::memory_order_acquire);
         // Sound comes in lumps. Counting what is already on its way gives a smooth number to steer by.
         const double coming = std::clamp((now - came_.load(std::memory_order_relaxed)) * inRate_, 0., double(lump_.load(std::memory_order_relaxed)));
@@ -79,6 +82,7 @@ public:
             if (t + kTaps > end) {
                 std::fill(out + i * 2, out + frames * 2, 0.f);
                 running_ = false; dry_.fetch_add(1, std::memory_order_relaxed);
+                target_ = std::min(target_ + inRate_ * .005, inRate_ * .08);  // this computer needs a longer wait; learn it once
                 break;
             }
             const double ph = frac_ * kPhases; const int p = int(ph); const float mix = float(ph - p);
@@ -99,6 +103,8 @@ public:
     // For the screen and the tests.
     int ranDry() const { return dry_.load(std::memory_order_relaxed); }
     int skips() const { return skipped_.load(std::memory_order_relaxed); }
+    double longestIn() { return gapIn_.exchange(0); }    // longest time between two arrivals since last asked, seconds
+    double longestOut() { return gapOut_.exchange(0); }
     double waitingFrames() const { return waiting_.load(std::memory_order_relaxed) + kTaps / 2.0; }
 
 private:
@@ -107,9 +113,10 @@ private:
     std::vector<float> ring_, table_;
     std::atomic<std::uint64_t> head_{0}, tail_{0};
     std::atomic<int> dry_{0}, skipped_{0};
-    std::atomic<double> waiting_{0}, came_{0};
+    std::atomic<double> waiting_{0}, came_{0}, gapIn_{0}, gapOut_{0};
     std::atomic<int> lump_{0};
     double ratio_ = 1, inRate_ = 48000, target_ = 0, frac_ = 0, mean_ = 0, speed_ = 0, lean_ = 0;
+    double went_ = 0;
     bool running_ = false;
 };
 

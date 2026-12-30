@@ -15,7 +15,8 @@ int wmain(int n, wchar_t** a) {
     if (what != L"run") { std::puts("run, give-back or guard"); return 1; }
     hem::dsp::Settings s;
     if (n > 2 && std::wstring(a[2]) == L"curve") { s.preampDb = -6; s.graphicGain[1] = 6; s.graphicGain[5] = -6; s.graphicGain[8] = 4; }
-    return hem::win::run(s, n > 3 && std::wstring(a[3]) == L"exit", [](const hem::win::SoundPath& p) {
-        std::printf("own wait %.1f ms, steps in %.1f out %.1f ms, ran dry %d, skipped %d, lost by Windows %d\n", p.waitMs(), p.inStepMs(), p.outStepMs(), p.ranDry(), p.skips(), p.gaps()); std::fflush(stdout);
+    return hem::win::run(s, n > 3 && std::wstring(a[3]) == L"exit", [](hem::win::SoundPath& p) {
+        const auto [in, out] = p.longestMs();
+        std::printf("own wait %.1f ms, steps in %.1f out %.1f ms, longest between %.1f and %.1f, ran dry %d, skipped %d, lost by Windows %d\n", p.waitMs(), p.inStepMs(), p.outStepMs(), in, out, p.ranDry(), p.skips(), p.gaps()); std::fflush(stdout);
     });
 }
