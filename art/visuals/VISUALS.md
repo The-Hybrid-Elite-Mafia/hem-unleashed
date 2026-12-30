@@ -8,7 +8,7 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 |---|---|
 | `looks/*.frag` | 41 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 366 versions: a look, a number and nine settings |
+| `show.json` | 367 versions: a look, a number and nine settings |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -53,6 +53,9 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 - Each version was run over a few seconds of one loud song: at most 6 light and dark swings of 10% in any second, over the whole picture and in 18 parts of it.
 - **Not checked: any real phone**, how fast they run there, battery and heat, and whole songs. The Windows app needs OpenGL ES through ANGLE, or the same text under desktop OpenGL 4.3 or newer; neither was tried.
 - If one is broken or crawls on his phone even at the smallest size, leave it out of the show, tell him which one, and write it in REQUESTS.
+
+## His own truck
+`big-rig-7` is the one the owner saved himself: the red truck, all nine settings plain. It is his second favorite. Show it as "My Big Rig 1", and let it start out already liked.
 
 ## Own files
 The try-out page also saves single visuals ending in `.hemviz` or `.hemviz.zip`: a zip with `visual.frag`, `info.json`, `thumb.png` and maybe `image.png`. Same inputs, no `K_` settings. `Painter` draws those as they are. Opening them can come after the show works.
