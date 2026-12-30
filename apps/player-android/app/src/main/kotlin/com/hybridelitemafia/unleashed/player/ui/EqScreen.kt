@@ -37,6 +37,8 @@ data class EqState(
     /** What is playing now, 0 to 1, spread the same way. */
     val spectrum: FloatArray = FloatArray(0),
     val limiter: Boolean = true, val limiting: Boolean = false, val output: String = "",
+    /** The list of headphones is in and can be searched. */
+    val headphones: Boolean = true,
 )
 
 interface EqActions {
@@ -45,6 +47,7 @@ interface EqActions {
     fun slider(i: Int, db: Float) {}
     fun preamp(db: Float) {}
     fun presets() {}
+    fun headphones() {}
     fun save() {}
     fun limiter() {}
     fun menu() {}
@@ -69,7 +72,10 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
                 Row(Modifier.fillMaxSize().padding(horizontal = 36.u), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(18.u).background(if (e.on) s.good else s.idle, CircleShape))
                     Txt(if (e.on) "Player EQ on" else "Player EQ off", body(14, LocalSkin.current.text, FontWeight.Bold), Modifier.padding(horizontal = 26.u))
-                    Box(Modifier.weight(1f), Alignment.CenterEnd) { Txt(e.output, body(12, LocalSkin.current.soft, FontWeight.Medium)) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        Txt(e.output, body(12, LocalSkin.current.soft, FontWeight.Medium))
+                        if (e.preset.isNotEmpty()) Txt(e.preset + if (e.changed) " *" else "", body(11, s.warm, FontWeight.SemiBold))
+                    }
                 }
             }
             Toggle(e.on, "Equalizer", act::power)
@@ -82,18 +88,19 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
             }
             if (p.hasVisuals) Push("Visuals", player::visuals, Modifier.weight(1f).height(maxOf(178.u, 48.dp)), if (p.visuals) Look.Chosen else Look.Plain, size = 15)
         }
+        if (e.page == EqPage.Eq && !wide) Sounds(e, act)
         if (e.page != EqPage.Eq) Box(Modifier.weight(1f)) { other(e.page) }
         else if (wide) Row(Modifier.weight(1f)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else 200.u), visual = visual); keys?.invoke(); Low(e, act, false) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else 200.u), visual = visual); keys?.invoke(); Spacer(Modifier.height(10.u)); Sounds(e, act); Low(e, act, false) }
             if (e.parametric) Bands(e, act, Modifier.weight(1.2f).fillMaxHeight()) else Sliders(e, act, Modifier.weight(1.2f).fillMaxHeight())
         } else BoxWithConstraints(Modifier.weight(1f)) {
             val tall = visual != null && e.parametric // the knobs of free bands need their full height, so there the page scrolls
             val tight = !tall && e.parametric && maxHeight < 1620.u // a lower curve leaves the knobs their numbers
-            val short = tall || maxHeight < if (visual != null) 1390.u else if (e.parametric) 1500.u else 1050.u
+            val short = tall || maxHeight < if (visual != null) 1390.u else if (e.parametric) 1480.u else 960.u
             Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
                 Panel(if (short) Modifier.fillMaxWidth().height(if (tall) 1660.u else if (visual != null) 1180.u else if (e.parametric) maxOf(1040.u, 350.dp) else 860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
                     Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
-                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else if (tight) 150.u else 240.u), visual = visual)
+                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else if (tight) 130.u else 240.u), visual = visual)
                         keys?.invoke()
                         if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
                     }
@@ -104,24 +111,31 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
     }
 }
 
+/** Whole sounds to pick from: always in sight, whatever else is on the page. */
+@Composable
+private fun Sounds(e: EqState, act: EqActions) = Row(Modifier.fillMaxWidth().padding(bottom = 10.u), Arrangement.spacedBy(8.u)) {
+    val h = Modifier.height(maxOf(160.u, 48.dp))
+    Push("Presets", act::presets, h.weight(1f))
+    if (e.headphones) Push("Headphones", act::headphones, h.weight(1.2f))
+    Push("Save", act::save, h.weight(.8f))
+}
+
 @Composable
 private fun Low(e: EqState, act: EqActions, more: Boolean) = Column(Modifier.padding(horizontal = 22.u, vertical = 22.u)) {
     val s = LocalSkin.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Slide("Preamp", (e.preamp + 24) / 48, { act.preamp(it * 48 - 24) }, Modifier.fillMaxWidth(), .5f, DarkSkin.warm)
-            Row(Modifier.fillMaxWidth().clickable { act.typeValue(-1, "Preamp") }.padding(horizontal = 24.u).padding(bottom = 6.u)) {
-                Txt("Preamp", body(13, s.soft, FontWeight.Medium), Modifier.weight(1f))
-                Txt("${signed(e.preamp, 1)} dB", body(14, s.text, FontWeight.Bold))
-            }
         }
         if (more) RoundKey(Icons.more, "Equalizer menu", act::menu, Modifier.padding(start = 14.u))
     }
-    Row(Modifier.padding(top = 4.u), horizontalArrangement = Arrangement.spacedBy(8.u)) {
-        val h = Modifier.height(maxOf(170.u, 48.dp))
-        Push(e.preset + if (e.changed) " *" else "", act::presets, h.weight(1.7f))
-        if (e.parametric) Push("Add band", act::addBand, h.weight(1.2f), Look.Filled)
-        Push("Save", act::save, h.weight(1f))
+    Row(Modifier.padding(top = 4.u), Arrangement.spacedBy(8.u), Alignment.CenterVertically) {
+        val h = Modifier.height(maxOf(150.u, 48.dp))
+        Column(Modifier.weight(1.2f).clickable(onClickLabel = "Type a number") { act.typeValue(-1, "Preamp") }.padding(start = 24.u)) {
+            Txt("Preamp", body(12, s.soft, FontWeight.Medium))
+            Txt("${signed(e.preamp, 1)} dB", body(14, s.text, FontWeight.Bold))
+        }
+        if (e.parametric) Push("Add band", act::addBand, h.weight(1.3f), Look.Filled)
         Push("Limit", act::limiter, h.weight(1f).semantics { stateDescription = if (!e.limiter) "Off" else if (e.limiting) "Limiting now" else "On" },
             if (e.limiter && e.limiting) Look.Alarm else if (e.limiter) Look.Chosen else Look.Plain, DarkSkin.warm)
     }

@@ -98,7 +98,7 @@ class Screens(val host: MainActivity) {
     fun forgetLooked() = keep("find.last", "")
     /** After a backup came back. */
     fun forgetKept() { kept.clear(); eq.forgetColors(); Visuals.reread() }
-    val eq = EqModel(host) { over = it }
+    val eq = EqModel(host, { go(Place.Phones) }) { over = it }
     val here get() = trail.last()
 
     fun go(p: Place) { picking = false; picked = emptySet(); trail.remove(p); trail.add(p) }
@@ -737,9 +737,11 @@ private fun PhonesPlace(x: Screens, open: () -> Unit) {
 private fun ColumnScope.PhonesList(x: Screens, q: String) {
     val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val s = LocalSkin.current
-    val found by produceState<List<Core.Phone>?>(null, q) { value = null; delay(100); value = if (q.isEmpty()) emptyList() else Core.io { Core.phones(Do.PhonesFind, q) } }
+    val name = Core.device.name; val known = Core.device.kind.let { it == 0 || it == 2 || it == 3 } // what is connected comes first, before a word is typed
+    val found by produceState<List<Core.Phone>?>(null, q, name) { value = null; delay(100); value = Core.io { if (q.isNotEmpty()) Core.phones(Do.PhonesFind, q) else if (known) Core.phones(Do.PhonesSuggest, name) else emptyList() } }
     LazyColumn(Modifier.weight(1f)) {
         if (q.isEmpty()) item { BasicTextBlock("Type the maker and model of your headphones. The correction evens out their sound, and becomes one of your own presets, so you can change it.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+        if (q.isEmpty() && found?.isNotEmpty() == true) item { Txt("Connected now: $name", body(14, s.accent, FontWeight.SemiBold), Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
         items(found ?: emptyList(), key = { it.index }) { p -> MenuRow(p.name, "Measured by ${p.source}, ${p.rig}") {
             keys?.hide() // so that the buttons at the bottom are back
             val d = Core.device

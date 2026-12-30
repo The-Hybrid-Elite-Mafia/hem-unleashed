@@ -489,7 +489,7 @@ class RealAppTest {
         tap("EQ"); rule.onAllNodesWithText("Save").onFirst().fetchSemanticsNode()
         rule.runOnUiThread { Native.ask(Do.LoadPreset, Pack().s(Native.ask(Do.Presets).let { it.i(); it.list { s() } }.first())) }
         val names = Native.ask(Do.Presets).let { it.i(); it.list { s() } }; until("the preset's name") { rule.onAllNodesWithText(names.first(), substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodes(hasText(names.first(), substring = true) and hasClickAction()).onFirst().performClick()
+        tap("Presets")
         sees(names[2]); rule.mainClock.advanceTimeBy(500); Thread.sleep(500); shot("24-presets")
         val wanted = names.drop(1).first { n -> names.count { it.contains(n, true) } == 1 } // a name that is not a part of another one
         rule.onNode(hasSetTextAction()).performTextReplacement(wanted); hideKeys()
@@ -522,7 +522,7 @@ class RealAppTest {
         assertTrue("headphones: ${Core.phones}", (Core.phones ?: 0) > 5000)
         val hd = Core.phones(Do.PhonesFind, "hd 600")
         assertTrue(hd.isNotEmpty() && hd[0].name.contains("600"))
-        tap("Menu"); tap("Headphone corrections")
+        tap("EQ"); tap("Headphones"); sees("Headphone corrections")
         rule.onNode(hasSetTextAction()).performTextInput("hd 600")
         Native.ask(Do.Turn, Pack().i(K.Parametric.ordinal).d(1.0).i(0)) // free bands, as when it is tied to a headphone
         sees(hd[0].name); shot("8-headphones"); tap(hd[0].name); tap("Use it now")

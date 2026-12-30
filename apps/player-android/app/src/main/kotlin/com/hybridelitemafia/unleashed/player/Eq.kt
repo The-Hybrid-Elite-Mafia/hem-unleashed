@@ -36,7 +36,7 @@ class Tone(u: Unpack) {
     fun on(k: K) = v[k.ordinal] != 0.0
 }
 
-class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) : EqActions {
+class EqModel(private val host: MainActivity, private val phones: () -> Unit, private val show: (Over) -> Unit) : EqActions {
     var tone by mutableStateOf<Tone?>(null); private set
     var page by mutableStateOf(EqPage.Eq)
     var curve by mutableStateOf(FloatArray(0)); private set
@@ -80,7 +80,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
         val t = tone ?: return EqState()
         return EqState(t.on(K.Power), page, t.on(K.Parametric), t.sliders.map { it.first }, t.sliders.map { it.second.toFloat() },
             t.bands.mapIndexed { i, b -> BandView(Shapes[b[0].toInt()], Sides[b[1].toInt()], b[3], b[4].toFloat(), b[5].toFloat(), color(i), b[2] != 0.0, i in locked, b[0].toInt() in 3..5) },
-            t[K.Preamp].toFloat(), t.preset.ifEmpty { "Presets" }, t.changed, curve, bars, t.on(K.Limiter), limiting, Core.device.name)
+            t[K.Preamp].toFloat(), t.preset, t.changed, curve, bars, t.on(K.Limiter), limiting, Core.device.name, Core.phones != null)
     }
 
     override fun power(on: Boolean) = turn(K.Power, if (on) 1.0 else 0.0)
@@ -125,6 +125,7 @@ class EqModel(private val host: MainActivity, private val show: (Over) -> Unit) 
         }))
     }
 
+    override fun headphones() = phones()
     override fun presets() {
         val u = Native.ask(Do.Presets)
         val builtIn = u.i()
