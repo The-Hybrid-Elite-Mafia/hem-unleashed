@@ -243,6 +243,35 @@ object Core {
     fun duck(level: Float) = tell(Do.Duck, Pack().d(level.toDouble()))
     fun save() = go { io { Native.ask(Do.Save) } }
 
+    // ---- closing for real
+    private var files = 0 // jobs that are changing files right now; main thread only
+    /** Around everything that writes to the listener's files: closing waits for it, so no file is ever left half done. */
+    suspend fun <T> writing(f: suspend () -> T): T { files++; try { return f() } finally { files-- } }
+    var closing by mutableStateOf(false); private set
+    /** Ends everything: the sound, the screens, the notification and the app itself. The place in the song is kept. */
+    fun quit(c: Context) {
+        if (closing) return
+        closing = true
+        val a = c.applicationContext
+        scope.launch {
+            try {
+                if (ready) {
+                    pause(); sleep(0, false)
+                    if (files > 0) message = "Closing as soon as your files are written"
+                    while (files > 0) delay(100)
+                    afterAll { }
+                    withTimeoutOrNull(3000) { while (Native.ask(Do.Now).let { Now(it, true) }.sounding) delay(50) } // it fades out first
+                    delay(250) // what is already on its way to the speaker
+                    withTimeoutOrNull(5000) { io { Native.ask(Do.ScanStop); Native.ask(Do.Save) } }
+                }
+            } catch (e: PlayerProblem) { android.util.Log.w("HEM", "closing", e) }
+            PlayerService.end()
+            a.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+            delay(500) // the screens and the service say goodbye
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
+
     // ---- lists. Call from a background thread (io).
     fun ids(l: ListRef): LongArray = Native.ask(Do.Ids, Pack().s(l.text())).longs()
     fun songs(ids: List<Long>): List<Song> = Native.ask(Do.Songs, Pack().ls(ids)).list {

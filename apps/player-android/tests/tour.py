@@ -137,6 +137,19 @@ subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-visuals.png", shell
 crashed()
 print("MEASURE finished build: visuals on the equalizer page, full screen and back, no crash")
 
+# Closing it for real: nothing of it is left running, and the next start has the same song and no complaint.
+tap("Menu"); tap("Close the player"); time.sleep(5)
+left = [adb("shell", "pidof", package).strip() for _ in range(3) if not time.sleep(1)]
+if all(left): sys.exit("tour: still running after closing: " + left[-1])
+time.sleep(5)
+if adb("shell", "pidof", package).strip() and adb("shell", "pidof", package).strip(): sys.exit("tour: came back by itself after closing")
+if f"pkg={package}" in adb("shell", "dumpsys", "notification", "--noredact").split("Notification List")[-1].split("mArchive")[0]: sys.exit("tour: the notification is still there after closing")
+adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
+wait("Library"); time.sleep(3); seen = words()
+if "The player closed by itself" in seen: sys.exit("tour: closing it counts as a crash")
+if "Loud test" not in seen: sys.exit(f"tour: the song is gone after closing: {sorted(seen)}")
+print("MEASURE finished build: closed from the menu, nothing left running, the song is still there")
+
 # When it does close by itself, the next start must say why.
 if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 31:
     adb("root"); time.sleep(3); adb("wait-for-device")

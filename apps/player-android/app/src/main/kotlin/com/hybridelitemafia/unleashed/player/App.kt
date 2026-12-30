@@ -564,6 +564,7 @@ private fun ColumnScope.FoundSettings(x: Screens, words: List<String>, chose: ()
 private fun ColumnScope.MenuList(x: Screens) {
     val pages = remember { Core.settings().map { it.page }.distinct() }
     LazyColumn(Modifier.weight(1f)) {
+        item { MenuRow("Close the player", "Stops the music and ends the app. Your place is kept", { Icon(Icons.close, DarkSkin.warm, 24.dp) }) { Core.quit(x.host) } }
         item { MenuRow("Music folders", "Where your songs are") { x.go(Place.Folders) } }
         item { MenuRow("Look", when (Core.get("skin")) { "light" -> "Light glass"; "phone" -> "Like the phone"; else -> "Dark glass" }) {
             val now = Core.get("skin").ifEmpty { "dark" }

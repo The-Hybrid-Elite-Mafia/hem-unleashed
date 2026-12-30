@@ -78,6 +78,7 @@ const std::vector<Option>& all() {
         {"note.two", "Lock screen and notification", "Second extra button", "", K::Choice, "1", {"None", "Close", "Like", "Dislike", "Repeat", "Shuffle", "Back 10 seconds", "Forward 10 seconds", "Previous album or folder", "Next album or folder"}, 0, 0, 1, "", W::Phone},
         {"note.cover", "Lock screen and notification", "Show the cover", "", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
         {"note.keep", "Lock screen and notification", "Stay ready while paused", "Keeps the notification, so the phone does not close the player", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
+        {"phone.swipe", "Lock screen and notification", "Swiping the player away closes it", "From the list of open apps, also while a song plays. Off: the music goes on", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"look.lock", "Lock screen and notification", "Player over the lock screen", "The whole app opens without unlocking the phone", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
         {"widget.style", "Widgets", "Colors", "For the player on your home screen", K::Choice, "0", {"Dark", "Light", "Like the phone"}, 0, 0, 1, "", W::Phone},
         {"widget.clear", "Widgets", "See-through", "", K::Number, "10", {}, 0, 100, 5, "%", W::Phone},

@@ -123,7 +123,8 @@ class PlayerService : MediaBrowserService() {
         told = id
     }
 
-    private fun close() { Core.pause(); foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); started = false; stopSelf() }
+    private fun close() = Core.quit(this)
+    private fun finish() { foreground = false; stopForeground(STOP_FOREGROUND_REMOVE); getSystemService(NotificationManager::class.java).cancel(1); started = false; stopSelf() }
     private fun extra(n: Int) { if (n == 1) close() else Core.extra(n) }
 
     // One button on a headphone wire does three things: count the presses, then act.
@@ -239,7 +240,8 @@ class PlayerService : MediaBrowserService() {
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
     }
 
-    override fun onTaskRemoved(i: Intent?) { if (!Core.now.sounding) { started = false; stopSelf() } }
+    /** Swiped away from the list of open apps. */
+    override fun onTaskRemoved(i: Intent?) { if (!Core.now.sounding || Core.on("phone.swipe")) Core.quit(this) }
     override fun onDestroy() {
         Core.watchers -= ::update
         running = null
@@ -295,8 +297,10 @@ class PlayerService : MediaBrowserService() {
         /** What a button outside the app does. */
         fun press(c: Context, what: String, n: Int = 0): PendingIntent = PendingIntent.getForegroundService(c, n,
             Intent(c, PlayerService::class.java).setAction(what).putExtra("n", n), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun end() { running?.finish() }
         /** Makes sure the service is there while music plays. */
         fun wake(c: Context) {
+            if (Core.closing) return
             if (running?.started == true) return
             try { c.startForegroundService(Intent(c, PlayerService::class.java)) }
             catch (_: IllegalStateException) { Core.pause() } // the phone does not allow a start from the background

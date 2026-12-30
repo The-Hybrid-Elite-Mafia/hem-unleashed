@@ -84,19 +84,19 @@ class MainActivity : ComponentActivity() {
     fun backup(what: Int) { parts = what; saveBackup.launch("HEM Unleashed ${java.time.LocalDate.now()}.hembackup") }
     fun restore(what: Int) { parts = what; openBackup.launch(arrayOf("*/*")) }
     fun writeBackup(to: Uri, what: Int = parts) = Core.go {
-        Core.message = Core.afterAll {
+        Core.message = Core.writing { Core.afterAll {
             val f = java.io.File(cacheDir, "out.hembackup").also { it.delete() } // the player never writes over a file
             try {
                 Native.ask(Do.Backup, Pack().s(f.path).i(what))
                 contentResolver.openOutputStream(to, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } }
                 "Backup saved"
             } catch (e: java.io.IOException) { "Could not save: ${e.message}" } finally { f.delete() }
-        }
+        } }
     }
     fun readBackup(from: Uri, what: Int = parts) = Core.go {
         val f = java.io.File(cacheDir, "in.hembackup")
         try {
-            val got = Core.afterAll { contentResolver.openInputStream(from)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; Native.ask(Do.Restore, Pack().s(f.path).i(what)).i() }
+            val got = Core.writing { Core.afterAll { contentResolver.openInputStream(from)!!.use { i -> f.outputStream().use { i.copyTo(it) } }; Native.ask(Do.Restore, Pack().s(f.path).i(what)).i() } }
             Core.reread()
             Core.message = "Your backup is back" + if (got and 64 != 0) ". From another phone? Then add your music folders again" else ""
         } catch (e: java.io.IOException) { Core.message = "Could not read it: ${e.message}" } finally { f.delete() }
@@ -138,11 +138,11 @@ class MainActivity : ComponentActivity() {
     fun writeTags(songs: List<Song>, fields: Map<Int, ByteArray>, done: () -> Unit) = Core.go {
         val to = allowed(songs, false) ?: return@go
         var bad = ""
-        for (s in songs) {
+        Core.writing { for (s in songs) {
             val p = Pack().s(to[s.id] ?: continue).s(s.name).i(fields.size)
             fields.forEach { (k, v) -> p.i(k).b(v) }
             try { Core.io { Native.ask(Do.WriteTags, p) } } catch (e: PlayerProblem) { bad = "${s.name}: ${e.message}" }
-        }
+        } }
         Core.message = bad.ifEmpty { "Saved in ${Core.songs(to.size)}" }
         if (11 in fields) Core.newCovers()
         done()
@@ -151,11 +151,11 @@ class MainActivity : ComponentActivity() {
     fun deleteFiles(songs: List<Song>) = Core.go {
         val to = allowed(songs, true) ?: return@go
         var n = 0
-        for (s in songs) {
+        Core.writing { for (s in songs) {
             val u = to[s.id] ?: continue
             val gone = Core.io { try { if (u.isEmpty()) true else if (u.startsWith("content:")) DocumentsContract.deleteDocument(contentResolver, Uri.parse(u)) else java.io.File(u).delete() } catch (_: Exception) { false } }
             if (gone) { n++; Core.io { Native.ask(Do.Forget, Pack().l(s.id)) } }
-        }
+        } }
         Core.changed()
         Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone refused the rest."
     }
@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun put(uri: Uri, b: ByteArray) = Core.go {
-        Core.message = Core.io { try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b) }; "Saved" } catch (e: java.io.IOException) { "Could not save: ${e.message}" } }
+        Core.message = Core.writing { Core.io { try { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(b) }; "Saved" } catch (e: java.io.IOException) { "Could not save: ${e.message}" } } }
     }
     fun pickList() = openList.launch(arrayOf("*/*"))
     fun savePresets(name: String) = Core.go {
