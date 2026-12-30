@@ -18,6 +18,7 @@ out/
 keystore.properties
 local.properties
 .gradle/
+.kotlin/
 .idea/
 .vscode/
 *.wav
