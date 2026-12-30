@@ -68,7 +68,7 @@ fun VisualsWindow(show: Show, height: Dp) = Column(Modifier.fillMaxWidth()) {
     }
     Row(Modifier.fillMaxWidth().padding(start = 6.u, end = 6.u, top = 6.u), Arrangement.spacedBy(10.u), Alignment.CenterVertically) {
         Votes(show, 103)
-        Txt(show.stage.playing?.name.orEmpty(), body(13, DarkSkin.soft, FontWeight.Medium).merge(centered), Modifier.weight(1f).semantics { contentDescription = "Name of the visual" })
+        Txt(show.stage.playing?.name.orEmpty(), body(13, DarkSkin.soft, FontWeight.Medium).merge(centered), Modifier.weight(1f).semantics { contentDescription = "Name of the visual" }, 2)
         RoundKey(Icons.full, "Full screen", { show.full(true) })
     }
     if (!show.hears) Row(Modifier.fillMaxWidth().padding(start = 20.u, end = 6.u, top = 6.u), verticalAlignment = Alignment.CenterVertically) {

@@ -118,7 +118,7 @@ fun Overlay(o: Over, close: () -> Unit) {
 private fun Head(title: String, detail: String) = Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)) {
     val s = LocalSkin.current
     Txt(title, body(18, s.text, FontWeight.Bold), lines = 2)
-    if (detail.isNotEmpty()) Txt(detail, body(13, s.soft), lines = 2)
+    if (detail.isNotEmpty()) Txt(detail, body(13, s.soft), lines = 6)
 }
 
 @Composable

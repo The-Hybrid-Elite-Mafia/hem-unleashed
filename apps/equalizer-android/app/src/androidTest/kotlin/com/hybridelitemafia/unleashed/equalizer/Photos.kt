@@ -29,12 +29,14 @@ class Photos {
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).build().also { it.write(x, 0, x.size); it.setLoopPoints(0, rate * 2, -1); it.play() }
     }
+    private val again by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) } // a slow phone sometimes gives no picture in time
     @After fun quiet() { track?.release() }
 
     private fun ui(f: com.hybridelitemafia.unleashed.equalizer.ui.Screens.() -> Unit) = app.runOnUiThread { app.screens.f() }
     private fun shot(name: String) {
         Thread.sleep(6000) // a virtual phone draws slowly
-        val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val u = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val b = generateSequence { u.takeScreenshot() ?: null.also { Thread.sleep(2000) } ?: again }.take(10).firstOrNull { it !== again } ?: error("the phone gave no picture")
         File(folder, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
