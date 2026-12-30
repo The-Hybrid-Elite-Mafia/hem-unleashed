@@ -66,6 +66,8 @@ class RealAppTest {
     }
     /** Goes back, and waits until what was open is gone. */
     private fun back(gone: String) {
+        repeat(6) { rule.mainClock.advanceTimeBy(48); Thread.sleep(30) } // a pop-up that is just leaving would take the press
+        step("back from $gone")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         until("$gone to close") { rule.onAllNodes(hasText(gone)).fetchSemanticsNodes().isEmpty() }
     }

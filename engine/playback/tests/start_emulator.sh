@@ -15,30 +15,17 @@ begin() { # begin <more settings>
   EMU=$!; sleep 5; kill -0 $EMU || { cat emulator.log; return 1; }
   timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -30 emulator.log; return 1; }
 }
-# Android 17's first image crashes in its own screen program here, before any app is on it: it reads the colors
-# under the bar at the bottom, which this emulator answers wrongly. So a newer image, or plain buttons and no bar.
-# Whichever keeps the bare phone up for a minute is used. Later crashes still count.
-steady() {
-  local was now; was=$(timeout 20 adb shell pidof surfaceflinger system_server) || return 1
-  sleep 60; now=$(timeout 20 adb shell pidof surfaceflinger system_server) || return 1
-  echo "  screen program and system: before $was, after $now, $(timeout 20 adb shell service check package)"
-  [ "$was" = "$now" ] && timeout 20 adb shell service check package | grep -q ": found"
-}
 API_NOW=$1
 if [ "$API_NOW" -lt 37 ]; then phone "$API_NOW" || exit 1; begin -gpu swiftshader_indirect || exit 1
 else
-  up=
-  for way in "37.2 bar" "37.0 buttons" "37.2 buttons"; do
-    phone "${way% *}" || { echo "no image for $way"; continue; }
-    if begin -gpu swiftshader_indirect; then
-      if [ "${way#* }" = buttons ]; then timeout 20 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true; sleep 10; fi
-      if steady; then up=1; echo "the bare phone stays up with: $way"; break; fi
-    fi
-    echo "the bare phone does not stay up with: $way"
-    timeout 20 adb logcat -d -b crash 2> /dev/null | grep "Abort message" | sed "s/.*Abort/Abort/" | sort | uniq -c || true
-    kill $EMU 2> /dev/null || true; for _ in $(seq 20); do kill -0 $EMU 2> /dev/null || break; sleep 1; done; kill -9 $EMU 2> /dev/null || true; pkill -9 -f "[q]emu-system.*-avd t" || true
-    rm -f avd/t.avd/*.lock; rm -rf /tmp/cores/*; sleep 3
-  done
-  [ -n "$up" ] || { echo "Android $API_NOW never stayed up here"; exit 1; }
+  # Android 17's own screen program crashes here, before any app is on it: it reads the colors under the bar at the
+  # bottom, which this emulator answers wrongly (seen with images 37.0 and 37.2). Plain buttons there read nothing.
+  phone 37.0 || exit 1
+  grep -v "disk.dataPartition.size" avd/t.avd/config.ini > config.new; echo "disk.dataPartition.size=8G" >> config.new; mv config.new avd/t.avd/config.ini
+  begin -gpu swiftshader_indirect || exit 1
+  timeout 20 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; sleep 10
+  was=$(timeout 20 adb shell pidof surfaceflinger system_server || true); sleep 45; now=$(timeout 20 adb shell pidof surfaceflinger system_server || true)
+  echo "screen program and system: before $was, after $now"; adb shell df -h /data | tail -1
+  [ -n "$was" ] && [ "$was" = "$now" ] || { echo "the bare Android 17 phone does not stay up"; exit 1; }
 fi
 echo "Android $(adb shell getprop ro.build.version.release)"

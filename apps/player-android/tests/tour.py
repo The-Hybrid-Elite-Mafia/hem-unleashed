@@ -115,6 +115,7 @@ if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 31:
     wait("The player closed by itself")
     subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-why.png", shell=True)
     said = max(words(), key=len)
-    if "SIGSEGV" not in said or ".so" not in said:
+    # The signal, the thread, and at least three places in the code, each a file and a number. Whose file depends on what it was doing.
+    if "SIGSEGV" not in said or "Thread: " not in said or len(re.findall(r"^ \S.* [0-9a-f]{4,} ", said, re.M)) < 3:
         sys.exit("tour: the reason is not told: " + said)
     print("MEASURE finished build: a crash is told at the next start")
