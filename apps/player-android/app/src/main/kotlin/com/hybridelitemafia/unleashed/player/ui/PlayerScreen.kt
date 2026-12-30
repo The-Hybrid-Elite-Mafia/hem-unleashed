@@ -32,7 +32,7 @@ class PlayerKey(val text: String, val on: Boolean = false, val act: () -> Unit)
 data class PlayerState(
     val song: SongRow? = null, val playing: Boolean = false, val positionMs: Long = 0, val lengthMs: Long = 0,
     val format: String = "", val shape: FloatArray? = null, val rate: Rate = Rate.None,
-    val visuals: Boolean = false, val hasVisuals: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
+    val visuals: Boolean = false, val hasVisuals: Boolean = false, val moving: Boolean = false, val sleep: String? = null, val repeat: String = "Repeat", val repeatOn: Boolean = false,
     val shuffle: String = "Shuffle", val shuffleOn: Boolean = false, val count: String = "",
     val keys: List<PlayerKey>? = null, // null: sleep, repeat and shuffle
     val rateStyle: Int = 0, val stars: Int = 0, val quote: String = "", val swipe: Boolean = true, val line: Boolean = false, // rate: 0 thumbs, 1 five stars, 2 nothing, 3 hearts
@@ -62,9 +62,9 @@ interface PlayerActions {
 }
 
 @Composable
-fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)? = null) {
+fun PlayerScreen(p: PlayerState, act: PlayerActions, keys: (@Composable () -> Unit)? = null, visual: (@Composable (Modifier) -> Unit)? = null) {
     if (LocalWide.current) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.u)) {
-        Column(Modifier.weight(1f).fillMaxHeight()) { Header(act); Stage(p, act, visual, Modifier.weight(1f).fillMaxWidth()); if (!p.visuals) Quote(p.quote) }
+        Column(Modifier.weight(1f).fillMaxHeight()) { Header(act); Stage(p, act, visual, Modifier.weight(1f).fillMaxWidth()); if (!p.visuals) Quote(p.quote) else keys?.invoke() }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Controls(p, act)
             BottomBar(null, act::tab, Modifier.padding(top = 2.u))
@@ -75,6 +75,7 @@ fun PlayerScreen(p: PlayerState, act: PlayerActions, visual: (@Composable (Modif
         Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
             Header(act)
             Stage(p, act, visual, if (short) Modifier.fillMaxWidth().height(700.u) else Modifier.weight(1f).fillMaxWidth())
+            if (p.visuals) keys?.invoke()
             Controls(p, act)
             if (!p.visuals) Quote(p.quote)
             BottomBar(null, act::tab)
@@ -92,7 +93,7 @@ private fun Header(act: PlayerActions) = Row(Modifier.fillMaxWidth().padding(sta
 
 @Composable
 private fun Stage(p: PlayerState, act: PlayerActions, visual: (@Composable (Modifier) -> Unit)?, modifier: Modifier) = Glass(modifier, over = true) {
-    if (p.visuals && visual != null) visual(Modifier.fillMaxSize())
+    if (p.visuals && visual != null) { if (!p.moving) Cover(p.song?.art, Modifier.fillMaxSize(), small = false, line = false); visual(Modifier.fillMaxSize()) } // the cover stays until the first picture is there
     else {
         val far = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
         Cover(p.song?.art, Modifier.fillMaxSize().then(if (p.song == null) Modifier else Modifier
@@ -155,7 +156,7 @@ private fun Controls(p: PlayerState, act: PlayerActions) {
         val m = Modifier.weight(1f).height(maxOf(177.u, 48.dp))
         fun on(b: Boolean) = if (b) Look.Chosen else Look.Plain
         if (p.hasVisuals) Push("Visuals", act::visuals, m, on(p.visuals))
-        if (p.keys != null) p.keys.take(if (p.hasVisuals) 3 else 4).forEach { k -> Push(k.text, k.act, m, on(k.on)) }
+        if (p.keys != null) p.keys.take(4).forEach { k -> Push(k.text, k.act, m, on(k.on)) }
         else {
         Push(p.sleep ?: "Sleep", act::sleep, m, on(p.sleep != null))
         Push(p.repeat, act::repeat, m, on(p.repeatOn))

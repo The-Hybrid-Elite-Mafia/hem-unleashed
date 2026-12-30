@@ -1,6 +1,8 @@
 // HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
 // Joins the phone screens (Kotlin) to the shared player (C++). One entry point: a number that says what
 // to do, a packed message in, a packed message out. Native.kt holds the other half, in the same order.
+#include <android/asset_manager_jni.h>
+#include <android/native_window_jni.h>
 #include <jni.h>
 #include <unistd.h>
 
@@ -9,9 +11,11 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <random>
 
 #include "hem/playback/usb_dac.h"
 #include "hem/session/session.h"
+#include "hem/visualizer/window.h"
 
 using namespace hem;
 using namespace hem::session;
@@ -263,6 +267,15 @@ private:
 std::mutex openM;
 std::unique_ptr<Session> live;
 
+// The visuals: one show for the whole app, whichever screen it is on. Made when they are first turned on, and kept.
+struct Pictures {
+    visuals::Stage stage;
+    visuals::Window window;
+    Pictures(visuals::Files f, visuals::Heart h) : stage(std::move(f), std::random_device{}()), window(stage, std::move(h)) {}
+};
+std::mutex picturesM;
+std::atomic<Pictures*> pictures;
+
 // The USB DAC we took from the phone. Kept from song to song; given back when another output is used or on a pause.
 std::mutex dacM;
 std::shared_ptr<playback::UsbDac> dac;
@@ -362,7 +375,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession, kVisuals,
 };
 
 void act(int what, In& in, Out& o) {
@@ -541,6 +554,52 @@ void act(int what, In& in, Out& o) {
         case kBackup: { const auto path = in.s(); s.save(); need(lib.backup(path, unsigned(in.i()))); return; }
         case kRestore: { const auto path = in.s(); auto r = s.restore(path, unsigned(in.i())); need(r); o.i(*r); return; }
         case kPresetCurve: { const auto name = in.s(); const auto v = s.presetCurve(name, in.i()); o.i(int64_t(v.size())); for (const float x : v) o.f(x); return; }
+        case kVisuals: {
+            auto* p = pictures.load();
+            if (!p) throw std::runtime_error("the visuals are not open");
+            auto& v = p->stage;
+            const auto list = [&](const auto& l) { o.i(int64_t(l.size())); for (const auto& [a, b] : l) o.s(a).s(b); };
+            enum { kNowShowing, kRules, kVotes, kNext, kVote, kStart, kPicture, kLiked, kOut, kLooks, kBringBack, kRetry };
+            switch (in.i()) {
+                case kNowShowing: {
+                    const auto n = v.playing();
+                    o.s(n.id).s(n.look).s(n.name).i(n.liked).i(n.waiting).i(n.left).l(n.pictures).f(n.scale).d(n.perSecond);
+                    return list(n.leftOut);
+                }
+                case kRules: {
+                    visuals::Rules r;
+                    r.seconds = in.i(), r.onlyLiked = in.i(), r.calm = in.i(), r.hot = in.i();
+                    v.rules(r);
+                    break;
+                }
+                case kVotes: {  // a kept text goes in ("" = nobody voted yet), or only the one now comes out
+                    if (in.i()) v.votes(in.s());
+                    o.s(v.votes());
+                    break;
+                }
+                case kNext: v.next(); break;
+                case kVote: { const auto id = in.s(); v.vote(id, in.i()); o.s(v.votes()); break; }
+                case kStart: o.i(v.start(in.s())); break;
+                case kPicture: {
+                    const int w = in.i(), h = in.i(), real = in.i();
+                    const auto s = in.s();
+                    v.picture({s.begin(), s.end()}, w, h, real);
+                    break;
+                }
+                case kLiked: return list(v.liked());
+                case kOut: return list(v.out());
+                case kLooks: {
+                    const auto l = v.looks();
+                    o.i(int64_t(l.size()));
+                    for (const auto& x : l) o.s(x.id).s(x.name);
+                    return;
+                }
+                case kBringBack: v.bringBack(in.s()); o.s(v.votes()); break;
+                case kRetry: v.retry(); break;
+            }
+            p->window.wake();
+            return;
+        }
         case kSession: { const int id = in.i(); if (id > 0) playback::setPhoneSession(id); o.i(playback::phoneSession()); return; }
         case kSpread: { const double low = in.d(); o.i(s.spreadSliders(low, in.d())); return; }
         case kAlbumsOf: { const auto k = Kind(in.i()); return putGroups(o, lib.albumsOf(k, in.s())); }
@@ -641,6 +700,44 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_hybridelitemafia_unleashed_play
         o.i(1).s(x.what());
     }
     return bytes(e, o.b);
+}
+
+// What it needs: the pictures packed in the app, a folder to keep finished shaders in, and the app's version.
+extern "C" JNIEXPORT void JNICALL Java_com_hybridelitemafia_unleashed_player_Native_visualsOpen(JNIEnv* e, jclass, jobject assets, jbyteArray folder, jbyteArray version) {
+    std::lock_guard g(picturesM);
+    if (pictures.load() || !live) return;
+    AAssetManager* a = AAssetManager_fromJava(e, e->NewGlobalRef(assets));  // for as long as the app lives
+    visuals::Files f;
+    f.keep = text(e, folder), f.version = text(e, version);
+    f.read = [a](const std::string& name) {
+        std::string s;
+        if (AAsset* x = AAssetManager_open(a, ("visuals/" + name).c_str(), AASSET_MODE_BUFFER)) {
+            s.assign(static_cast<const char*>(AAsset_getBuffer(x)), size_t(AAsset_getLength64(x)));
+            AAsset_close(x);
+        }
+        return s;
+    };
+    visuals::Heart h;
+    h.state = [] {
+        const auto s = live->player().status().state;
+        return s == playback::PlayState::Stopped ? visuals::Sound::Nothing : s == playback::PlayState::Paused ? visuals::Sound::Paused : visuals::Sound::Playing;
+    };
+    h.listen = [both = std::vector<float>(size_t(visuals::Ear::kWindow) * 2)](float* mono, int n, double& rate) mutable {
+        rate = live->player().status().engineRate;
+        n = std::min(n, visuals::Ear::kWindow);
+        if (rate <= 0 || !live->player().heard(both.data(), n)) return 0;
+        for (int i = 0; i < n; ++i) mono[i] = .5f * (both[size_t(i) * 2] + both[size_t(i) * 2 + 1]);
+        return n;
+    };
+    pictures = new Pictures(std::move(f), std::move(h));  // never taken apart: the app ends as a whole
+}
+extern "C" JNIEXPORT void JNICALL Java_com_hybridelitemafia_unleashed_player_Native_visualsShow(JNIEnv* e, jclass, jobject surface, jboolean on) {
+    auto* p = pictures.load();
+    ANativeWindow* w = p && surface ? ANativeWindow_fromSurface(e, surface) : nullptr;
+    if (!w) return;
+    if (on) p->window.show(w);
+    else p->window.hide(w);
+    ANativeWindow_release(w);
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* v, void*) {

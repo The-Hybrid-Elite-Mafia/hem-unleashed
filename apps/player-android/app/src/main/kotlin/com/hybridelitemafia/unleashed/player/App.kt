@@ -39,6 +39,8 @@ sealed class Place {
     object Backup : Place()
     object Find : Place()
     object Keys : Place()
+    object Wall : Place()
+    data class Voted(val liked: Boolean) : Place()
     data class Check(val song: Song) : Place()
     data class Tags(val songs: List<Song>) : Place()
     data class Settings(val page: String) : Place()
@@ -95,7 +97,7 @@ class Screens(val host: MainActivity) {
     fun looked(q: String) { val w = q.trim(); if (w.isNotEmpty()) keep("find.last", (listOf(w) + looked.filter { !it.equals(w, true) }).take(12).joinToString("\n")) }
     fun forgetLooked() = keep("find.last", "")
     /** After a backup came back. */
-    fun forgetKept() { kept.clear(); eq.forgetColors() }
+    fun forgetKept() { kept.clear(); eq.forgetColors(); Visuals.reread() }
     val eq = EqModel(host) { over = it }
     val here get() = trail.last()
 
@@ -206,6 +208,11 @@ class Screens(val host: MainActivity) {
             Choice("Back 10 seconds") { Core.skip(-10_000) }, Choice("Forward 10 seconds") { Core.skip(10_000) }, Choice("More about this song") { songMenu(s) }) }
         override fun audioInfo() = this@Screens.audioInfo()
         private fun touched(n: Int) { when (n) { 1 -> lyrics(); 2 -> songMenu(); 3 -> audioInfo(); 4 -> playPause() } }
+        override fun visuals() {
+            val e = here == Place.Eq && eq.state().page != EqPage.Eq // its picture is on the first page
+            if (e) eq.page(EqPage.Eq)
+            if (!e || !Visuals.on) Visuals.turn(host, !Visuals.on)
+        }
         override fun coverTap() = touched(Core.num("look.tap"))
         override fun coverHold() = touched(Core.num("look.hold"))
         override fun tab(t: Tab) = this@Screens.tab(t)
@@ -229,7 +236,7 @@ fun playerState(): PlayerState {
     val s = Core.song
     val row = s?.row()?.let { r -> if (s.stream && n.streamTitle.isNotEmpty()) r.copy(title = n.streamTitle, artist = n.station.ifEmpty { s.title }) else r }
     return PlayerState(row, n.sounding, n.positionMs, if (n.lengthMs > 0) n.lengthMs else s?.lengthMs ?: 0, n.format, Core.shape, when (s?.liked) { 1 -> Rate.Like; -1 -> Rate.Dislike; else -> Rate.None },
-        sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
+        visuals = Visuals.on, hasVisuals = true, moving = Visuals.on && Visuals.view().shown, sleep = if (n.sleepSec >= 0) clock(n.sleepSec * 1000L) else if (n.sleepAfterSong) "Last song" else null,
         repeat = n.repeat.short, repeatOn = n.repeat != RepeatMode.ListThenStop, shuffle = n.shuffle.short, shuffleOn = n.shuffle != ShuffleMode.Off, count = if (Core.on("look.count") && n.count > 0) "${n.place + 1} of ${n.count}" else "", swipe = Core.on("look.swipe"), line = Core.on("look.line"), rateStyle = Core.num("look.rate"), stars = s?.stars ?: 0, quote = if (Core.on("look.quote")) Day.quote else "")
 }
 
@@ -271,7 +278,8 @@ fun App(host: MainActivity) {
     LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
     LaunchedEffect(Unit) { live.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { Day.look(host); delay(10_000) } } }
     val awake = Core.num("look.awake")
-    LaunchedEffect(x.here, awake) { if ((x.here == Place.Lyrics && Core.on("lyrics.awake")) || awake == 2 || (awake == 1 && x.here == Place.Player)) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    val watching = Visuals.on && Core.now.sounding && Core.on("vis.awake") && (x.here == Place.Player || x.here == Place.Eq)
+    LaunchedEffect(x.here, awake, watching) { if (watching || (x.here == Place.Lyrics && Core.on("lyrics.awake")) || awake == 2 || (awake == 1 && x.here == Place.Player)) host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     val turn = Core.num("look.turn")
     LaunchedEffect(turn) { host.requestedOrientation = when (turn) { 1 -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT; 2 -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
     val lock = Core.on("look.lock")
@@ -280,10 +288,13 @@ fun App(host: MainActivity) {
         else if (lock) host.window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED) else host.window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
     val full = Core.on("look.full")
-    LaunchedEffect(full) { androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView).run {
+    val covered = Visuals.on && Visuals.full && x.over == null && (x.here == Place.Player || x.here == Place.Eq)
+    LaunchedEffect(full, covered) { androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView).run {
         systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         val bar = androidx.core.view.WindowInsetsCompat.Type.statusBars()
-        if (full) hide(bar) else show(bar)
+        val low = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+        if (full || covered) hide(bar) else show(bar)
+        if (covered) hide(low) else show(low)
     } }
     LaunchedEffect(Core.ready) { if (Core.ready && !x.begun) { x.begun = true; if (Core.num("look.start") == 1 && x.here == Place.Player) x.tab(Tab.Library) } }
     val size = Core.num("look.size").coerceIn(70, 150) / 100f
@@ -312,21 +323,22 @@ fun App(host: MainActivity) {
         }
     }
     // The first visit to a page says what is not plain to see. Each once.
-    LaunchedEffect(x.here, Core.ready, x.over == null) {
-        if (!Core.ready || x.over != null || !Core.on("look.tips")) return@LaunchedEffect
+    LaunchedEffect(x.here, Core.ready, x.over == null, covered) {
+        if (!Core.ready || covered || x.over != null || !Core.on("look.tips")) return@LaunchedEffect
         delay(400)
         if (x.over == null) tipFor(x.here)?.let { (name, tip) -> if (x.newTip(name)) x.over = tip(x) }
     }
     CompositionLocalProvider(LocalDensity provides Density(real.density * size, real.fontScale), LocalLine provides Core.num("list.size").coerceIn(0, 2), LocalArt provides { k, small -> art(k, small) }) {
         // The metal is always dark. Light turns the glass light: lists, screens and pages.
         val tint = if (x.here == Place.Player && Core.ready && Core.on("look.color")) coverColor(art(Core.song?.row()?.art, true)) else null
-        ArmorFrame(glass = if (tint == null) skin else skin.copy(panel = lerp(skin.panel, tint, .34f), well = lerp(skin.well, tint, .26f))) {
+        Visuals.Keeper(host)
+        ArmorFrame(cover = if (!covered) null else { { VisualFull(Visuals.view(), Visuals); Said(true) } }, glass = if (tint == null) skin else skin.copy(panel = lerp(skin.panel, tint, .34f), well = lerp(skin.well, tint, .26f))) {
             BackHandler(x.trail.size > 1) { x.back() }
             val open = { x.go(Place.Player) }
             val broken = Core.broken
             if (broken != null) BasicTextBlock("The player could not start: $broken", Modifier.padding(24.dp))
             else if (Core.ready) when (val at = x.here) {
-                Place.Player -> PlayerScreen(playerState().copy(keys = x.playerKeys()), x.player)
+                Place.Player -> PlayerScreen(playerState().copy(keys = x.playerKeys()), x.player, visualKeys(), if (Visuals.on) ({ m -> VisualWindow(Visuals.view(), Visuals, m) }) else null)
                 Place.Eq -> EqPlace(x, open)
                 Place.Search -> SearchPlace(x, open)
                 Place.Menu -> MenuPlace(x, open)
@@ -337,29 +349,37 @@ fun App(host: MainActivity) {
                 Place.Backup -> BackupPlace(x, open)
                 Place.Find -> FindPlace(x, open)
                 Place.Keys -> KeysPlace(x, open)
+                Place.Wall -> WallPlace(x, open)
+                is Place.Voted -> key(at) { VotedPlace(x, at.liked, open) }
                 is Place.Check -> key(at) { AnalysisPlace(x, at.song, open) }
                 is Place.Tags -> key(at) { TagsPlace(x, at.songs, open) }
                 is Place.Settings -> SettingsPlace(x, at.page, open)
                 is Place.Library -> key(at) { if (at.kind == Kind.Bookmarks) MarksPlace(x, open) else LibraryPlace(x, at, open) }
             }
             x.over?.let { o -> Overlay(o) { if (x.over === o) x.over = null } }
-            Core.message?.let { m ->
-                LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
-                val top = x.here == Place.Player // its buttons are below, so say it above them
-                Glass(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, top = 52.dp, bottom = 132.dp).clickable { Core.message = null }.semantics { liveRegion = LiveRegionMode.Polite }, LocalArmor.current.rimScreen, 40) {
-                    Txt(m, body(14, LocalSkin.current.text, FontWeight.Medium), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lines = 4)
-                }
-            }
+            Said(x.here == Place.Player) // its buttons are below, so say it above them
         }
     }
 }
+
+/** A short message over the page. */
+@Composable
+private fun BoxScope.Said(top: Boolean) {
+    Core.message?.let { m ->
+        LaunchedEffect(m) { delay(4500); if (Core.message == m) Core.message = null }
+        Glass(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, top = 52.dp, bottom = 132.dp).clickable { Core.message = null }.semantics { liveRegion = LiveRegionMode.Polite }, LocalArmor.current.rimScreen, 40) {
+            Txt(m, body(14, LocalSkin.current.text, FontWeight.Medium), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lines = 4)
+        }
+    }
+}
+private fun visualKeys(): (@Composable () -> Unit)? = if (Visuals.on) ({ VisualKeys(Visuals.view(), Visuals, false, Modifier.padding(top = 12.u)) }) else null
 
 @Composable
 private fun EqPlace(x: Screens, open: () -> Unit) {
     val live = LocalLifecycleOwner.current
     remember(Core.sound) { x.eq.read(); 0 }
     LaunchedEffect(Unit) { live.repeatOnLifecycle(Lifecycle.State.STARTED) { x.eq.watch() } }
-    EqScreen(x.eq.state(), x.eq, playerState(), x.player, open) { p -> if (p == EqPage.Knobs) TonePage(x.eq) else ReverbPage(x.eq) { x.over = it } }
+    EqScreen(x.eq.state(), x.eq, playerState(), x.player, open, visualKeys(), if (Visuals.on) ({ m -> VisualWindow(Visuals.view(), Visuals, m) }) else null) { p -> if (p == EqPage.Knobs) TonePage(x.eq) else ReverbPage(x.eq) { x.over = it } }
 }
 
 private fun line(k: Kind, g: Group) = GroupLine(g.key, g.title.ifEmpty { if (k == Kind.Year) "No year" else "Unknown" },
@@ -606,6 +626,7 @@ private fun SettingsPlace(x: Screens, page: String, open: () -> Unit) = Page(pag
                 widgetStyles(x, all) { all = it.filter { o -> o.page == page } }
             }
         }
+        if (page == "Visuals") item("visuals") { Column { VisualRows(x) } }
         items(all, key = { it.id }) { o ->
             SettingRow(x, o) { put(o, it) }
         }

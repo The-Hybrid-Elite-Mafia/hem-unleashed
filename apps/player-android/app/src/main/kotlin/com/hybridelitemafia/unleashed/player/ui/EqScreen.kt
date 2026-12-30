@@ -59,7 +59,7 @@ interface EqActions {
 }
 
 @Composable
-fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, onOpenPlayer: () -> Unit, other: @Composable (EqPage) -> Unit = {}) {
+fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, onOpenPlayer: () -> Unit, keys: (@Composable () -> Unit)? = null, visual: (@Composable (Modifier) -> Unit)? = null, other: @Composable (EqPage) -> Unit = {}) {
     val s = LocalSkin.current
     val a = LocalArmor.current
     Plate(Tab.Eq, player::tab, { MiniPlayer(p, player, onOpenPlayer) }) {
@@ -80,17 +80,19 @@ fun EqScreen(e: EqState, act: EqActions, p: PlayerState, player: PlayerActions, 
                 val on = t == e.page
                 Push(t.title, { act.page(t) }, Modifier.weight(1f).height(maxOf(178.u, 48.dp)).semantics { selected = on }, if (on) Look.Chosen else Look.Plain, DarkSkin.warm, 15)
             }
+            if (p.hasVisuals) Push("Visuals", player::visuals, Modifier.weight(1f).height(maxOf(178.u, 48.dp)), if (p.visuals) Look.Chosen else Look.Plain, size = 15)
         }
         if (e.page != EqPage.Eq) Box(Modifier.weight(1f)) { other(e.page) }
         else if (wide) Row(Modifier.weight(1f)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EqCurve(e, Modifier.fillMaxWidth().height(200.u)); Low(e, act, false) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else 200.u), visual = visual); keys?.invoke(); Low(e, act, false) }
             if (e.parametric) Bands(e, act, Modifier.weight(1.2f).fillMaxHeight()) else Sliders(e, act, Modifier.weight(1.2f).fillMaxHeight())
         } else BoxWithConstraints(Modifier.weight(1f)) {
-            val short = maxHeight < 1050.u
+            val short = maxHeight < if (visual != null) 1390.u else 1050.u
             Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
-                Panel(if (short) Modifier.fillMaxWidth().height(860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
+                Panel(if (short) Modifier.fillMaxWidth().height(if (visual != null) 1180.u else 860.u) else Modifier.fillMaxWidth().weight(1f), plain = true) {
                     Column(Modifier.fillMaxSize().padding(start = 10.u, end = 10.u, top = 10.u, bottom = 26.u)) {
-                        EqCurve(e, Modifier.fillMaxWidth().height(240.u))
+                        EqCurve(e, Modifier.fillMaxWidth().height(if (visual != null) 430.u else 240.u), visual = visual)
+                        keys?.invoke()
                         if (e.parametric) Bands(e, act, Modifier.weight(1f)) else Sliders(e, act, Modifier.weight(1f))
                     }
                 }
@@ -125,7 +127,8 @@ private fun Low(e: EqState, act: EqActions, more: Boolean) = Column(Modifier.pad
 
 /** The live spectrum with the real curve of everything that is on. */
 @Composable
-fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) = Glass(modifier, LocalArmor.current.rimScreen, 40) {
+fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f, visual: (@Composable (Modifier) -> Unit)? = null) = Glass(modifier, LocalArmor.current.rimScreen, 40) {
+    visual?.invoke(Modifier.matchParentSize()) // behind the curve, which stays: the sliders still need it
     val s = LocalSkin.current
     val path = remember { Path() }
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Equalizer curve" }) {
@@ -133,7 +136,7 @@ fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) = Glass(modifier
         fun y(db: Float) = h / 2 - db / range * h / 2 * .92f
         val n = e.spectrum.size
         val w = size.width / maxOf(1, n)
-        for (i in 0 until n) {
+        if (visual == null) for (i in 0 until n) {
             val v = e.spectrum[i].coerceIn(0f, 1f) * h * .9f
             drawRect(s.meter, Offset(i * w + w * .12f, h - v), Size(w * .76f, v))
         }
@@ -147,8 +150,7 @@ fun EqCurve(e: EqState, modifier: Modifier, range: Float = 15f) = Glass(modifier
             }
             val c = if (e.on) s.warm else s.idle
             drawPath(path, c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), join = StrokeJoin.Round))
-            path.lineTo(size.width, y(0f)); path.lineTo(0f, y(0f)); path.close()
-            drawPath(path, c.copy(alpha = .22f))
+            if (visual == null) { path.lineTo(size.width, y(0f)); path.lineTo(0f, y(0f)); path.close(); drawPath(path, c.copy(alpha = .22f)) }
         }
         if (e.parametric && e.curve.size > 1) e.bands.forEach { b ->
             val f = (Math.log(b.freq / 20) / Math.log(1000.0)).toFloat().coerceIn(0f, 1f)

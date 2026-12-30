@@ -39,6 +39,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: fixtures, path: fixtures, include-hidden-files: true, retention-days: 3 }
 
+  # The owner's visuals, drawn without a window: the lists, the hearing, every look, and the show running by itself.
+  visuals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build g++-14 libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+      - run: |
+          cmake -S engine/visualizer -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 && cmake --build build && ctest --test-dir build --output-on-failure --verbose
+          cmake -S engine/visualizer -B build2 -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_SANITIZE=address,undefined && cmake --build build2
+          ASAN_OPTIONS=detect_leaks=0 ./build2/stage_test engine/visualizer/show
+
   windows-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -157,7 +169,7 @@ jobs:
   app-run:
     needs: app-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

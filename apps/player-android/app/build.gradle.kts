@@ -13,7 +13,12 @@ val sharedParts = tasks.register<Sync>("sharedParts") {
     abis.forEach { (abi, folder) -> from("$deps/$folder/lib") { include("*.so"); into(abi) } }
     into(layout.buildDirectory.dir("sharedParts"))
 }
-tasks.named("preBuild") { dependsOn(sharedParts) }
+// The owner's visuals, packed inside the app.
+val show = tasks.register<Sync>("show") {
+    from(rootDir.resolve("../../engine/visualizer/show")) { include("looks/*.frag", "thumbs/*.jpg", "*.json"); into("visuals") }
+    into(layout.buildDirectory.dir("show"))
+}
+tasks.named("preBuild") { dependsOn(sharedParts, show) }
 
 val draws = System.getenv("HEM_ROBOLECTRIC") != null
 android {
@@ -35,7 +40,7 @@ android {
     buildTypes { getByName("release") { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }
     buildTypes { create("measure") { initWith(getByName("release")); signingConfig = signingConfigs.getByName("debug"); matchingFallbacks += "release" } }
     // For the owner to try on a real phone. Has its own name and place, so the finished app can go beside it later. Signed with a throwaway key, never for release.
-    buildTypes { create("tryout") { initWith(getByName("measure")); applicationIdSuffix = ".tryout"; versionNameSuffix = " test, copy 6"; matchingFallbacks += "release" } }
+    buildTypes { create("tryout") { initWith(getByName("measure")); applicationIdSuffix = ".tryout"; versionNameSuffix = " test, copy 7"; matchingFallbacks += "release" } }
     ndkVersion = "29.0.14206865"
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1+" } }
@@ -45,6 +50,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions { unitTests { isIncludeAndroidResources = true } }
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("show"))
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("sharedParts"))
     lint { abortOnError = true }
     packaging { dex { useLegacyPackaging = false } } // our code lies in the app file unpacked, so the phone can read it in place

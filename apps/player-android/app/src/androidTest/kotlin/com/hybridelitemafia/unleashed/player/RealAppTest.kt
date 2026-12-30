@@ -577,4 +577,80 @@ class RealAppTest {
         rule.runOnUiThread { rule.activity.deleteFiles(listOf(gone)) }
         until("the file to go") { !File(gone.uri).exists() && songs().size == 2 }
     }
+
+    /** The owner's visuals, really drawn: in the window, full screen, on both pages, with their buttons and lists. */
+    @Test fun g_visuals_on_both_pages_and_full_screen() {
+        fun now() = Visuals.now!!
+        fun draws(what: String) { val n = Visuals.now?.pictures ?: 0; until("pictures: $what", 90_000) { (Visuals.now?.pictures ?: 0) > n + 3 } }
+        fun light(): Double { // how bright the middle of the phone is, 0 to 1
+            val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.copy(Bitmap.Config.ARGB_8888, false) ?: return -1.0
+            var sum = 0L; var n = 0
+            for (y in b.height / 5 until b.height * 3 / 5 step 9) for (x in 0 until b.width step 9) { val c = b.getPixel(x, y); sum += (c shr 16 and 255) + (c shr 8 and 255) + (c and 255); n += 765 }
+            return sum.toDouble() / n
+        }
+        rule.runOnUiThread { Core.setSetting("vis.seconds", "4"); Core.setSetting("vis.size", "0"); Core.repeat(RepeatMode.List); Core.playList(ListRef()) }
+        until("sound") { Core.now.play == Play.Playing && Core.now.positionMs > 500 }
+        val gaps = Core.now.gaps
+        tap("Visuals")
+        until("the first visual", 120_000) { Visuals.on && (Visuals.now?.pictures ?: 0) > 5 }
+        assertTrue("a name", now().name.isNotEmpty()); assertEquals("left out", emptyList<Any>(), now().leftOut)
+        assertTrue("how many: ${now().left}", now().left in 300..371)
+        shot("30-visuals")
+        // Nothing changes by itself now. Next, Like and Nope do what they say.
+        val one = now().id
+        draws("in the window"); assertEquals(one, now().id)
+        tap("Next"); until("the next one", 120_000) { now().id != one }
+        val two = now().id
+        tap("Like"); until("liked") { now().liked && Core.get("visuals.votes").substringBefore('|').split(' ').contains(two) }
+        tap("Nope"); until("another one after nope", 120_000) { now().id != two && !now().liked }
+        assertEquals(listOf(two), Visuals.out(app).map { it.id })
+        assertTrue(Core.get("visuals.votes").substringAfter('|').split(' ').contains(two))
+        // Full screen by the button and back by the back button. The same one goes on.
+        val three = now().id
+        tap("Full screen", true); until("full screen") { Visuals.full && rule.onAllNodesWithContentDescription("Visuals, full screen").fetchSemanticsNodes().isNotEmpty() }
+        draws("full screen"); shot("31-visuals-full")
+        val bright = light(); println("full screen is $bright bright, ${now().look} at ${now().scale}, ${now().perSecond} a second")
+        assertTrue("nothing to see: $bright", bright < 0 || bright > .004)
+        val bars = java.util.concurrent.atomic.AtomicBoolean(true)
+        rule.runOnUiThread { bars.set(androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!.isVisible(androidx.core.view.WindowInsetsCompat.Type.systemBars())) }
+        assertFalse("the phone's bars still show", bars.get())
+        until("the buttons to hide", 30_000) { rule.onAllNodesWithText("Nope").fetchSemanticsNodes().isEmpty() }
+        tap("Visuals, full screen", true); sees("Nope"); assertTrue("the first tap only shows the buttons", Visuals.full)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        until("the window again") { !Visuals.full && rule.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(three, now().id)
+        // The equalizer page: the same show, no new start. A tap on the picture: full screen. The last button: back.
+        tap("EQ"); until("the equalizer page") { rule.onAllNodesWithText("Preamp").fetchSemanticsNodes().isNotEmpty() }
+        draws("on the equalizer page"); assertEquals(three, now().id); shot("32-visuals-eq")
+        tap("Visuals", true); until("full screen from the equalizer") { Visuals.full }
+        draws("full screen from the equalizer"); shot("33-visuals-eq-full")
+        rule.runOnUiThread { Visuals.full(false) }
+        until("the equalizer again") { rule.onAllNodesWithText("Preamp").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(three, now().id)
+        // Paused: the picture stands still. Playing: it goes on.
+        rule.runOnUiThread { Core.pause() }; until("pause") { Core.now.play == Play.Paused }
+        Thread.sleep(4000); Visuals.run { rule.runOnUiThread { look() } }; val still = now().pictures
+        Thread.sleep(2000); rule.runOnUiThread { Visuals.look() }; assertEquals("still drawing while paused", still, now().pictures)
+        rule.runOnUiThread { Core.play() }; draws("after the pause")
+        // The menu: the wall starts one, the kicked out one comes back.
+        tap("Menu"); scrollTo(hasText("Visuals")); tap("Visuals"); sees("Open in"); shot("34-visuals-menu")
+        tap("Kicked out"); tap("Bring back"); until("nobody out") { Visuals.out(app).isEmpty() }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        tap("The wall"); sees("Note Storm"); shot("35-visuals-wall")
+        scrollTo(hasText("Knotwork")); tap("Knotwork"); until("the one from the wall", 120_000) { now().look == "knotwork" }
+        assertTrue(rule.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty())
+        // It changes by itself.
+        rule.runOnUiThread { Core.setSetting("vis.seconds", "0") }; until("one by itself", 120_000) { now().look != "knotwork" }
+        // A photo of his own, sideways as a phone stores it.
+        val b = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.MAGENTA) }
+        val file = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        assertTrue(Visuals.usePhoto(app, file)); assertTrue(Visuals.hasPhoto(app)); assertFalse(Visuals.usePhoto(app, "nonsense".toByteArray()))
+        rule.runOnUiThread { Core.setSetting("vis.seconds", "4"); Visuals.start(app, "photo-star") }; until("the photo look", 120_000) { now().look == "photo-star" }
+        draws("the photo"); shot("36-visuals-photo")
+        rule.runOnUiThread { Visuals.dropPhoto(app) }
+        println("visuals: ${now().pictures} pictures, gaps in the sound before $gaps, after ${Core.now.gaps}, left out ${now().leftOut}")
+        assertEquals("left out", emptyList<Any>(), now().leftOut)
+        tap("Visuals"); until("off") { !Visuals.on }
+        rule.runOnUiThread { Core.pause() }
+    }
 }

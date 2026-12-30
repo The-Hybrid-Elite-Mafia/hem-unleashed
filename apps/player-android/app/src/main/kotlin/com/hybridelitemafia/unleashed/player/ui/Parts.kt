@@ -100,7 +100,7 @@ enum class Look { Plain, Filled, Chosen, Alarm }
 
 /** The one metal button used on every screen. Filled is the main thing to do, Chosen is the one that is on. */
 @Composable
-fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.Plain, tint: Color = LocalSkin.current.accent, size: Int = 14) {
+fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.Plain, tint: Color = LocalSkin.current.accent, size: Int = 14, icon: ImageVector? = null) {
     val a = LocalArmor.current; val unit = LocalUnit.current
     val touch = remember { MutableInteractionSource() }
     val down by touch.collectIsPressedAsState()
@@ -111,7 +111,11 @@ fun Push(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look:
         modifier.defaultMinSize(minHeight = 48.dp).kept().drawBehind { key(a, if (!lit) a.button else if (orange) a.buttonOrange else a.buttonCyan, unit, down) }
             .clickable(touch, null, role = Role.Button, onClick = onClick).padding(horizontal = 44.u),
         Alignment.Center,
-    ) { BasicText(text, Modifier.offset(y = if (down) 4.u else 0.dp), body(size, color, FontWeight.SemiBold).copy(shadow = Under), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(7.sp, size.sp, .5.sp)) }
+    ) {
+        @Composable fun words(m: Modifier) = BasicText(text, m, body(size, color, FontWeight.SemiBold).copy(shadow = Under), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(7.sp, size.sp, .5.sp))
+        val sunk = Modifier.offset(y = if (down) 4.u else 0.dp)
+        if (icon == null) words(sunk) else Row(sunk, Arrangement.spacedBy(18.u), Alignment.CenterVertically) { Icon(icon, color, 52.u); words(Modifier.weight(1f, false)) }
+    }
 }
 
 /** A round metal button in its rim. `hole` is the size of the hole in units: 103 small, 162 middle, 245 big. */

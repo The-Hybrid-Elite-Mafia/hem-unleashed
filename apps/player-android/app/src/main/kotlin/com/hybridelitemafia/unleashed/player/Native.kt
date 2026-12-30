@@ -27,7 +27,7 @@ enum class Do {
     Shape, Cover, Lyrics, Duck, Backup, Restore,
     RenamePreset, ExportPresets, ImportPresets, Assign, Assigned, Device,
     PhonesLoad, PhonesFind, PhonesSuggest, PhonesUse, Tags, WriteTags,
-    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest, PlaceOf, AlbumsOf, Spread, PresetCurve, Session,
+    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest, PlaceOf, AlbumsOf, Spread, PresetCurve, Session, Visuals,
 }
 
 class PlayerProblem(message: String) : Exception(message)
@@ -77,6 +77,9 @@ object Native {
         System.loadLibrary("hemplayer")
     }
 
+    @JvmStatic external fun visualsOpen(assets: android.content.res.AssetManager, folder: ByteArray, version: ByteArray)
+    /** A place on the screen to draw on, or no more of it. Letting go comes back only when nothing draws there any more. */
+    @JvmStatic external fun visualsShow(surface: android.view.Surface, on: Boolean)
     @JvmStatic private external fun call(what: Int, message: ByteArray): ByteArray
 
     fun ask(what: Do, message: Pack = Pack()): Unpack {

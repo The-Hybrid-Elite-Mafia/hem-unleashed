@@ -29,6 +29,8 @@ object Icons {
     val previous = solid("previous", "M5 4h3v16H5zM20 4v16L9 12z")
     val nextGroup = solid("nextGroup", "M18.5 4H21v16h-2.500zM3 4v16l8-8zM11 4v16l7-8z")
     val previousGroup = solid("previousGroup", "M3 4h2.5v16H3zM21 4v16l-8-8zM13 4v16l-7-8z")
+    val full = line("full", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5")
+    val small = line("small", "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5")
     val more = solid("more", "M12 3a2 2 0 1 0 .01 0zM12 10a2 2 0 1 0 .01 0zM12 17a2 2 0 1 0 .01 0z")
     val like = solid("like", THUMB)
     val likeOff = line("likeOff", THUMB)

@@ -170,7 +170,7 @@ private class Loaded(val fit: Fit, val parts: Armor, val frame: FrameArt)
 
 /** The frame around the whole app. Everything else is drawn on the plate inside it. */
 @Composable
-fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boolean = false, cover: (@Composable BoxScope.() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     val density = LocalDensity.current
     val turned = LocalLayoutDirection.current
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -184,14 +184,17 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
         val dp = LocalConfiguration.current.densityDpi / 160f
         val wide = w > h
         val part = min(min(w, h).toFloat(), 480 * dp) / 1440
-        val fit = Fit(w, h, if (wide || w > 480 * dp || h / part < 1900) min(part, h / 2100f) else part)
+        val fresh = Fit(w, h, if (wide || w > 480 * dp || h / part < 1900) min(part, h / 2100f) else part)
+        // Something over the whole phone hides the bars, which changes the room. The frame waits for its own room to come back.
+        val held = remember { arrayOf<Fit?>(null) }
+        val fit = if (cover != null) held[0] ?: fresh else fresh.also { held[0] = it }
         val got by produceState(if (now) load(res, fit, part) else null, fit) { value?.let { if (it.fit == fit) return@produceState }; value = withContext(Dispatchers.IO) { load(res, fit, part) } }
         val a = got ?: return@BoxWithConstraints
         if (!now) LaunchedEffect(a) {
             delay(2500) // the app is on the screen and quiet by then
             withContext(Dispatchers.IO) { val t = SystemClock.elapsedRealtime(); a.frame.toChip(); a.parts.toChip(); Log.i("HEM", "start: to the chip later, ${SystemClock.elapsedRealtime() - t} ms") }
         }
-        Canvas(Modifier.fillMaxSize()) {
+        if (cover == null) Canvas(Modifier.fillMaxSize()) {
             if (!drawnOnce) { drawnOnce = true; Armor.startedMs = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(); Log.i("HEM", "start: first drawn ${Armor.startedMs} ms after the app") }
             val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())
             drawRect(Plate, o + Offset(f.side.toFloat(), f.topHeight.toFloat()), Size((f.fit.width - 2 * f.side).toFloat(), f.middle.toFloat()))
@@ -201,6 +204,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
             drawImage(f.low, o + Offset(0f, (f.topHeight + f.middle).toFloat()))
         }
         CompositionLocalProvider(LocalArmor provides a.parts, LocalUnit provides part, LocalSkin provides DarkSkin, LocalGlass provides glass, LocalWide provides wide) {
+            if (cover != null) { Box(Modifier.fillMaxSize(), content = cover); return@CompositionLocalProvider }
             // The keyboard may cover the bottom bar, never what is being typed.
             val keys = WindowInsets.ime.getBottom(density)
             fun d(px: Float) = with(density) { px.toDp() }

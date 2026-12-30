@@ -32,11 +32,11 @@ P=com.hybridelitemafia.unleashed.player
 adb logcat -c || true
 T=$P.test/androidx.test.runner.AndroidJUnitRunner
 adb get-state # a virtual phone that is gone must say so here, not hang
-timeout 600 adb shell am instrument -w -e class $P.RealAppTest $T | tee result.txt || true
+timeout 1100 adb shell am instrument -w -e class $P.RealAppTest $T | tee result.txt || true
 alive "in the app tests"
  adb pull /sdcard/Android/data/$P/files/. shots/ > /dev/null 2>&1 || true
 adb logcat -d > shots/log.txt || true
-grep -E "driver .* Hz" shots/log.txt || true
+grep -E "driver .* Hz|visuals: |full screen is" shots/log.txt | tail -20 || true
 # Frame times and memory, on a fresh start and with 200 songs. Virtual phones have no graphics chip, so compare, do not trust the size.
 adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE; do adb shell pm grant $P android.permission.$x 2> /dev/null || true; done
 adb logcat -c || true

@@ -43,11 +43,11 @@ class Pictures {
         part * (.55f + .45f * n)
     }, Rate.Like, shuffleOn = true, quote = Quotes.all[0])
 
-    private fun shot(name: String, skin: Skin = DarkSkin, content: @Composable () -> Unit) {
+    private fun shot(name: String, skin: Skin = DarkSkin, cover: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null, content: @Composable () -> Unit) {
         assumeTrue(out != null)
         Armor.chip = false
         rule.setContent {
-            CompositionLocalProvider(LocalArt provides { k, _ -> androidx.compose.runtime.remember(k) { art(k) } }) { ArmorFrame(glass = skin, now = true) { content() } }
+            CompositionLocalProvider(LocalArt provides { k, _ -> androidx.compose.runtime.remember(k) { art(k) } }) { ArmorFrame(glass = skin, now = true, cover = cover) { content() } }
         }
         File(out!!).mkdirs()
         rule.waitForIdle()
@@ -87,6 +87,24 @@ class Pictures {
     private val lib = LibraryState(groups = listOf("All Songs", "Albums", "Artists", "Folders", "Playlists", "Queue", "Genres", "Streams"), group = 0, count = songs.size, row = { songs[it] }, playingId = 1)
 
     @Test fun player() = shot("phone-1-player") { PlayerScreen(now, P) }
+    // Drawing the visuals needs a graphics chip, so these pages show one of the small pictures for the menus in their place.
+    private val view = VisualView(true, "glow-woods-4", "Glow Woods 4", true, 370, true)
+    private object V : VisualActions
+    private val still: @Composable (androidx.compose.ui.Modifier) -> Unit = { m ->
+        val b = rule.activity.assets.open("visuals/thumbs/glow-woods.jpg").use(BitmapFactory::decodeStream).asImageBitmap()
+        androidx.compose.foundation.Image(b, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    }
+    private val keys: @Composable () -> Unit = { VisualKeys(view, V, false) }
+    private val window: @Composable (androidx.compose.ui.Modifier) -> Unit = { m -> VisualWindow(view, V, m, still) }
+    private val seen = now.copy(visuals = true, hasVisuals = true, moving = true)
+    @Test fun visuals() = shot("phone-20-visuals") { PlayerScreen(seen, P, keys, window) }
+    @Test fun visualsOff() = shot("phone-21-visuals-off") { EqScreen(sliders, E, now.copy(hasVisuals = true), P, {}) }
+    @Test fun visualsEq() = shot("phone-22-visuals-eq") { EqScreen(sliders, E, seen, P, {}, keys, window) }
+    @Test fun visualsFull() = shot("phone-23-visuals-full", cover = { VisualFull(view, V, still) }) {}
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun visualsWide() = shot("phone-24-visuals-sideways") { PlayerScreen(seen, P, keys, window) }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun visualsWideEq() = shot("phone-25-visuals-sideways-eq") { EqScreen(sliders, E, seen, P, {}, keys, window) }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun visualsWideFull() = shot("phone-26-visuals-sideways-full", cover = { VisualFull(view, V, still) }) {}
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun visualsSmall() = shot("phone-27-visuals-small-eq") { EqScreen(sliders, E, seen, P, {}, keys, window) }
     @Test fun library() = shot("phone-2-library") { LibraryScreen(lib, L, now, P, {}) }
     @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
     @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
