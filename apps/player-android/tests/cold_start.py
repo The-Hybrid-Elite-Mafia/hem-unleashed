@@ -25,12 +25,14 @@ for i in range(3):
     t = time.monotonic()
     said = adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity").decode()
     window = next((l.split()[-1] for l in said.splitlines() if "TotalTime" in l), "?")
+    dark = 0.0
     while True:
         asked = time.monotonic()
         if lit() > .8 or asked - t > 40:
             break
-    took = f"{asked - t:.1f} s" if asked - t <= 40 else "never in 40 s"
-    print(f"MEASURE cold start {i + 1}: window {window} ms, picture on the glass at most {took} after the start", flush=True)
+        dark = asked - t
+    took = f"{dark:.1f} to {asked - t:.1f} s" if asked - t <= 40 else "never in 40 s"
+    print(f"MEASURE cold start {i + 1}: window {window} ms, picture on the glass {took} after the start", flush=True)
     if i == 0:
         time.sleep(3)
         open(picture, "wb").write(adb("exec-out", "screencap", "-p"))

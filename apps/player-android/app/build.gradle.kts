@@ -31,6 +31,8 @@ android {
         ndk { abiFilters += abis.keys }
     }
     // For timing only: built like a finished app, but signed with the throwaway test key. Never for people.
+    // A finished app leaves out the code and pictures nothing uses, and starts faster for it. What the engine calls by name is marked @Keep.
+    buildTypes { getByName("release") { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }
     buildTypes { create("measure") { initWith(getByName("release")); signingConfig = signingConfigs.getByName("debug"); matchingFallbacks += "release" } }
     ndkVersion = "29.0.14206865"
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }

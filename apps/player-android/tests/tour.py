@@ -1,0 +1,51 @@
+# HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+"""Uses the finished kind of build by hand, the way a person would: finds words on the screen and taps them.   tour.py <package> <folder for pictures>"""
+import re, subprocess, sys, time
+
+package, folder = sys.argv[1:]
+
+def adb(*a):
+    return subprocess.run(["adb", *a], capture_output=True, timeout=60).stdout.decode(errors="replace")
+
+def words():
+    """Every word on the screen, with the middle of its place."""
+    adb("shell", "uiautomator", "dump", "/sdcard/tour.xml")
+    found = {}
+    for node in re.findall(r"<node [^>]*>", adb("exec-out", "cat", "/sdcard/tour.xml")):
+        x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+        for kind in ("text", "content-desc"):
+            t = re.search(rf' {kind}="([^"]*)"', node).group(1)
+            if t:
+                found[t] = ((x1 + x2) // 2, (y1 + y2) // 2)
+    return found
+
+def wait(word):
+    end = time.monotonic() + 40
+    while True:
+        seen = words()
+        if word in seen:
+            return seen[word]
+        if time.monotonic() > end:
+            subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-stuck.png", shell=True)
+            sys.exit(f"tour: never saw '{word}', only {sorted(seen)}")
+
+def tap(word):
+    x, y = wait(word)
+    adb("shell", "input", "tap", str(x), str(y))
+
+adb("logcat", "-c")
+adb("shell", "am", "force-stop", package)
+adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
+tap("No more tips")
+# Each page, and something on it that only the engine or its database can fill in.
+for page, proof in (("Library", "All songs"), ("EQ", "Preamp"), ("Search", None), ("Menu", "Fades and gaps")):
+    tap(page)
+    time.sleep(2)
+    subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-{page}.png", shell=True)
+    if proof:
+        wait(proof)
+log = adb("logcat", "-d")
+bad = [l for l in log.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l)]
+if bad or not adb("shell", "pidof", package).strip():
+    sys.exit("tour: the finished kind of build crashed\n" + "\n".join(bad))
+print("MEASURE finished build: Library, EQ, Search and Menu opened and filled in, no crash")

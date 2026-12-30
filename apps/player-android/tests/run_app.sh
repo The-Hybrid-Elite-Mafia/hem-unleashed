@@ -21,13 +21,16 @@ adb pull /sdcard/Android/data/$P/files/failed-measure.png shots/ > /dev/null 2>&
 starts() {
   adb logcat -c || true
   timeout 200 python3 "$(dirname "$0")/cold_start.py" $P "$1" || true
-  adb logcat -d | grep -o "HEM.*: start: .*" | tail -3 | sed "s/^/MEASURE /" || true
+  adb logcat -d | grep -o "HEM.*: start: .*" | tail -6 | sed "s/^/MEASURE /" || true
 }
 adb shell pm clear $P > /dev/null; for x in POST_NOTIFICATIONS READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE; do adb shell pm grant $P android.permission.$x 2> /dev/null || true; done
 echo "MEASURE test build"; starts shots/0-start.png
 adb uninstall $P > /dev/null; adb install -g "$2/app-measure.apk" > /dev/null
 echo "MEASURE finished kind of build"; starts shots/0-start-finished.png
+# The smaller build must still work: open every page of the bottom bar.
+timeout 300 python3 "$(dirname "$0")/tour.py" $P shots || small=bad
 echo "MEASURE app file: $(stat -c %s "$2/app-debug.apk") bytes, arm64 parts only: $(unzip -v "$2/app-debug.apk" | awk '$8 !~ /lib\/(armeabi|x86)/ && NF==8 {n+=$3} END {print n}') bytes"
 adb emu kill || true
+[ -z "${small:-}" ] || exit 1
 grep -q "^OK (" measure.txt || { echo "measuring failed"; exit 1; }
 if ! grep -q "^OK (" result.txt; then grep -E "FATAL|AndroidRuntime|F DEBUG|F libc|hemplayer" shots/log.txt | tail -60; exit 1; fi

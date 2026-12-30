@@ -84,6 +84,7 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
         private fun keep(b: Bitmap): Bitmap = if (chip) b.copy(Bitmap.Config.HARDWARE, false)?.also { b.recycle() } ?: b else b
         /** Reads a part at the size it is shown, never on the drawing thread. `k`: how much smaller than the artwork the stored picture is. */
         fun part(r: Resources, id: Int, k: Float, unit: Float): Part = read(r, id, k, unit).let { (b, size) -> Part(keep(b).asImageBitmap(), size) }
+        internal var note = "" // where the time of the frame went
         private fun read(r: Resources, id: Int, k: Float, unit: Float): Pair<Bitmap, Float> {
             val o = BitmapFactory.Options()
             val want = min(1f, unit) // the art is stored as a 1440 wide phone shows it
@@ -101,7 +102,7 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
         fun frame(r: Resources, f: Fit): FrameArt {
             val begun = synchronized(this) { early.also { early = null } }
             val art = if (begun?.first == f.unit) begun.second.get() else read(r, R.drawable.armor_frame, 1f, f.unit)
-            val whole = art.first
+            val whole = art.first; val t0 = SystemClock.elapsedRealtime(); var chipMs = 0L
             fun cut(x: Int, y: Int, w: Int, h: Int): ImageBitmap {
                 val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
                 val c = android.graphics.Canvas(b)
@@ -112,11 +113,12 @@ class Armor(val unit: Float, private val read: (Int, Float) -> Part) {
                     c.drawBitmap(whole, android.graphics.Rect((sx.first * k).roundToInt(), (sy.first * k).roundToInt(), min(whole.width, (sx.second * k).roundToInt()), min(whole.height, (sy.second * k).roundToInt())),
                         android.graphics.Rect(dx.first - x, dy.first - y, dx.second - x, dy.second - y), paint)
                 }
-                return keep(b).asImageBitmap()
+                val t = SystemClock.elapsedRealtime()
+                return keep(b).asImageBitmap().also { chipMs += SystemClock.elapsedRealtime() - t }
             }
             val side = f.px(230); val top = f.px(345); val low = f.px(300)
             val middle = f.height - top - low
-            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle() }
+            return FrameArt(f, cut(0, 0, f.width, top), cut(0, top, side, middle), cut(f.width - side, top, side, middle), cut(0, f.height - low, f.width, low), side, top, middle).also { whole.recycle(); note = "cut ${SystemClock.elapsedRealtime() - t0 - chipMs}, to the chip $chipMs" }
         }
     }
 }
@@ -172,6 +174,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
         val got by produceState(if (now) load(res, fit, part) else null, fit) { value?.let { if (it.fit == fit) return@produceState }; value = withContext(Dispatchers.IO) { load(res, fit, part) } }
         val a = got ?: return@BoxWithConstraints
         Canvas(Modifier.fillMaxSize()) {
+            if (!drawnOnce) { drawnOnce = true; Log.i("HEM", "start: first drawn ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after the app") }
             val f = a.frame; val o = Offset(left.toFloat(), top.toFloat())
             drawRect(Plate, o + Offset(f.side.toFloat(), f.topHeight.toFloat()), Size((f.fit.width - 2 * f.side).toFloat(), f.middle.toFloat()))
             drawImage(f.top, o)
@@ -189,10 +192,11 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
     }
 }
 private val Plate = Color(0xFF02070A)
+private var drawnOnce = false
 private fun load(r: Resources, f: Fit, unit: Float) = Armor(unit) { id, k -> Armor.part(r, id, k, unit) }.let { parts ->
     val from = SystemClock.elapsedRealtime(); val born = Process.getStartElapsedRealtime()
     val frame = Armor.frame(r, f); val framed = SystemClock.elapsedRealtime()
-    Loaded(f, parts.ready(), frame).also { Log.i("HEM", "start: art begun ${from - born} ms after the app, frame took ${framed - from} ms, all of it ${SystemClock.elapsedRealtime() - from} ms") }
+    Loaded(f, parts.ready(), frame).also { Log.i("HEM", "start: art begun ${from - born} ms after the app, frame took ${framed - from} ms (${Armor.note}), all of it ${SystemClock.elapsedRealtime() - from} ms") }
 }
 
 // ---- drawing
