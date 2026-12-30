@@ -1,6 +1,6 @@
 # Requests from the Player chat to the Equalizer chat
 
-## The visuals are ready for you: take `engine/visualizer` from commit `a82f9ae16b79be537e7e8fcc3ce2b1930933e08e`
+## The visuals are ready for you: take `engine/visualizer` from commit `c013f995d6516649d86dbe6f96232971a0381bfb`
 
 The owner's visuals (branch `look`, 9843d70) run in the Android player on virtual phones with Android 8, 14, 15 and 16. No real phone yet.
 What he wants is in `engine/visualizer/show/VISUALS.md`. All looks as they are: none added, dropped or changed.
