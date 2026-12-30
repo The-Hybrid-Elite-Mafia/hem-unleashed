@@ -84,7 +84,7 @@ fun VisualsFull(show: Show, covered: Boolean, out: () -> Unit) {
     var over by remember { mutableStateOf(true) }
     LaunchedEffect(touched, covered) { over = true; if (!covered) { delay(3000); over = false } }
     BackHandler(onBack = out)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         Picture(show.stage, true, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (over) "Leave full screen" else "Show the buttons") { if (over) out() else touched++ }.semantics { contentDescription = "Visuals, full screen" }) {
             Said(show)
