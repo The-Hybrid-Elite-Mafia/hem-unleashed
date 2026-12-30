@@ -4,6 +4,7 @@ package com.hybridelitemafia.unleashed.player
 import kotlin.math.log10
 import android.app.NotificationManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
@@ -76,6 +77,7 @@ class RealAppTest {
     private fun shot(name: String) {
         step("picture $name")
         repeat(12) { rule.mainClock.advanceTimeBy(48); Thread.sleep(25) } // let the finished screen reach the glass
+        if (Build.VERSION.SDK_INT >= 37 && Build.HARDWARE == "ranchu") return // a virtual Android 17 crashes when its screen is read
         val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

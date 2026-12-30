@@ -65,7 +65,9 @@ for page, proof in (("Library", "All Songs"), ("EQ", "Preamp"), ("Search", None)
 def crashed():
     log = adb("logcat", "-d")
     lines = log.splitlines()
-    bad = [n for n, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l)]
+    # Only what our own app wrote: other apps on the phone have troubles of their own.
+    ours = set(re.findall(rf"Start proc (\d+):{re.escape(package)}/", log)) | set(adb("shell", "pidof", package).split())
+    bad = [n for n, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLink|NoSuchMethodError", l) and (l.split() + [""] * 3)[2] in ours]
     if bad or not adb("shell", "pidof", package).strip():
         subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-crash.png", shell=True)
         sys.exit("tour: the finished kind of build crashed\n" + "\n".join(lines[bad[0]:bad[0] + 45] if bad else lines[-60:]))
