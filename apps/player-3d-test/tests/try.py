@@ -10,10 +10,10 @@ def shot(n):
 def log(): return adb("logcat", "-d", "-s", "HEM3D:*", "AndroidRuntime:E", "DEBUG:*", "libc:F", "Filament:*")
 def pid(): return sh("pidof", P).strip()
 def check(name, ok, more=""): print(("ok    " if ok else "FAIL  ") + name, more, flush=True); ok or bad.append(name)
-def find(text):
+def find(text, what="text"):
     for _ in range(4):
         sh("uiautomator", "dump", "/sdcard/u.xml", t=90); x = sh("cat", "/sdcard/u.xml")
-        m = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+        m = re.search(what + r'="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
         if m: a, b, c, d = map(int, m.groups()); return (a + c) // 2, (b + d) // 2
         time.sleep(2)
 def tap(text):
@@ -34,14 +34,18 @@ sh("input", "swipe", str(w * 2 // 10), str(h // 2), str(w * 8 // 10), str(h // 2
 sh("input", "swipe", str(w // 2), str(h * 4 // 10), str(w // 2), str(h * 6 // 10), "700"); time.sleep(3); shot("4-from-above")
 tap("Pause"); time.sleep(24); check("Pause turns into Play", bool(find("Play"))); a = len(lines()); time.sleep(5); check("paused: nothing is drawn any more", len(lines()) == a); shot("5-paused")
 tap("Play"); time.sleep(6); check("goes on", len(lines()) > a)
-sh("input", "keyevent", "HOME"); time.sleep(12); a = len(lines()); time.sleep(4); check("out of sight: nothing is drawn", len(lines()) == a and pid() == first); sh("am", "start", "-W", "-n", f"{P}/.Main"); time.sleep(8); check("back again", pid() == first and bool(find("Play"))); tap("Play"); time.sleep(5); shot("6-back"); check("draws again", len(lines()) > a)
 sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(12); shot("7-sideways"); check("turned sideways", pid() == first)
 sh("settings", "put", "system", "user_rotation", "0"); time.sleep(8); tap("Speed: 60"); time.sleep(5); check("full speed is on", bool(find("Speed: full")))
 tap("Licenses"); time.sleep(12); shot("8-licenses"); check("the licenses open", bool(find("OK"))); sh("input", "keyevent", "BACK"); time.sleep(2)
 sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/Test%20Song.flac"); time.sleep(4)
 tap("Pick a song"); time.sleep(8); shot("9-picker"); at = find("Test Song.flac") or find("Test Song")
-if not at: sh("input", "keyevent", "BACK"); print("note  the phone's chooser did not list the file")
+if not at:  # not among the newest ones: look in the folder itself
+    menu = find("Show roots", "content-desc"); menu and sh("input", "tap", *map(str, menu)); time.sleep(5); d = find("Downloads"); d and sh("input", "tap", *map(str, d)); time.sleep(6); shot("9-folder"); at = find("Test Song.flac") or find("Test Song")
+check("the phone's chooser shows the song", bool(at))
+if not at: sh("input", "keyevent", "BACK"); time.sleep(3); sh("input", "keyevent", "BACK")
 else: sh("input", "tap", *map(str, at)); time.sleep(12); check("the picked song is named", bool(find("Test Song"))); check("the picked song plays", bool(find("Pause"))); shot("10-song")
+# Last, because Android 17's own system falls over here on virtual phones
+sh("input", "keyevent", "HOME"); time.sleep(12); a = len(lines()); time.sleep(4); check("out of sight: nothing is drawn", len(lines()) == a and pid() == first); sh("am", "start", "-W", "-n", f"{P}/.Main"); time.sleep(8); check("back again", pid() == first and bool(find("Play"))); tap("Play"); time.sleep(5); shot("6-back"); check("draws again", len(lines()) > a)
 check("never fell over", pid() == first and "FATAL" not in log()); n = lines(); check("no failed song", "song failed" not in log())
 print("MEASURE a second:", " ".join(f"{x[0]:.1f}" for x in n[-40:])); print("MEASURE sound gaps", n[-1][4] if n else "?", "level", n[-1][3] if n else "?")
 open(f"{out}/log.txt", "w").write(adb("logcat", "-d")); print("bad:", bad); sys.exit(bool(bad))

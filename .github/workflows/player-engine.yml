@@ -66,8 +66,7 @@ jobs:
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
           ffmpeg -v error -f lavfi -i "sine=f=110:d=30" -af "tremolo=f=2:d=0.9" -ac 2 song.flac
-          # The better translator, but Android 17's own programs fall over with it.
-          [ ${{ matrix.api }} -ge 37 ] || export HEM_GPU=swangle_indirect
+          export HEM_GPU=swangle_indirect
           . engine/playback/tests/start_emulator.sh ${{ matrix.api }}
           grep -iE 'gpu|angle|swift|vulkan' emulator.log | head -8 || true
           mkdir -p shots; sleep $([ ${{ matrix.api }} -ge 35 ] && echo 60 || echo 0)

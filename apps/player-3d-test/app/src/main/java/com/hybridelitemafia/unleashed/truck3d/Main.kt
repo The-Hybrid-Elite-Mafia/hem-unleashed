@@ -139,15 +139,16 @@ class Main : Activity(), SurfaceHolder.Callback {
     }
 
     private fun show() {
-        Native.numbers(v); val on = v[0].toInt() == 2; play.setText(if (on) R.string.pause else R.string.play)
+        Native.numbers(v); val on = v[0].toInt() == 2; getString(if (on) R.string.pause else R.string.play).let { if (play.text != it) play.text = it }
         val wrong = Native.error()
-        numbers.text = when {
+        val now = when {
             wrong.isNotEmpty() -> wrong
             v[9] > 0 && v[11] > 0 -> getString(R.string.resting)
             v[11] == 0f -> getString(R.string.starting)
             else -> getString(R.string.measured, v[2], v[3], if (v[4] > 0) getString(R.string.chip, v[4]) else getString(R.string.no_chip), (v[6] * v[5]).toInt(), (v[7] * v[5]).toInt(), v[1].toInt(),
                 when (v[10].toInt()) { 1 -> getString(R.string.lighter); 2 -> getString(R.string.lighter_slow); 3 -> getString(R.string.lighter_heat); else -> "" })
         }
+        if (numbers.text.toString() != now) numbers.text = now
     }
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has); if (!has) return
