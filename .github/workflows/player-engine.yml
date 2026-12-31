@@ -66,7 +66,9 @@ jobs:
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
           ffmpeg -v error -f lavfi -i "sine=f=110:d=30" -af "tremolo=f=2:d=0.9" -ac 2 song.flac
+          export HEM_GPU=swangle_indirect
           . engine/playback/tests/start_emulator.sh ${{ matrix.api }}
+          grep -iE 'gpu|angle|swift|vulkan' emulator.log | head -8 || true
           mkdir -p shots; sleep $([ ${{ matrix.api }} -ge 35 ] && echo 60 || echo 0)
           timeout 180 adb install a/x86_64.apk
           timeout 900 python3 -u apps/player-3d-test/tests/try.py shots song.flac

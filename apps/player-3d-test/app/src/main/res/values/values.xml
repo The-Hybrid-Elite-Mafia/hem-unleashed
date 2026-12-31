@@ -16,6 +16,7 @@
     <string name="chip">graphics chip %1$.1f ms</string>
     <string name="no_chip">graphics chip time not given by this phone</string>
     <string name="lighter">  ·  picture made lighter for the sound</string>
+    <string name="lighter_slow">  ·  picture made lighter, it was too slow</string>
     <string name="lighter_heat">  ·  picture made lighter, the phone is hot</string>
     <color name="ink">#0B0713</color>
     <style name="Dark" parent="@android:style/Theme.Material.NoActionBar">

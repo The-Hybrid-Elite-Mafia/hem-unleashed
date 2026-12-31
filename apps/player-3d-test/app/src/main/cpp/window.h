@@ -21,7 +21,7 @@ namespace hem::rig {
 
 struct Numbers {  // measured, for the last second
     float perSecond = 0, slowestMs = 0, chipMs = 0, scale = 0;
-    int width = 0, height = 0, level = 2, resting = 0;
+    int width = 0, height = 0, level = 2, resting = 0, why = 0;  // why it draws less: 1 the sound, 2 too slow, 3 the heat
 };
 
 class Window {
@@ -71,7 +71,7 @@ private:
     AChoreographer* choreographer_ = nullptr;
     void (*post64_)(AChoreographer*, void (*)(int64_t, void*), void*) = nullptr;
     bool posted_ = false;
-    int width_ = 0, height_ = 0, pictures_ = 0;
+    int width_ = 0, height_ = 0, pictures_ = 0, why_ = 0, slow_ = 0;
     long long tickAt_ = 0, last_ = 0, since_ = 0, shown_ = 0, quietSince_ = 0, gaps_ = 0;
     double between_ = 1 / 60., slowest_ = 0;
 };

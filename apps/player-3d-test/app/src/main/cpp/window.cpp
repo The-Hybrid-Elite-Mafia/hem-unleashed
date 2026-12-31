@@ -85,9 +85,12 @@ void Window::picture(long long now) {
     Numbers n; n.perSecond = float(pictures_ / secs); n.slowestMs = float(slowest_); n.width = w; n.height = h; n.scale = scene_->scale(); n.level = scene_->quality();
     if (auto f = renderer_->getFrameInfoHistory(1); !f.empty() && f[0].denoisedGpuFrameDuration > 0) n.chipMs = float(double(f[0].denoisedGpuFrameDuration) * 1e-6);
     const long long gaps = song_.gaps();
+    slow_ = n.perSecond * pace < .6 ? slow_ + 1 : 0;
     // The sound comes first: one gap while this draws, and the picture gets lighter. It stays that way until the app starts again.
-    if (gaps > gaps_ && scene_->quality() > 0) { SAY("%lld gaps in the sound: drawing less", gaps - gaps_); scene_->quality(scene_->quality() - 1); }
-    if (hot_ && scene_->quality() > 1) scene_->quality(1);
+    if (int why = gaps > gaps_ ? 1 : hot_ && scene_->quality() > 1 ? 3 : slow_ >= 3 ? 2 : 0; why && scene_->quality() > 0) {
+        SAY("drawing less, reason %d, %lld gaps", why, gaps - gaps_); scene_->quality(scene_->quality() - 1); why_ = why; slow_ = 0;
+    }
+    n.level = scene_->quality(); n.why = why_;
     gaps_ = gaps; since_ = now; pictures_ = 0; slowest_ = 0;
     SAY("%.1f a second, slowest %.0f ms, chip %.1f ms, drawn at %.2f of %dx%d, level %d, gaps %lld, screen %.0f", n.perSecond, n.slowestMs, n.chipMs, n.scale, w, h, n.level, gaps, 1 / between_);
     std::lock_guard g(numbersM_); numbers_ = n;

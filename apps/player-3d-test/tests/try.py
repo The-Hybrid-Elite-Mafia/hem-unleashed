@@ -19,13 +19,15 @@ def find(text):
 def tap(text):
     at = find(text); check(f"the button {text} is there", bool(at)); at and sh("input", "tap", *map(str, at)); return at
 def lines(): return [tuple(map(float, m)) for m in re.findall(r"HEM3D *: ([\d.]+) a second, slowest (\d+) ms.*?drawn at ([\d.]+) of.*?level (\d), gaps (\d+)", log())]
+# These phones have no graphics chip: a small screen, or one picture takes them seconds.
+sh("wm", "size", "432x960"); sh("wm", "density", "168"); sh("settings", "put", "secure", "immersive_mode_confirmations", "confirmed"); time.sleep(5)
 adb("push", song, "/sdcard/Download/Test Song.flac"); adb("logcat", "-c"); sh("am", "start", "-W", "-n", f"{P}/.Main")
 for _ in range(60):
     if lines(): break
     time.sleep(2)
 check("the scene draws", bool(lines()), re.findall(r"scene ready.*", log())[:1]); first = pid(); time.sleep(4); shot("1-start")
 tap("Our beat"); time.sleep(20); shot("2-beat"); n = lines(); check("pictures while the beat plays", len(n) > 5 and n[-1][0] > 0, n[-3:]); gaps = n[-1][4] if n else -1
-size = tuple(map(int, re.search(r"(\d+)x(\d+)", sh("wm", "size")).groups())); w, h = size
+size = tuple(map(int, re.findall(r"(\d+)x(\d+)", sh("wm", "size"))[-1])); w, h = size
 sh("input", "swipe", str(w * 2 // 10), str(h // 2), str(w * 8 // 10), str(h // 2), "900"); time.sleep(3); shot("3-dragged"); check("still there after dragging", pid() == first)
 sh("input", "swipe", str(w // 2), str(h * 4 // 10), str(w // 2), str(h * 6 // 10), "700"); time.sleep(3); shot("4-from-above")
 tap("Pause"); time.sleep(14); check("Pause turns into Play", bool(find("Play"))); a = len(lines()); time.sleep(5); check("paused: nothing is drawn any more", len(lines()) == a); shot("5-paused")
