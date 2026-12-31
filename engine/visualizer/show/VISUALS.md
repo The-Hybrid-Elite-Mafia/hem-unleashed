@@ -8,7 +8,7 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 |---|---|
 | `looks/*.frag` | 41 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 371 versions: a look, a number and nine settings |
+| `show.json` | 370 versions: a look, a number and nine settings, and a tenth (`shake`) on the ones where it is not 1 |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -59,6 +59,14 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 
 ## His own truck
 `big-rig-7` is the one the owner saved himself: the red truck, all nine settings plain. It is his second favorite. Show it as "My Big Rig 1", and let it start out already liked.
+
+## The shake (Dec 31, 2026)
+The owner wanted drums, guitar and voice to hit better, "like a vibration", not the bass, and a day later "make that thing shake". It is meant to be big: the truck leans and bends on a snare. If you took this folder before that date, take these again:
+- `cpp/visuals.h` and `.cpp`: `Heard::hit` (new, worked out in `Ear::step`), `Mix::shake` (new, the tenth number, 1 when show.json leaves it out), and two more lines in `Painter::draw` for `u_hit` and `K_SHAKE`. Nothing else changed.
+- all of `looks/*.frag`: the shake itself is in there. Finished shaders kept on disk have to be thrown away once.
+- `show.json`: 59 versions have their own calmer shake, and some of them less kick or speed, because they flickered too much. `neon-city-4` is gone; if somebody liked it, skip it quietly.
+
+In Menu, Visuals: a slider **Drums, guitar, voice**, 0 to 300%, 100% to start, that multiplies `shake` in every version, and is remembered. With "remove animations" on: a quarter of it.
 
 ## Own files
 The try-out page also saves single visuals ending in `.hemviz` or `.hemviz.zip`: a zip with `visual.frag`, `info.json`, `thumb.png` and maybe `image.png`. Same inputs, no `K_` settings. `Painter` draws those as they are. Opening them can come after the show works.

@@ -27,11 +27,12 @@ int main(int argc, char** argv) {
     // the list
     std::vector<Item> all;
     const std::string text = read(here / "show.json");
-    const std::regex row(R"re(\["([a-z0-9-]+)",(\d+)((?:,-?[0-9.]+){9})\])re");
+    const std::regex row(R"re(\["([a-z0-9-]+)",(\d+)((?:,-?[0-9.]+){9,10})\])re");
     for (std::sregex_iterator i(text.begin(), text.end(), row), e; i != e; ++i) {
         Item it{(*i)[1], std::stoi((*i)[2]), {}};
         std::istringstream n((*i)[3].str());
         for (float* v : {&it.mix.hue, &it.mix.spread, &it.mix.drift, &it.mix.mirror, &it.mix.twist, &it.mix.spin, &it.mix.zoom, &it.mix.speed, &it.mix.punch}) n.ignore(), n >> *v;
+        if (float v; n.ignore() && n >> v) it.mix.shake = v;
         all.push_back(it);
     }
     std::set<std::string> looks, photo, ids;
@@ -96,6 +97,29 @@ int main(int argc, char** argv) {
             std::printf("%.0f Hz, %d samples: %d beats in 5 s\n", rate, count, beats);
             check(beats >= 9 && beats <= 11, "beats are missed or doubled");
         }
+        // hits: the bass alone must leave it still, a snare and a held note over that bass must not
+        const auto low = [](double t) { return .3 * std::sin(2 * M_PI * 55 * t); };
+        const auto snare = [&](double t) { const double k = std::fmod(t, .5); return low(t) + .3 * std::sin(2 * M_PI * 210 * t) * std::exp(-k * 16) + .25 * std::sin(2 * M_PI * 1730 * t + 40 * std::sin(2 * M_PI * 437 * t)) * std::exp(-k * 14); };
+        const auto guitar = [&](double t) { const double k = std::fmod(t, .5); double s = low(t); for (int n = 1; n < 9; ++n) s += .2 / n * std::sin(2 * M_PI * 294 * n * t) * std::min(1., k / .004) * std::exp(-k * 5); return s; };
+        const auto hits = [&](auto&& what, double rate, int count) {
+            Ear e;
+            int found = 0, since = 99;
+            std::vector<float> x(size_t(count), 0.f);
+            float was = 0;
+            for (int f = 0; f < 360; ++f) {
+                for (int i = 0; i < count; ++i) x[size_t(i)] = float(what(3 + f / 60. - (count - 1 - i) / rate));
+                const float now = e.step(x.data(), count, rate, 1 / 60.).hit;
+                check(now >= 0 && now <= 1, "a hit out of range");
+                if (++since > 6 && now > was + .15f && f > 60) ++found, since = 0;
+                was = now;
+            }
+            return found;
+        };
+        for (const auto& [rate, count] : {std::pair{48000., 2048}, {44100., 2048}, {96000., 2048}, {48000., 1024}}) {
+            const int b = hits(low, rate, count), s = hits(snare, rate, count), g = hits(guitar, rate, count);
+            std::printf("%.0f Hz, %d samples: hits in 5 s: bass alone %d, snare %d, guitar %d\n", rate, count, b, s, g);
+            check(b == 0, "the bass alone shakes it"), check(s >= 9 && s <= 11, "snares are missed or doubled"), check(g >= 9 && g <= 11, "guitar notes are missed or doubled");
+        }
         Ear ear;
         std::vector<float> junk(2048, NAN);
         check(std::isfinite(ear.step(junk.data(), 2048, 48000, 1 / 60.).bass), "broken samples got through");
@@ -158,6 +182,25 @@ int main(int argc, char** argv) {
             Painter q;
             check(q.restore(l, kept) && q.use(l).empty(), l + " does not come back from disk");
         }
+    }
+    // the shake: a hit moves the picture, a mix without shake does not
+    for (const char* l : {"big-rig", "silk-riot"}) {
+        const auto one = [&](float hit, float shake) {
+            Painter p;
+            p.setSelfScaling(false), p.setScale(1), p.screen(w, h);
+            p.warm(l, read(here / "looks" / (std::string(l) + ".frag"))), p.use(l);
+            Heard e = heard[3];
+            Mix m;
+            m.shake = shake;
+            for (int f = 0; f < 12; ++f) e.hit = f > 8 ? hit : 0, glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(e, m, 1 / 60.);
+            grab();
+            return px;
+        };
+        const auto still = one(0, 1), hit = one(1, 1), off = one(1, 0);
+        double d = 0;
+        for (size_t i = 0; i < still.size(); ++i) d += std::abs(still[i] - hit[i]);
+        std::printf("%s: a hit changes the picture by %.3f\n", l, d / (w * h * 3. * 255));
+        check(d / (w * h * 3. * 255) > .01, std::string(l) + " does not shake"), check(still == off, std::string(l) + " shakes with the shake off");
     }
     // changing looks: melts, no jump, and the size can change on the way
     {

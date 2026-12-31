@@ -1,6 +1,7 @@
 // HEM Unleashed visuals. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
 #include "hem/visualizer/stage.h"
 
+#include <cmath>
 #include <GLES3/gl3.h>
 
 #include <algorithm>
@@ -104,6 +105,7 @@ Stage::Stage(Files f, std::uint64_t seed) : files_(std::move(f)) {
             it.number = int(v);
             bool ok = true;
             for (float* x : {&it.mix.hue, &it.mix.spread, &it.mix.drift, &it.mix.mirror, &it.mix.twist, &it.mix.spin, &it.mix.zoom, &it.mix.speed, &it.mix.punch}) ok = ok && w.number(v), *x = float(v);
+            it.mix.shake = ok && w.number(v) ? float(v) : 1;  // left out when it is 1
             if (ok && byId_.contains(it.look)) all.push_back(it);
         }
     }
@@ -128,10 +130,14 @@ Stage::~Stage() {
 
 std::string Stage::path(const std::string& n) const { return files_.keep + "/" + n; }
 
+// What the listener set, on top of what the version has. A phone without animations gets a quarter.
+static float shakeOf(const Mix& m, const Rules& r) { return m.shake * r.shake * (r.calm ? .25f : 1); }
+
 // ---------- what the screens ask for ----------
 void Stage::rules(const Rules& r) {
     std::lock_guard g(m_);
     rules_ = r;
+    rules_.shake = std::isfinite(r.shake) ? std::clamp(r.shake, 0.f, 3.f) : 1;
     show_->setOnlyLiked(r.onlyLiked);
 }
 void Stage::votes(const std::string& kept) {
@@ -198,7 +204,7 @@ std::string Stage::name(const std::string& id) const {
 Playing Stage::playing() const {
     std::lock_guard g(m_);
     Playing p;
-    if (any_) p.id = now_.id(), p.look = now_.look, p.name = name(p.id), p.liked = show_->liked().contains(p.id);
+    if (any_) p.id = now_.id(), p.look = now_.look, p.name = name(p.id), p.liked = show_->liked().contains(p.id), p.shake = shakeOf(now_.mix, rules_);
     p.waiting = forward_ || picking_;
     p.left = show_->count(), p.pictures = pictures_, p.scale = scale_, p.perSecond = perSecond_, p.leftOut = leftOut_;
     return p;
@@ -258,7 +264,7 @@ void Stage::begin(std::function<bool(bool)> attach) {
     asked_.clear(), building_.clear();
     attach_ = std::move(attach), on_ = false, drawn_ = 0;
     {  // the same phone, driver and app version, or it is built again
-        std::string s = files_.version;
+        std::string s = files_.version + " looks 2";  // 2: the shake. Goes up when the looks change, so nothing finished before that is used
         for (const unsigned k : {GL_RENDERER, GL_VERSION}) if (const auto* t = reinterpret_cast<const char*>(glGetString(k))) s += t;
         std::uint64_t h = 1469598103934665603u;
         for (const char c : s) h = (h ^ std::uint8_t(c)) * 1099511628211u;
@@ -447,7 +453,7 @@ bool Stage::frame(const Heard& h, int width, int height, double dt, double pace)
     bool calm, hot;
     {
         std::lock_guard g(m_);
-        mix = now_.mix, calm = rules_.calm, hot = rules_.hot;
+        mix = now_.mix, mix.shake = shakeOf(mix, rules_), calm = rules_.calm, hot = rules_.hot;
         if (newPicture_) painter_->photo(picture_.data(), pictureW_, pictureH_), newPicture_ = false, settle_ = std::max(settle_, .1);
     }
     painter_->setCalm(calm), painter_->setMost(hot ? .5f : 1.f), painter_->setPace(pace);
@@ -473,7 +479,7 @@ bool Stage::frame(const Heard& h, int width, int height, double dt, double pace)
     }
     std::lock_guard g(m_);
     ++pictures_;
-    scale_ = painter_->scale();
+    scale_ = std::min(painter_->scale(), hot ? .5f : 1.f);  // as really drawn
     if (dt > 0) perSecond_ = perSecond_ > 0 ? perSecond_ + .05 * (1 / dt - perSecond_) : 1 / dt;
     settle_ -= std::clamp(dt, 0., .1);
     // It crawls even at the smallest size, while others run fine here: out of the show.

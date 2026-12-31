@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
 
     {  // the lists, names and votes: no drawing yet
         Stage s(files, 1);
-        CHECK(s.looks().size() == 41 && s.playing().left == 371 - 0 - [&] { int n = 0; const std::string t = asset("show.json"); for (size_t a = 0; (a = t.find("[\"photo-", a)) != t.npos; ++a) ++n; return n; }());
+        CHECK(s.looks().size() == 41 && s.playing().left == 370 - [&] { int n = 0; const std::string t = asset("show.json"); for (size_t a = 0; (a = t.find("[\"photo-", a)) != t.npos; ++a) ++n; return n; }());
         CHECK(s.name("big-rig-7") == "My Big Rig 1" && s.name("glow-woods-4") == "Glow Woods 4" && s.name("glow-woods-1") == "Glow Woods" && s.name("planet-tunnel-1") == "Photo Tunnel");
         CHECK(s.liked().size() == 1 && s.liked()[0].first == "big-rig-7" && s.votes() == "big-rig-7|");
         s.vote("wax-1", 1), s.vote("wax-2", -1), s.vote("nothing-9", 1);
@@ -109,6 +109,21 @@ int main(int argc, char** argv) {
         CHECK(s.out().size() == 1);
         s.bringBack("");
         CHECK(s.out().empty() && s.votes() == "wax-1|");
+    }
+    {  // the shake: each version's own, times the slider, a quarter without animations. One that is gone is skipped quietly
+        Stage s(files, 11);
+        Runner r(s);
+        const auto on = [&](const char* id, Rules rule) { rule.seconds = 0; s.rules(rule); CHECK(s.start(id)); CHECK(r.until([&] { return s.playing().id == id && !s.busy(); })); return s.playing().shake; };
+        const auto near = [](float a, double b) { return std::abs(a - b) < 1e-4; };
+        CHECK(near(on("wild-bloom-1", {}), .7) && near(on("silk-riot-1", {}), 1));
+        CHECK(near(on("wild-bloom-1", {.shake = 3}), 2.1) && near(on("wild-bloom-1", {.shake = 0}), 0) && near(on("silk-riot-1", {.calm = true, .shake = 2}), .5));
+        CHECK(near(on("silk-riot-1", {.shake = NAN}), 1) && near(on("silk-riot-1", {.shake = 99}), 3));
+        CHECK(!s.start("neon-city-4") && s.name("neon-city-5") == "Neon City 5");
+        s.votes("neon-city-4|");
+        CHECK(s.liked().empty());
+        s.rules({.seconds = .2, .onlyLiked = true});  // the only like is gone: everything plays, not a black screen
+        const auto was = s.playing().id;
+        CHECK(r.until([&] { return s.playing().id != was; }) && r.light() > .003 && s.playing().leftOut.empty());
     }
     fs::remove_all(keep);
 
@@ -197,7 +212,7 @@ int main(int argc, char** argv) {
         s.rules({.seconds = 0, .hot = true});
         Runner r(s);
         CHECK(r.until([&] { return s.playing().pictures > 30; }));
-        CHECK(s.playing().scale <= .66f);
+        CHECK(s.playing().scale <= .5f);
         s.rules({.seconds = 0, .calm = true}), s.next();
         CHECK(r.until([&] { return !s.busy(); }) && r.light() > .003);
     }

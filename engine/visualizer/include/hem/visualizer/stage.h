@@ -27,6 +27,7 @@ struct Look {
 struct Rules {
     double seconds = 10;  // 0 = stay on this one
     bool onlyLiked = false, calm = false, hot = false;
+    float shake = 1;  // 0 to 3: how hard drums, guitar and voice hit, on top of what each version has
 };
 struct Playing {
     std::string id, look, name;  // empty: nothing yet, or everything was kicked out
@@ -34,6 +35,7 @@ struct Playing {
     int left = 0;                // how many can play
     long long pictures = 0;      // drawn so far
     float scale = 0;
+    float shake = 0;             // of this version, with the rules counted in
     double perSecond = 0;
     std::vector<std::pair<std::string, std::string>> leftOut;  // look and why: they do not work on this device
 };

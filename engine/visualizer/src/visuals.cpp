@@ -22,19 +22,21 @@ Ear::Ear() : window_(kWindow), re_(kWindow), im_(kWindow), cos_(kWindow / 2), si
         swap_[i] = r;
     }
     for (int i = 0; i < kWindow / 2; ++i) cos_[i] = std::cos(2 * kPi * i / kWindow), sin_[i] = -std::sin(2 * kPi * i / kWindow);
+    slow_.fill(-120);
     silence();
 }
 
 void Ear::reset() {
     std::ranges::fill(smooth_, 0);
     last_ = 0, average_ = .01, since_ = 1;
+    slow_.fill(-120), usual_ = 1, loudest_ = -60;
     silence();
 }
 
 const Heard& Ear::silence() {
     std::fill_n(out_.picture.begin(), 512, std::uint8_t(0));
     std::fill_n(out_.picture.begin() + 512, 512, std::uint8_t(128));
-    out_.bass = out_.mid = out_.treble = out_.level = out_.beat = 0;
+    out_.bass = out_.mid = out_.treble = out_.level = out_.beat = out_.hit = 0;
     return out_;
 }
 
@@ -76,6 +78,24 @@ const Heard& Ear::step(const float* mono, int count, double rate, double dt) {
         const double db = smooth_[i] > 0 ? 20 * std::log10(smooth_[i]) : -200;
         loud[i] = std::uint8_t(std::clamp(std::floor(255 * (db + 92) / 80), 0., 255.));
     }
+    // A hit: many slices between 190 and 4500 Hz jump up at once, more than they usually do in this song.
+    const auto ease = [&](double a) { return 1 - std::pow(1 - a, steps); };
+    double jump = 0, sum = 0;
+    for (int b = 0, i = std::max(8, int(std::lround(190 * n / rate))); b < 20; ++b) {
+        const int end = std::min(n / 2, std::max(i + 1, int(std::lround(190 * std::pow(4500. / 190, (b + 1) / 20.) * n / rate))));
+        double s = 1e-12;
+        for (; i < end; ++i) s += (re_[i] * re_[i] + im_[i] * im_[i]) / (double(have) * have);
+        sum += s;
+        const double db = std::max(-100., 10 * std::log10(s)), up = db - slow_[b];
+        jump += std::clamp(up, 0., 18.) / 20;
+        slow_[b] += ease(up > 0 ? .30 : .14) * up;
+    }
+    const double now = 10 * std::log10(sum);
+    loudest_ = std::max(now, loudest_ - 4 * steps / 60);
+    const double big = std::clamp((now - loudest_ + 26) / 14, 0., 1.) * std::clamp((now + 72) / 12, 0., 1.);  // not for the noise between songs
+    const double strike = std::clamp((jump - .7 - .75 * usual_) / (1.6 + .6 * usual_), 0., 1.) * big;
+    usual_ += ease(jump > usual_ ? .02 : .03) * (jump - usual_);
+    out_.hit = float(std::max(strike, out_.hit * std::exp(-steps * (1000. / 60) / 180)));
     double energy = 0;
     for (int i = 0; i < 512; ++i) {
         out_.picture[i] = std::uint8_t((loud[2 * i] + loud[2 * i + 1]) >> 1);
@@ -421,10 +441,10 @@ void Painter::draw(const Heard& h, const Mix& m, double dt) {
     const auto at = [&](const char* n) { const auto u = p.at.find(n); return u == p.at.end() ? -1 : u->second; };
     const auto one = [&](const char* n, float v) { glUniform1f(at(n), v); };  // -1 is ignored
     glUniform2f(at("u_resolution"), float(width_), float(height_));
-    one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat);
+    one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat), one("u_hit", h.hit);
     glUniform1i(at("u_audio"), 0), glUniform1i(at("u_previous"), 1), glUniform1i(at("u_image"), 2);
     one("K_HUE", m.hue), one("K_SPREAD", m.spread), one("K_DRIFT", m.drift), one("K_MIRROR", m.mirror), one("K_TWIST", m.twist);
-    one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch);
+    one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch), one("K_SHAKE", m.shake);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // on the screen, with the last look melting away on top
     glBindFramebuffer(GL_FRAMEBUFFER, unsigned(target)), glViewport(0, 0, viewW_, viewH_);

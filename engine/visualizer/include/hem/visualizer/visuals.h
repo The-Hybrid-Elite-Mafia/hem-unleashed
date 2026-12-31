@@ -12,12 +12,13 @@
 
 namespace hem::visuals {
 
-struct Mix {  // the nine numbers of one version
-    float hue = 0, spread = 0, drift = 0, mirror = 0, twist = 0, spin = 0, zoom = 1, speed = 1, punch = 1;
+struct Mix {  // the ten numbers of one version. show.json leaves the tenth out when it is 1
+    float hue = 0, spread = 0, drift = 0, mirror = 0, twist = 0, spin = 0, zoom = 1, speed = 1, punch = 1, shake = 1;
 };
 
 struct Heard {  // all 0 to 1
     float bass = 0, mid = 0, treble = 0, level = 0, beat = 0;
+    float hit = 0;  // a drum, a guitar or a voice coming in, not the bass. Jumps up, fades in about a fifth of a second
     std::array<std::uint8_t, 1024> picture{};  // 512 pitches, low on the left, then 512 steps of the wave, 128 = silence
 };
 
@@ -36,6 +37,8 @@ private:
     std::vector<std::uint32_t> swap_;
     Heard out_;
     double last_ = 0, average_ = .01, since_ = 1;
+    std::array<double, 20> slow_{};  // the middle of the music in 20 slices, as loud as they were a moment ago
+    double usual_ = 1, loudest_ = -60;
 };
 
 struct Item {
