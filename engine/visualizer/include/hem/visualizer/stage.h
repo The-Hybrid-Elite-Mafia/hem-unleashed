@@ -28,6 +28,7 @@ struct Rules {
     double seconds = 10;  // 0 = stay on this one
     bool onlyLiked = false, calm = false, hot = false;
     float shake = 1;  // 0 to 3: how hard drums, guitar and voice hit, on top of what each version has
+    float shine = 1;  // 0 to 1: the 3D shine, on top of what each version has
 };
 struct Playing {
     std::string id, look, name;  // empty: nothing yet, or everything was kicked out
@@ -36,6 +37,8 @@ struct Playing {
     long long pictures = 0;      // drawn so far
     float scale = 0;
     float shake = 0;             // of this version, with the rules counted in
+    float shine = 0;             // the same for the 3D shine
+    bool canShine = false;       // false: a slider for it does nothing on this one, so show it dead
     double perSecond = 0;
     std::vector<std::pair<std::string, std::string>> leftOut;  // look and why: they do not work on this device
 };
@@ -109,6 +112,7 @@ private:
     // only the drawing thread
     std::unique_ptr<Painter> painter_;
     std::function<bool(bool)> attach_;
+    std::set<std::string> shiny_;  // looks seen so far that have the 3D shine in them. Under m_
     std::set<std::string> asked_, building_, risky_;  // risky: begun, and not yet known to be fine
     std::map<std::string, double> speeds_;  // pictures a second each look reached
     std::string stamp_;

@@ -12,8 +12,8 @@
 
 namespace hem::visuals {
 
-struct Mix {  // the ten numbers of one version. show.json leaves the tenth out when it is 1
-    float hue = 0, spread = 0, drift = 0, mirror = 0, twist = 0, spin = 0, zoom = 1, speed = 1, punch = 1, shake = 1;
+struct Mix {  // the eleven numbers of one version. show.json leaves the last two out when they are 1
+    float hue = 0, spread = 0, drift = 0, mirror = 0, twist = 0, spin = 0, zoom = 1, speed = 1, punch = 1, shake = 1, shine = 1;
 };
 
 struct Heard {  // all 0 to 1

@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
 
     {  // the lists, names and votes: no drawing yet
         Stage s(files, 1);
-        CHECK(s.looks().size() == 41 && s.playing().left == 370 - [&] { int n = 0; const std::string t = asset("show.json"); for (size_t a = 0; (a = t.find("[\"photo-", a)) != t.npos; ++a) ++n; return n; }());
+        CHECK(s.looks().size() == 45 && s.playing().left == 394 - [&] { int n = 0; const std::string t = asset("show.json"); for (size_t a = 0; (a = t.find("[\"photo-", a)) != t.npos; ++a) ++n; return n; }());
         CHECK(s.name("big-rig-7") == "My Big Rig 1" && s.name("glow-woods-4") == "Glow Woods 4" && s.name("glow-woods-1") == "Glow Woods" && s.name("planet-tunnel-1") == "Photo Tunnel");
         CHECK(s.liked().size() == 1 && s.liked()[0].first == "big-rig-7" && s.votes() == "big-rig-7|");
         s.vote("wax-1", 1), s.vote("wax-2", -1), s.vote("nothing-9", 1);
@@ -118,6 +118,12 @@ int main(int argc, char** argv) {
         CHECK(near(on("wild-bloom-1", {}), .7) && near(on("silk-riot-1", {}), 1));
         CHECK(near(on("wild-bloom-1", {.shake = 3}), 2.1) && near(on("wild-bloom-1", {.shake = 0}), 0) && near(on("silk-riot-1", {.calm = true, .shake = 2}), .5));
         CHECK(near(on("silk-riot-1", {.shake = NAN}), 1) && near(on("silk-riot-1", {.shake = 99}), 3));
+        // the 3D shine: the version's own times the slider. His own truck stays plain, and looks without it say so
+        const auto shine = [&](const char* id, float v) { on(id, {.shine = v}); return s.playing().shine; };
+        CHECK(near(shine("wax-1", 1), 1) && s.playing().canShine && near(shine("wax-1", .25f), .25) && near(shine("wax-1", 0), 0) && s.playing().canShine);
+        CHECK(near(shine("big-rig-7", 1), 0) && !s.playing().canShine && near(shine("wax-1", 7), 1) && near(shine("wax-1", NAN), 1));
+        for (const char* id : {"rig-3d-1", "woods-3d-1", "drive-3d-1", "planet-3d-6"}) shine(id, 1), CHECK(!s.playing().canShine && r.light() > .003);
+        CHECK(s.name("woods-3d-1") == "Glow Woods 3D" && s.name("rig-3d-2") == "Big Rig 3D 2");
         CHECK(!s.start("neon-city-4") && s.name("neon-city-5") == "Neon City 5");
         s.votes("neon-city-4|");
         CHECK(s.liked().empty());

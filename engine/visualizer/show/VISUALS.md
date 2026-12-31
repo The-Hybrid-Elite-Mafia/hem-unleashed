@@ -6,9 +6,9 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 ## What is here
 | | |
 |---|---|
-| `looks/*.frag` | 41 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
+| `looks/*.frag` | 45 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 370 versions: a look, a number and nine settings, and a tenth (`shake`) on the ones where it is not 1 |
+| `show.json` | 394 versions: a look, a number and nine settings, then a tenth (`shake`) and an eleventh (`shine`) on the ones where they are not 1 |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -26,7 +26,7 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 - Shuffled: nothing comes round again until the rest had a turn, and never the same look twice in a row. `Show` does this.
 - Under the picture, in the armor look: **Nope** (thumb down), **Next**, **Like** (thumb up). In full screen they lie over the picture, hide after 3 seconds, and the first tap only brings them back.
 - **Not rated: stays in. Like: saved, stays in. Nope: out for good, and the next one starts right away.**
-- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 41 looks to start any of them.
+- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 45 looks to start any of them.
 - The name of what is playing shows small ("Glow Woods 4"). The first version of a look shows just the name.
 - Likes and nopes are saved by `Item::id()` right away, survive updates, and go in the backup. If both apps are installed, sharing them would be nice, but say so if it is hard.
 - The picture used by Photo Star, Photo Storm and Photo Tunnel: a photo the owner picks, else the cover of the song playing. The two `photo-` looks only play when there is one. `planet-tunnel` always may; with no picture at all give it the crown from the app's own badge.
@@ -52,7 +52,7 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 - **Windows**: the player as above, the equalizer from the sound passing through it.
 
 ## What was checked, and what was not
-- All 41 compile in three different strict readers and draw the same as the try-out page (Mesa and Chrome, average difference under 1 of 255; Paint Fight 3, because it builds on its own splashes).
+- The first 41 compile in three different strict readers and draw the same as the try-out page (Mesa and Chrome, average difference under 1 of 255; Paint Fight 3, because it builds on its own splashes).
 - Each version was run over a few seconds of one loud song: at most 6 light and dark swings of 10% in any second, over the whole picture and in 18 parts of it.
 - **Not checked: any real phone**, how fast they run there, battery and heat, and whole songs. The Windows app needs OpenGL ES through ANGLE, or the same text under desktop OpenGL 4.3 or newer; neither was tried.
 - If one is broken or crawls on his phone even at the smallest size, leave it out of the show, tell him which one, and write it in REQUESTS.
@@ -67,6 +67,18 @@ The owner wanted drums, guitar and voice to hit better, "like a vibration", not 
 - `show.json`: 59 versions have their own calmer shake, and some of them less kick or speed, because they flickered too much. `neon-city-4` is gone; if somebody liked it, skip it quietly.
 
 In Menu, Visuals: a slider **Drums, guitar, voice**, 0 to 300%, 100% to start, that multiplies `shake` in every version, and is remembered. With "remove animations" on: a quarter of it.
+
+## Real 3D, and the 3D shine (Dec 31, 2026)
+The owner: "takes a plain Jane and turns it into this 3D render", and then "use it on the rest of the visuals too". If you took this folder before this part was here, take these again:
+- **Four new looks**: `rig-3d`, `woods-3d`, `drive-3d`, `planet-3d` (Big Rig 3D, Glow Woods 3D, Night Drive 3D, Alien Planet 3D), six versions each. The flat ones stay. `looks`, `looks.json`, `show.json` and `thumbs` all have them.
+- **3D shine** on 33 others: raised edges, a moving light, glow. It is inside `looks/*.frag`, so throw away finished shaders kept on disk once more. All thumbs are new too.
+- `cpp/visuals.h` and `.cpp`: `Mix::shine` (new, the eleventh number, 1 when show.json leaves it out) and `K_SHINE` in `Painter::draw`. Nothing else changed. `cpp/check.cpp` reads eleven numbers and tests it. **A reader of show.json that only takes nine or ten numbers will skip rows: let it take eleven.**
+- A shiny look keeps its brightness in the ALPHA of its picture and reads it back from `u_previous` in the next one. So the two pictures that take turns must stay RGBA8, blending off, all four color masks on, as `Painter` does it. What goes on the screen has alpha 1.
+- `trails` in looks.json still means the seven that paint on their own last picture. The shiny ones read it too, but need nothing special.
+- In Menu, Visuals: a slider **3D shine**, 0 to 100%, 100% to start, that multiplies `shine` in every version, and is remembered. At 0 the picture is the old one. Hide it, or show it dead, while a look without shine plays: the four 3D ones, `fireworks`, and the seven with `trails`.
+- `show.json`: more versions have a calmer shake or shine, because they flickered. Likes and nopes keep working, no number changed. `big-rig-7`, the owner's own truck, has shine 0: he saved it plain, leave it plain.
+- Eight versions still go over the flicker limit in one small part of the picture, with or without shine: `neon-city` 1, 2, 6, 7, `hex-reactor` 1, 4, `fractal-temple` 8, 11. The owner knows.
+- `woods-3d` is one of the heavy ones, like Shroom Trip. Not seen on a real phone.
 
 ## Own files
 The try-out page also saves single visuals ending in `.hemviz` or `.hemviz.zip`: a zip with `visual.frag`, `info.json`, `thumb.png` and maybe `image.png`. Same inputs, no `K_` settings. `Painter` draws those as they are. Opening them can come after the show works.
