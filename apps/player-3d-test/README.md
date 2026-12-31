@@ -11,9 +11,9 @@ A gap in the sound makes the picture lighter at once. The sound never waits for 
 | Folder | What |
 |---|---|
 | `model/truck.py`, `model/sky.py` | draw the truck and the sky from numbers (Blender's `bpy` 5.3.1) |
-| `scene/made` | their finished files |
+| `scene/made` | their finished files, and the materials, made with `tools/assets.sh` and Filament 1.82.0's own `matc` |
 | `scene` | the scene and its materials, C++ on Filament |
-| `tools/get.sh` | fetches Filament 1.82.0 and makes the materials |
+| `tools/get.sh` | fetches Filament 1.82.0, checksum checked |
 | `tools/preview.cpp` | draws the scene on a computer without a window |
 | `app` | the Android app |
 

@@ -328,7 +328,7 @@ struct Scene::Impl {
         if (idle > 8) yaw += 5.f * std::min(1.f, (idle - 8) / 3) * dt;  // nobody touches it: a slow walk round the truck
         yaw = std::fmod(yaw + 540, 360.f) - 180; pitch = std::clamp(pitch, -4.f, 78.f); far = std::clamp(far, 3.5f, 26.f);
         const float y = yaw * kPi / 180, p = pitch * kPi / 180, tall = width < height ? 1.12f : 1; float3 d{std::cos(y) * std::cos(p), std::sin(p), std::sin(y) * std::cos(p)};
-        float3 to{.9f, 1.55f, 0}; float out = std::max({far * tall, leaves(to, d, {-5.4f, 0, -1.75f}, {5.2f, 4.5f, 1.75f}), leaves(to, d, {-16.6f, 0, -1.75f}, {-1.8f, 4.6f, 1.75f})});
+        float3 to{.9f, 1.55f, 0}; float out = std::max({far * tall, leaves(to, d, {-5.4f, 0, -1.75f}, {5.2f, 4.5f, 1.75f}), leaves(to, d, {-23.5f, 0, -1.75f}, {-1.8f, 4.6f, 1.75f})});
         float3 at = to + d * out; at.y = std::max(at.y, .32f); float3 z = normalize(at - to), x = normalize(cross(float3{0, 1, 0}, z)), up = cross(z, x);
         eye->setModelMatrix(mat4(mat4f(float4(x, 0), float4(up, 0), float4(z, 0), float4(at, 1))));
         auto m = [](float3 v) { return float3{v.x, -v.y, v.z}; };  // the same eye under the road. Its picture comes out left for right
