@@ -594,7 +594,7 @@ class RealAppTest {
         tap("Visuals")
         until("the first visual", 120_000) { Visuals.on && (Visuals.now?.pictures ?: 0) > 5 }
         assertTrue("a name", now().name.isNotEmpty()); assertEquals("left out", emptyList<Any>(), now().leftOut)
-        assertTrue("how many: ${now().left}", now().left in 300..370)
+        assertTrue("how many: ${now().left}", now().left in 300..394)
         shot("30-visuals")
         // Nothing changes by itself now. Next, Like and Nope do what they say.
         val one = now().id
@@ -652,8 +652,19 @@ class RealAppTest {
         tap("The wall"); sees("Note Storm"); shot("35-visuals-wall")
         scrollTo(hasText("Knotwork")); tap("Knotwork"); until("the one from the wall", 120_000) { now().look == "knotwork" }
         assertTrue(rule.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty())
+        // The 3D shine: half on this one. The real 3D ones have none, and one of them is heavy: watch the sound.
+        assertTrue(now().canShine); val shiny = now().shine
+        rule.runOnUiThread { Core.setSetting("vis.shine", "50") }
+        until("half the shine") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shine - shiny / 2) < 1e-3 }
+        shot("38-visuals-shine-half"); rule.runOnUiThread { Core.setSetting("vis.shine", "100") }
+        for (id in listOf("rig-3d", "woods-3d", "drive-3d", "planet-3d")) {
+            val g = Core.now.gaps
+            rule.runOnUiThread { Visuals.start(app, id) }; until("$id", 120_000) { now().look == id }
+            draws(id); Thread.sleep(3000); shot("39-visuals-$id")
+            println("visuals: $id at ${now().scale}, ${now().perSecond} a second, gaps in the sound ${Core.now.gaps - g}"); assertFalse(now().canShine)
+        }
         // It changes by itself.
-        rule.runOnUiThread { Core.setSetting("vis.seconds", "0") }; until("one by itself", 120_000) { now().look != "knotwork" }
+        rule.runOnUiThread { Core.setSetting("vis.seconds", "0") }; until("one by itself", 120_000) { now().look != "planet-3d" }
         // A photo of his own, sideways as a phone stores it.
         val b = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.MAGENTA) }
         val file = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()

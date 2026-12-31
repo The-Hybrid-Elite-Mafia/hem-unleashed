@@ -37,7 +37,7 @@ object Visuals : VisualActions {
     private enum class Ask { Now, Rules, Votes, Next, Vote, Start, Picture, Liked, Out, Looks, BringBack, Retry }
     class Now(u: Unpack) {
         val id = u.s(); val look = u.s(); val name = u.s(); val liked = u.flag(); val waiting = u.flag(); val left = u.i()
-        val pictures = u.l(); val scale = u.f(); val perSecond = u.d(); val shake = u.f(); val leftOut = u.list { s() to s() }
+        val pictures = u.l(); val scale = u.f(); val perSecond = u.d(); val shake = u.f(); val shine = u.f(); val canShine = u.flag(); val leftOut = u.list { s() to s() }
     }
     class Look(val id: String, val name: String)
 
@@ -84,6 +84,8 @@ object Visuals : VisualActions {
     fun out(c: Context): List<Look> { ready(c); return ask(Ask.Out).list { Look(s(), s()) } }
     fun looks(c: Context): List<Look> { ready(c); return ask(Ask.Looks).list { Look(s(), s()) } }
     fun leftOut(c: Context): List<Pair<String, String>> { ready(c); look(); return now?.leftOut ?: emptyList() }
+    /** Why a setting does nothing right now, or null when it does. */
+    fun dead(setting: String): String? = now?.takeIf { on && setting == "vis.shine" && it.id.isNotEmpty() && !it.canShine }?.let { "${it.name} has no shine to turn, so this does nothing on it" }
     /** After a backup came back. */
     fun reread() { if (open) { ask(Ask.Votes) { i(1).s(Core.get(VOTES)) }; voted++; look() } }
 
@@ -101,7 +103,7 @@ object Visuals : VisualActions {
         if (!open) return
         val seconds = listOf(5, 10, 20, 30, 0).getOrElse(Core.num("vis.seconds")) { 10 }
         val calm = Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        ask(Ask.Rules) { i(seconds).i(Core.on("vis.likes")).i(calm).i(hot || easy).i(Core.num("vis.shake")) }
+        ask(Ask.Rules) { i(seconds).i(Core.on("vis.likes")).i(calm).i(hot || easy).i(Core.num("vis.shake")).i(Core.num("vis.shine")) }
     }
 
     private const val SIDE = 1024
@@ -155,7 +157,7 @@ object Visuals : VisualActions {
         val live = LocalLifecycleOwner.current
         if (!open) return
         LaunchedEffect(on) { if (on) live.repeatOnLifecycle(Lifecycle.State.STARTED) { gaps = Core.now.gaps; rules(c); while (true) { look(); mind(c); delay(200) } } }
-        LaunchedEffect(Core.opt("vis.seconds"), Core.opt("vis.likes"), Core.opt("vis.shake")) { rules(c) }
+        LaunchedEffect(Core.opt("vis.seconds"), Core.opt("vis.likes"), Core.opt("vis.shake"), Core.opt("vis.shine")) { rules(c) }
         val song = Core.song?.id ?: 0L
         LaunchedEffect(on, song, photo) { if (on) Core.io { try { val (b, real) = picture(c, song); hand(b, real) } catch (e: java.io.IOException) { android.util.Log.w("HEM", "visuals: no picture", e) } } }
         if (Build.VERSION.SDK_INT >= 29) DisposableEffect(on) {
@@ -182,7 +184,7 @@ fun VisualRows(x: Screens) {
     val likes = remember(v) { Visuals.liked(c).size }; val out = remember(v) { Visuals.out(c).size }
     val lame = remember(v) { Visuals.leftOut(c) }
     @Composable fun n(t: String) = Txt(t, body(14, s.accent, FontWeight.SemiBold))
-    MenuRow("The wall", "All 41 looks. Tap one to start it") { x.go(Place.Wall) }
+    MenuRow("The wall", "All ${remember { Visuals.looks(c).size }} looks. Tap one to start it") { x.go(Place.Wall) }
     MenuRow("Your likes", "Tap one to play it", { n("$likes") }) { x.go(Place.Voted(true)) }
     MenuRow("Kicked out", "Bring back one, or all of them", { n("$out") }) { x.go(Place.Voted(false)) }
     val own = remember(p) { Visuals.hasPhoto(c) }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -687,19 +688,19 @@ private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) {
         0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(if (it) "1" else "0") }) }) { put(if (o.value == "1") "0" else "1") }
         1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
             x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put("$i") } }.toTypedArray()) }
-        2 -> Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        2 -> { val dead = Visuals.dead(o.id); Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
             val shown = "${o.value} ${o.unit}".trim()
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(o.help, body(13, s.soft), lines = 3) }
-                Txt(shown, body(14, s.accent, FontWeight.SemiBold), Modifier.clickable { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(t.replace(',', '.')) } }.padding(8.dp))
+                Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(dead ?: o.help, body(13, s.soft), lines = 3) }
+                Txt(shown, body(14, if (dead == null) s.accent else s.soft, FontWeight.SemiBold), Modifier.clickable(dead == null) { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(t.replace(',', '.')) } }.padding(8.dp))
             }
             var drag by remember(o.value) { mutableStateOf<Float?>(null) }
             val at = drag ?: ((o.value.toDouble() - o.least) / (o.most - o.least)).toFloat()
             fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
             LaunchedEffect(drag) { drag?.let { delay(150); put(value(it)) } }
-            Slide(o.title, at, { drag = it }, Modifier.fillMaxWidth())
+            Slide(o.title, at, { if (Visuals.dead(o.id) == null) drag = it }, Modifier.fillMaxWidth().then(if (dead == null) Modifier else Modifier.alpha(.35f).semantics { disabled() }))
             if (o.value != o.standard) Push("Back to ${o.standard} ${o.unit}".trim(), { put(o.standard) })
-        }
+        } }
         else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(it) } }
     }
 }

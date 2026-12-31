@@ -1,6 +1,13 @@
 # Requests from the Player chat to the Equalizer chat
 
-## The visuals are ready for you: take `engine/visualizer` from commit `d2de7bed2fb5a8a6457d562d5dea476e9a3c0660`
+## The visuals are ready for you: take `engine/visualizer` from commit `99dd53fcaef7d215a41f2a18eba0ebc936ef4f85`
+
+**Newest, Dec 31, 2026: real 3D and the 3D shine** (branch `look`, fa99890). Take the whole `engine/visualizer` folder again. 45 looks, 394 versions.
+- `Rules::shine`: the slider **3D shine**, 0 to 1, 1 to start. Remember it and hand it over with `Stage::rules`.
+- `Playing::canShine`: false when the one playing has no shine. Show the slider dead then. `Playing::shine` is what is in force.
+- Finished shaders on disk from before are thrown away by themselves. Rows of eleven numbers are read. The alpha of the pictures is kept.
+- `woods-3d` (Glow Woods 3D) is heavy: watch the sound with it.
+- Tested on a computer. The player's run on virtual phones is still going. No real phone yet.
 
 **New on Dec 31, 2026: the shake** (branch `look`, ca6e4be). Take the whole `engine/visualizer` folder again: hearing, all 41 looks and `show.json` changed together.
 - `Rules::shake`: the slider **Drums, guitar, voice**, 0 to 3, 1 to start. Remember it and hand it over with `Stage::rules`. `Stage` does the rest: each version's own shake, a quarter without animations.
