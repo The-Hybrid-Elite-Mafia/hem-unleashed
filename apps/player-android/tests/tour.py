@@ -99,6 +99,11 @@ with tempfile.TemporaryDirectory() as t:
         one = b"".join(struct.pack("<hh", v, v) for v in (int(32000 * max(-1, min(1, 1.6 * math.sin(i * .03) + .6 * math.sin(i * .31)))) for i in range(44100)))
         w.writeframes(one * 180)
     adb("shell", "mkdir", "-p", "/sdcard/Music"); adb("push", f, "/sdcard/Music/Loud test.wav")
+    for n in range(1, 5): # four more, to be found and deleted together later
+        g = os.path.join(t, f"Extra {n}.wav")
+        with wave.open(g, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes(88200 * 3))
+        adb("push", g, f"/sdcard/Music/Extra {n}.wav")
 tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
 tap("Library"); tap("Loud test"); time.sleep(3)
 for turn in range(3): # opening it again and again
@@ -136,6 +141,28 @@ adb("shell", "input", "keyevent", "BACK"); wait("Reverb"); adb("shell", "input",
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-visuals.png", shell=True)
 crashed()
 print("MEASURE finished build: visuals on the equalizer page, full screen and back, no crash")
+
+# Many songs out at once: search, select all, delete, and say yes to the phone's own question. The song that plays stays.
+def music():
+    return adb("shell", "ls", "/sdcard/Music")
+if music().count("Extra") != 4: sys.exit("tour: the extra songs are not there: " + music())
+tap("Library"); time.sleep(1); tap("Search"); time.sleep(2); adb("shell", "input", "text", "Extra"); time.sleep(2)
+tap("Select from these songs"); tap("Select all"); wait("Select none")
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-select-all.png", shell=True)
+tap("4 picked"); time.sleep(1)
+if "Delete from the phone" not in words(): adb("shell", "input", "swipe", "540", "1700", "540", "700", "300"); time.sleep(1)
+tap("Delete from the phone"); wait("Delete 4 songs from the phone?"); tap("Delete for good"); time.sleep(3)
+seen = words()
+for yes in ("Allow", "Delete", "Move to trash"):
+    if yes in seen:
+        print("MEASURE note: the phone asked:", sorted(seen)[:8]); adb("shell", "input", "tap", *map(str, seen[yes])); break
+time.sleep(5)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-deleted.png", shell=True)
+crashed()
+if "Extra" in music() or "Loud test" not in music(): sys.exit("tour: after deleting, the folder holds: " + music())
+tap("Library"); time.sleep(1); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); tap("Library"); time.sleep(1)
+if any(re.fullmatch(r"Extra \d", w) for w in words()): sys.exit("tour: deleted songs are still in the list")
+print("MEASURE finished build: four songs found, selected at once and deleted, the one playing is still there")
 
 # Closing it for real: nothing of it is left running, and the next start has the same song and no complaint.
 tap("Menu"); tap("Close the player"); time.sleep(5)

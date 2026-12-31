@@ -122,15 +122,20 @@ class MainActivity : ComponentActivity() {
             }
             val all = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val id = Core.io { @Suppress("DEPRECATION") contentResolver.query(all, arrayOf(MediaStore.Audio.Media._ID), MediaStore.Audio.Media.DATA + "=?", arrayOf(s.uri), null)?.use { if (it.moveToFirst()) it.getLong(0) else null } }
-                ?: throw PlayerProblem("${s.name}: the phone does not list this file, so it can not be changed. Add its folder with Add a folder.")
+                ?: if (songs.size > 1) continue else throw PlayerProblem("${s.name}: the phone does not list this file, so it can not be changed. Add its folder with Add a folder.")
             ask += s to ContentUris.withAppendedId(all, id)
         }
         if (ask.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
-            val u = ask.map { it.second }
+            // The phone takes only so many files in one question. Many songs mean it asks more than once.
+            val parts = ask.chunked(500)
+            for ((n, part) in parts.withIndex()) {
+            val u = part.map { it.second }
             answer = CompletableDeferred()
             question.launch(androidx.activity.result.IntentSenderRequest.Builder(if (delete) MediaStore.createDeleteRequest(contentResolver, u) else MediaStore.createWriteRequest(contentResolver, u)).build())
-            if (!answer!!.await()) return null
-            ask.forEach { (s, m) -> out[s.id] = if (delete) "" else m.toString() } // deleted by the phone itself
+            // A no stops it right there. What an earlier yes already did still has to be written down, and nothing more.
+            if (!answer!!.await()) { if (n == 0) return null; val done = parts.take(n).flatten().map { it.first.id }.toSet(); return out.filterKeys { it in done } }
+            part.forEach { (s, m) -> out[s.id] = if (delete) "" else m.toString() } // deleted by the phone itself
+            }
         }
         return out
     }
@@ -151,13 +156,14 @@ class MainActivity : ComponentActivity() {
     fun deleteFiles(songs: List<Song>) = Core.go {
         val to = allowed(songs, true) ?: return@go
         var n = 0
-        Core.writing { for (s in songs) {
+        Core.writing { for ((i, s) in songs.withIndex()) {
+            if (songs.size > 100 && i % 50 == 0) Core.message = "Deleting, $i of ${songs.size}"
             val u = to[s.id] ?: continue
             val gone = Core.io { try { if (u.isEmpty()) true else if (u.startsWith("content:")) DocumentsContract.deleteDocument(contentResolver, Uri.parse(u)) else java.io.File(u).delete() } catch (_: Exception) { false } }
             if (gone) { n++; Core.io { Native.ask(Do.Forget, Pack().l(s.id)) } }
         } }
         Core.changed()
-        Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone refused the rest."
+        Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone would not delete the rest."
     }
     fun webSearch(words: String) = try { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, words)) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no search app" }
 

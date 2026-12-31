@@ -115,6 +115,12 @@ class Pictures {
     @Test fun eqSliders() = shot("phone-3-eq") { EqScreen(sliders, E, now, P, {}) }
     @Test fun eqBands() = shot("phone-4-eq-bands") { EqScreen(sliders.copy(parametric = true, bands = bands, curve = curve(bands), limiting = false), E, now, P, {}) }
     private val many = List(60) { val c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[it * 26 / 60]; GroupLine("$it", "$c album ${it + 1}", "12 songs", songs[it % songs.size].art) }
+    @Test fun picking() = shot("phone-33-picking") { LibraryScreen(lib.copy(picking = true, picked = setOf(0, 2, 3)), L, now, P, {}) }
+    @Test @Config(qualifiers = "w360dp-h640dp-xxhdpi") fun pickingSmall() = shot("phone-34-picking-small") { LibraryScreen(lib.copy(picking = true, picked = List(1284) { it }.toSet(), count = 1284, row = { songs[it % songs.size] }), L, now, P, {}) }
+    @Test fun samePicksAfterAChange() {
+        org.junit.Assert.assertEquals(setOf(0, 2), samePicks(longArrayOf(5, 6, 7, 8), longArrayOf(8, 5, 6), setOf(1, 2, 3)))
+        org.junit.Assert.assertEquals(emptySet<Int>(), samePicks(longArrayOf(5, 5, 7), longArrayOf(5, 7), setOf(0)))
+    }
     @Test fun covers() = shot("phone-13-covers") { LibraryScreen(lib.copy(group = 1, count = 0, lines = many, covers = true, letters = true), L, now, P, {}) }
     @Test fun letters() = shot("phone-14-letters") { LibraryScreen(lib.copy(group = 1, count = 0, lines = many, letters = true), L, now, P, {}) }
     @Test fun light() = shot("phone-5-light", LightSkin) { LibraryScreen(lib, L, now, P, {}) }

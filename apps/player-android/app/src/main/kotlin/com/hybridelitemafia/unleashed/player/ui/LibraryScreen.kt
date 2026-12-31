@@ -42,6 +42,7 @@ interface LibraryActions {
     fun shuffleAll() {}
     fun playAll() {}
     fun select() {}
+    fun pickAll() {}
     fun pickedMenu() {}
     fun options() {}
     /** The place in the list where a letter starts. */
@@ -62,12 +63,15 @@ fun LibraryScreen(l: LibraryState, act: LibraryActions, p: PlayerState, player: 
         }
         Row(Modifier.fillMaxWidth().padding(end = 8.u), Arrangement.spacedBy(8.u), Alignment.CenterVertically) {
             if (l.count > 0) {
-                if (l.picking) Push("With ${l.picked.size} picked", act::pickedMenu, Modifier.weight(2f), if (l.picked.isEmpty()) Look.Plain else Look.Filled)
+                if (l.picking) {
+                    Push(if (l.picked.isEmpty()) "Tap songs" else if (l.picked.size > 999) "${l.picked.size}" else "${l.picked.size} picked", act::pickedMenu, Modifier.weight(1.1f), if (l.picked.isEmpty()) Look.Plain else Look.Filled)
+                    Push(if (l.picked.size == l.count) "Select none" else "Select all", act::pickAll, Modifier.weight(1.25f))
+                }
                 else {
                     Push("Shuffle", act::shuffleAll, Modifier.weight(1f), Look.Filled)
                     Push("Play", act::playAll, Modifier.weight(1f))
                 }
-                Push(if (l.picking) "Done" else "Select", act::select, Modifier.weight(1f), if (l.picking) Look.Chosen else Look.Plain)
+                Push(if (l.picking) "Done" else "Select", act::select, Modifier.weight(if (l.picking) .8f else 1f), if (l.picking) Look.Chosen else Look.Plain)
             } else if (l.groups.isNotEmpty()) Box(Modifier.weight(1f).padding(end = 16.u), Alignment.CenterEnd) { Txt("List options", body(14, s.soft, FontWeight.Medium)) }
             if (l.groups.isNotEmpty()) RoundKey(Icons.more, "Folders and list options", act::options)
         }

@@ -45,7 +45,7 @@ sealed class Place {
     data class Tags(val songs: List<Song>) : Place()
     data class Settings(val page: String) : Place()
     /** A list of songs, or a list of groups when `key` is null for a kind that has groups. */
-    data class Library(val kind: Kind, val key: String? = null, val title: String = "") : Place()
+    data class Library(val kind: Kind, val key: String? = null, val title: String = "", val search: String = "") : Place()
 }
 
 /** Every list, in the order of the buttons. The first eight are shown until the listener chooses. */
@@ -395,7 +395,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
     val (sort, down) = x.sort(k)
     val (by, byDown) = x.groupSort(k)
     val chips = x.chips
-    val ref = ListRef(k, at.key ?: "", "", sort, down)
+    val ref = ListRef(k, at.key ?: "", at.search, sort, down)
     var rows by remember { mutableStateOf<Rows?>(null) }
     var lines by remember { mutableStateOf<List<Group>?>(null) }
     var roots by remember { mutableIntStateOf(1) }
@@ -406,7 +406,10 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
             lines = Core.io { if (k == Kind.FolderTree) Core.foldersIn(at.key ?: "") else if (listing) Core.groups(k, "", by.ordinal, byDown) else if (albums) Core.albumsOf(k, at.key ?: "") else emptyList() }
             if (!named) lines = lines?.filter { it.title.isNotEmpty() }
             // A folder in the tree shows only its own songs; the ones below are behind their folders.
-            rows = if (listing) Rows(LongArray(0)) else Rows(Core.io { Core.ids(if (k == Kind.FolderTree) ref.copy(kind = Kind.Folder) else ref) })
+            val new = if (listing) LongArray(0) else Core.io { Core.ids(if (k == Kind.FolderTree) ref.copy(kind = Kind.Folder) else ref) }
+            // The list changed under what is picked: the same songs stay picked, wherever they are now.
+            rows?.ids?.let { old -> if (x.picked.isNotEmpty() && !old.contentEquals(new)) x.picked = samePicks(old, new, x.picked) }
+            rows = Rows(new)
         }
     }
     val r = rows; val g = lines
@@ -439,6 +442,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
         override fun play(i: Int, row: SongRow) { if (k == Kind.Queue) Core.playQueue(i) else tapped(playRef, row.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }
         override fun rowMenu(i: Int, row: SongRow) { r?.song(i)?.let { x.songMenu(it, ref, i) } }
         override fun pick(i: Int) { x.picked = if (i in x.picked) x.picked - i else x.picked + i }
+        override fun pickAll() { val n = r?.ids?.size ?: 0; x.picked = if (x.picked.size == n) emptySet() else (0 until n).toSet() }
         override fun select() { x.picking = !x.picking; x.picked = emptySet() }
         override suspend fun letter(c: Char): Int {
             if (c == '#') return 0
@@ -456,7 +460,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
             x.menu(Core.songs(ids.size), "", Choice("Play next") { Core.enqueue(ids, true); done() }, Choice("Add to the queue") { Core.enqueue(ids, false); done() }, Choice("Add to a playlist") { x.addTo(ids); done() },
                 Choice("Like") { ids.forEach { Core.like(it, 1) }; done() }, Choice("Share") { Core.go { val s = Core.io { Core.songs(ids) }; x.host.share(s) }; done() },
                 Choice("Change their details", "Artist, album, genre, year, cover") { Core.go { val s = Core.io { Core.songs(ids) }.filter { !it.stream }; if (s.isNotEmpty()) x.go(Place.Tags(s)) } },
-                Choice("Pick all") { x.picked = r.ids.indices.toSet() },
+                if (spots.size > 1 && spots.last() - spots.first() >= spots.size) Choice("Pick everything in between", "From the first one picked to the last") { x.picked = (spots.first()..spots.last()).toSet() } else null,
                 if (mine != null && sort == Sort.Natural && !down) Choice("Move to the top") { Core.change(Do.MoveItems, Pack().l(mine).list(spots).i(0)); done() } else null,
                 if (mine != null && sort == Sort.Natural && !down) Choice("Remove from this list", alarm = true) { Core.change(Do.RemoveItems, Pack().l(mine).list(spots)); done() } else null,
                 Choice("Delete from the phone", alarm = true) { Core.go { val s = Core.io { Core.songs(ids) }.filter { !it.stream }; if (s.isNotEmpty()) x.askDelete(s) }; done() })
@@ -476,6 +480,12 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
             if (top) Choice("Look for new songs") { Core.scan(false) } else null)
     }
     LibraryScreen(state, act, playerState(), x.player, open)
+}
+/** The picked places after a list changed. A list that can hold a song twice can not tell which one was meant, so there nothing stays picked. */
+fun samePicks(old: LongArray, new: LongArray, picked: Set<Int>): Set<Int> {
+    if (old.toSet().size != old.size || new.toSet().size != new.size) return emptySet()
+    val songs = picked.mapNotNull { old.getOrNull(it) }.toSet()
+    return new.indices.filter { new[it] in songs }.toSet()
 }
 private fun tapped(l: ListRef, song: Long) { if (Core.num("list.tap") == 2) Core.enqueue(listOf(song), false) else Core.playList(l, song) }
 /** The letter a name is found under, the way the lists are sorted. */
@@ -512,6 +522,7 @@ private fun SearchPlace(x: Screens, open: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f)) {
             items(groups) { (k, g) -> GroupRowLine(line(k, g).let { it.copy(key = "${k.ordinal}|${g.key}", detail = "${k.title.trimEnd('s')}, ${it.detail}") }, act) }
+            if (looked == q && rows.ids.size > 1) item { MenuRow("Select from these songs", "All ${rows.ids.size}, or the ones you tap") { chose(); x.go(Place.Library(Kind.AllSongs, "", "\"$q\"", q)); x.picking = true } }
             items(rows.ids.size) { i ->
                 val song = rows.song(i)
                 if (song == null) Spacer(Modifier.height(56.dp)) else SongLine(song.line(), song.id == Core.now.song, null, { chose(); tapped(ListRef(search = q), song.id); if (Core.num("list.tap") == 1) x.go(Place.Player) }, { x.songMenu(song) })
