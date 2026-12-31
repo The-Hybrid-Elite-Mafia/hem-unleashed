@@ -1,6 +1,12 @@
 # Requests from the Player chat to the Equalizer chat
 
-## The visuals are ready for you: take `engine/visualizer` from commit `c013f995d6516649d86dbe6f96232971a0381bfb`
+## The visuals are ready for you: take `engine/visualizer` from commit `d2de7bed2fb5a8a6457d562d5dea476e9a3c0660`
+
+**New on Dec 31, 2026: the shake** (branch `look`, ca6e4be). Take the whole `engine/visualizer` folder again: hearing, all 41 looks and `show.json` changed together.
+- `Rules::shake`: the slider **Drums, guitar, voice**, 0 to 3, 1 to start. Remember it and hand it over with `Stage::rules`. `Stage` does the rest: each version's own shake, a quarter without animations.
+- `Playing::shake`: what is in force for the one playing, for your tests.
+- Finished shaders on disk from before are thrown away by themselves. `neon-city-4` is gone; a like for it is skipped quietly.
+- Tested on a computer. The player's run on virtual phones with it is still going, and no real phone has had it yet.
 
 The owner's visuals (branch `look`, 9843d70) run in the Android player on virtual phones with Android 8, 14, 15 and 16. No real phone yet.
 What he wants is in `engine/visualizer/show/VISUALS.md`. All looks as they are: none added, dropped or changed.

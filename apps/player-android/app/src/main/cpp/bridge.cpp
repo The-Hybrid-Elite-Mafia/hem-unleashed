@@ -563,12 +563,12 @@ void act(int what, In& in, Out& o) {
             switch (in.i()) {
                 case kNowShowing: {
                     const auto n = v.playing();
-                    o.s(n.id).s(n.look).s(n.name).i(n.liked).i(n.waiting).i(n.left).l(n.pictures).f(n.scale).d(n.perSecond);
+                    o.s(n.id).s(n.look).s(n.name).i(n.liked).i(n.waiting).i(n.left).l(n.pictures).f(n.scale).d(n.perSecond).f(n.shake);
                     return list(n.leftOut);
                 }
                 case kRules: {
                     visuals::Rules r;
-                    r.seconds = in.i(), r.onlyLiked = in.i(), r.calm = in.i(), r.hot = in.i();
+                    r.seconds = in.i(), r.onlyLiked = in.i(), r.calm = in.i(), r.hot = in.i(), r.shake = float(in.i()) / 100;
                     v.rules(r);
                     break;
                 }

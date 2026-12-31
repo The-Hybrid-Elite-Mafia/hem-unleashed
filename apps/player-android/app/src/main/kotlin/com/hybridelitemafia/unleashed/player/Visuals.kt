@@ -37,7 +37,7 @@ object Visuals : VisualActions {
     private enum class Ask { Now, Rules, Votes, Next, Vote, Start, Picture, Liked, Out, Looks, BringBack, Retry }
     class Now(u: Unpack) {
         val id = u.s(); val look = u.s(); val name = u.s(); val liked = u.flag(); val waiting = u.flag(); val left = u.i()
-        val pictures = u.l(); val scale = u.f(); val perSecond = u.d(); val leftOut = u.list { s() to s() }
+        val pictures = u.l(); val scale = u.f(); val perSecond = u.d(); val shake = u.f(); val leftOut = u.list { s() to s() }
     }
     class Look(val id: String, val name: String)
 
@@ -101,7 +101,7 @@ object Visuals : VisualActions {
         if (!open) return
         val seconds = listOf(5, 10, 20, 30, 0).getOrElse(Core.num("vis.seconds")) { 10 }
         val calm = Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        ask(Ask.Rules) { i(seconds).i(Core.on("vis.likes")).i(calm).i(hot || easy) }
+        ask(Ask.Rules) { i(seconds).i(Core.on("vis.likes")).i(calm).i(hot || easy).i(Core.num("vis.shake")) }
     }
 
     private const val SIDE = 1024
@@ -155,7 +155,7 @@ object Visuals : VisualActions {
         val live = LocalLifecycleOwner.current
         if (!open) return
         LaunchedEffect(on) { if (on) live.repeatOnLifecycle(Lifecycle.State.STARTED) { gaps = Core.now.gaps; rules(c); while (true) { look(); mind(c); delay(200) } } }
-        LaunchedEffect(Core.opt("vis.seconds"), Core.opt("vis.likes")) { rules(c) }
+        LaunchedEffect(Core.opt("vis.seconds"), Core.opt("vis.likes"), Core.opt("vis.shake")) { rules(c) }
         val song = Core.song?.id ?: 0L
         LaunchedEffect(on, song, photo) { if (on) Core.io { try { val (b, real) = picture(c, song); hand(b, real) } catch (e: java.io.IOException) { android.util.Log.w("HEM", "visuals: no picture", e) } } }
         if (Build.VERSION.SDK_INT >= 29) DisposableEffect(on) {
