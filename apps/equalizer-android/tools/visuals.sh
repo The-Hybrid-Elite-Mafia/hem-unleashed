@@ -2,7 +2,7 @@
 # HEM Unleashed. GPL-3.0-or-later. Takes the owner's visuals, at one fixed commit, for packing into the app: visuals.sh <folder to fill>
 # The looks and their pictures come from the branch `look`. The drawing code does too, until the Player chat's engine/visualizer is there.
 set -euo pipefail
-COMMIT=9843d705c49d50cc1271c361f95ae8590f0879aa
+COMMIT=ca6e4beff33294e0134a06c000ca4074822b92d3
 TO="$1"; mkdir -p "$TO"
 [ "$(cat "$TO/commit" 2>/dev/null)" = "$COMMIT" ] && exit 0
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"

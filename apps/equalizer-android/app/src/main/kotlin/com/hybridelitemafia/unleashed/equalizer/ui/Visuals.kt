@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -23,9 +24,10 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import com.hybridelitemafia.unleashed.equalizer.*
 import kotlinx.coroutines.*
+import kotlin.math.roundToInt
 
 /** What the picture and its buttons need. */
-class Show(val stage: Stage, val liked: Set<String>, val hears: Boolean, val full: (Boolean) -> Unit, val like: () -> Unit, val nope: () -> Unit, val letHear: () -> Unit, val bringBack: () -> Unit)
+class Show(val stage: Stage, val liked: Set<String>, val hears: Boolean, val full: (Boolean) -> Unit, val like: () -> Unit, val nope: () -> Unit, val letHear: () -> Unit, val bringBack: () -> Unit, val shake: Int, val setShake: (Int) -> Unit)
 val LocalShow = compositionLocalOf<Show?> { null }
 
 /** Where the visuals are drawn. The drawing itself is on its own thread; this only hands over the surface. */
@@ -59,16 +61,36 @@ private fun Votes(show: Show, hole: Int) {
     RoundKey(Icons.like, "Like this one", show.like, hole = hole, lit = now != null && now.id in show.liked)
 }
 
+/** How hard drums, guitar and voice shake the picture. tall: the words above the slider. */
+@Composable
+fun ShakeSlide(percent: Int, set: (Int) -> Unit, color: Color, modifier: Modifier = Modifier, tall: Boolean = false, size: Int = 13) {
+    val slide: @Composable (Modifier) -> Unit = { Slide("Drums, guitar, voice", percent / 300f, { v -> set((v * 60).roundToInt() * 5) }, it) }
+    val number: @Composable () -> Unit = { Txt("$percent%", body(size, color, FontWeight.SemiBold).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), Modifier.width(48.dp)) }
+    if (tall) Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Txt("Drums, guitar, voice", body(size, color, FontWeight.Medium), Modifier.weight(1f)); number() }
+        Txt("How hard they shake the picture", body(13, LocalSkin.current.soft))
+        slide(Modifier.fillMaxWidth())
+    } else Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Txt("Drums, guitar,\nvoice", body(size, color, FontWeight.Medium), lines = 2); slide(Modifier.weight(1f)); number() }
+}
+
 /** The visuals in the window where the curve is, with their buttons under them. */
 @Composable
 fun VisualsWindow(show: Show, height: Dp) = Column(Modifier.fillMaxWidth()) {
+    var shaking by rememberSaveable { mutableStateOf(false) }
     Glass(Modifier.fillMaxWidth().height(height), LocalArmor.current.rimScreen, 40) {
         Picture(show.stage, false, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Full screen") { show.full(true) }.semantics { contentDescription = "Visuals" }) { Said(show) }
     }
     Row(Modifier.fillMaxWidth().padding(start = 6.u, end = 6.u, top = 6.u), Arrangement.spacedBy(10.u), Alignment.CenterVertically) {
+        // The slider takes the place of the row, so the sliders of the equalizer keep their room.
+        if (shaking) {
+            ShakeSlide(show.shake, show.setShake, DarkSkin.soft, Modifier.padding(start = 14.u).weight(1f))
+            RoundKey(Icons.shake, "Shake", { shaking = false }, lit = true)
+            return@Row
+        }
         Votes(show, 103)
         Txt(show.stage.playing?.name.orEmpty(), body(13, DarkSkin.soft, FontWeight.Medium).merge(centered), Modifier.weight(1f).semantics { contentDescription = "Name of the visual" }, 2)
+        RoundKey(Icons.shake, "Shake", { shaking = true })
         RoundKey(Icons.full, "Full screen", { show.full(true) })
     }
     if (!show.hears) Row(Modifier.fillMaxWidth().padding(start = 20.u, end = 6.u, top = 6.u), verticalAlignment = Alignment.CenterVertically) {
@@ -97,9 +119,10 @@ fun VisualsFull(show: Show, covered: Boolean, out: () -> Unit) {
                     Txt("Not moving with the music yet.", body(13, DarkSkin.text))
                     Push("Let them hear it", { touched++; show.letHear() }, look = Look.Filled, size = 13)
                 }
-                Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(22.u), Alignment.CenterVertically) {
+                ShakeSlide(show.shake, { touched++; show.setShake(it) }, DarkSkin.text, Modifier.padding(top = 4.dp).widthIn(max = 460.dp).fillMaxWidth())
+                Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(22.u), Alignment.CenterVertically) {
                     val again = { f: () -> Unit -> { touched++; f() } }
-                    val x = Show(show.stage, show.liked, show.hears, show.full, again(show.like), again(show.nope), show.letHear, show.bringBack)
+                    val x = Show(show.stage, show.liked, show.hears, show.full, again(show.like), again(show.nope), show.letHear, show.bringBack, show.shake, show.setShake)
                     RoundKey(Icons.dislike, "Nope, kick this one out", x.nope, hole = 162)
                     RoundKey(Icons.next, "Next visual", again(show.stage::next), hole = 162)
                     RoundKey(Icons.like, "Like this one", x.like, hole = 162, lit = show.stage.playing?.id.let { it != null && it in show.liked })

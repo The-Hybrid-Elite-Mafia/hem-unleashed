@@ -36,13 +36,16 @@ object Visuals {
     external fun screen(h: Long, width: Int, height: Int)
     external fun scale(h: Long): Float
     external fun setScale(h: Long, v: Float, itself: Boolean)
-    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, pace: Float): Float
+    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, pace: Float, shake: Float): Float
+    external fun hit(h: Long): Float
     external fun build(look: String, shader: String, why: Array<String?>): ByteArray?
 
     @Volatile private var read: Pair<List<LookInfo>, List<Version>>? = null
     private fun all(c: Context) = read ?: synchronized(this) { read ?: load(c).also { read = it } }
     fun looks(c: Context) = all(c).first
     fun versions(c: Context) = all(c).second
+    /** Without the ones that are no longer in the show. */
+    fun known(c: Context, ids: Set<String>) = versions(c).count { it.id in ids }
     fun shader(c: Context, look: String) = c.assets.open("visuals/looks/$look.frag").use { String(it.readBytes()) }
 
     private fun load(c: Context): Pair<List<LookInfo>, List<Version>> {
@@ -50,6 +53,6 @@ object Visuals {
         val looks = JSONArray(text("looks.json")).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { LookInfo(it.getString("id"), it.getString("name"), it.getDouble("start").toFloat()) }
         val by = looks.associateBy { it.id }
         val show = JSONObject(text("show.json")).getJSONArray("show")
-        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(9) { r.getDouble(2 + it).toFloat() }) } }
+        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(10) { n -> if (n == 9) r.optDouble(11, 1.0).toFloat() /* the shake, left out when it is 1 */ else r.getDouble(2 + n).toFloat() }) } }
     }
 }

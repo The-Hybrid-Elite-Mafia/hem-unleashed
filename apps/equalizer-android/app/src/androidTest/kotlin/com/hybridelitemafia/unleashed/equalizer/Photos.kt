@@ -40,6 +40,10 @@ class Photos {
         File(folder, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun find(n: android.view.accessibility.AccessibilityNodeInfo, name: String): android.view.accessibility.AccessibilityNodeInfo? =
+        if (n.contentDescription == name) n else (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let { find(it, name) } }
+    private fun press(name: String) { InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow?.let { find(it, name) }?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK); Thread.sleep(4000) }
+
     /** The visuals, in both sizes, upright and sideways, and their pages. */
     @Test fun visuals() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
@@ -48,6 +52,7 @@ class Photos {
             fun look(id: String) { val v = Visuals.versions(app).first { it.id == id }; ui { play(v) }
                 val end = System.currentTimeMillis() + 90_000; while (app.stage?.playing !== v) { check(System.currentTimeMillis() < end) { "$id never came" }; Thread.sleep(200) }; Thread.sleep(8000) }
             look(Version.OWN); shot("v1-window")
+            press("Shake"); shot("v1-shake")
             ui { full(true) }; Thread.sleep(3000); shot("v2-full")
             ui { letHear() }; shot("v3-full-asks"); ui { over = null }
             ui { full(false); tab = Tab.Menu; sub = Sub.Visuals }; shot("v4-menu")

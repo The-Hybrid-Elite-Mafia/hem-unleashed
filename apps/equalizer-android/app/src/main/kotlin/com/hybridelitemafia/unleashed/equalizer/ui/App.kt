@@ -64,6 +64,7 @@ class Screens(val host: MainActivity) : EqActions {
     fun full(on: Boolean) { full = on; if (!on && fullOnly) visuals = false; fullOnly = false }
     fun letHear() = menu("Let the visuals hear the music?", "Android calls this the microphone. We only use it to see the music, never to record or listen to you.",
         Choice("Yes, move with the music") { host.askToHear() }, Choice("Not now", "They still run, just not with the music") { })
+    fun shake(percent: Int) = Store.change { it.copy(visualsShake = percent) }
     fun like() { val v = host.stage?.playing ?: return; Store.change { if (v.id in it.liked) it.copy(liked = it.liked - v.id) else it.copy(liked = it.liked + v.id, kicked = it.kicked - v.id) }; Store.flush() }
     fun nope() { val v = host.stage?.playing ?: return; Store.change { it.copy(kicked = it.kicked + v.id, liked = it.liked - v.id) }; Store.flush() }
     fun play(v: Version) { stage().play(v); sub = null; tab = Tab.Eq; page = EqPage.Eq; openVisuals(); if (!host.bars.allowed && !x.visualsAsked) { Store.change { it.copy(visualsAsked = true) }; letHear() } }
@@ -245,7 +246,7 @@ fun App(host: MainActivity) {
         everything = s.everything, canPick = n.permission, apps = apps, presets = presets, volume = n.volume, volumeMost = n.volumeMost, eqShown = s.eqShown, toneShown = s.toneShown, quote = if (s.quote) quote else "")
 
     BackHandler(!x.full && (x.sub != null || x.tab != Tab.Eq)) { if (x.sub != null) x.sub = x.sub?.up else x.tab = Tab.Eq }
-    val show = host.stage?.takeIf { x.visuals }?.let { st -> Show(st, s.liked, host.bars.allowed, x::full, x::like, x::nope, x::letHear) { Store.change { it.copy(kicked = emptySet()) } } }
+    val show = host.stage?.takeIf { x.visuals }?.let { st -> Show(st, s.liked, host.bars.allowed, x::full, x::like, x::nope, x::letHear, { Store.change { it.copy(kicked = emptySet()) } }, s.visualsShake, x::shake) }
     ArmorFrame(over = {
         // Over the frame too: all of the phone.
         if (show != null && x.full) VisualsFull(show, x.over != null) { x.full(false) }
@@ -388,12 +389,13 @@ private fun SubPage(at: Sub, x: Screens, phones: Int) {
         }
         Sub.Visuals -> LazyColumn(list) {
             val stage = x.stage()
-            item { Flip("Play only my likes", if (s.liked.isEmpty()) "You have no likes yet, so everything plays" else "Off: everything you did not kick out", s.visualsOnlyLiked) { v -> set { it.copy(visualsOnlyLiked = v) } } }
+            item { ShakeSlide(s.visualsShake, x::shake, LocalSkin.current.text, Modifier.fillMaxWidth().ruled().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp), tall = true, size = 16) }
+            item { Flip("Play only my likes", if (com.hybridelitemafia.unleashed.equalizer.Visuals.known(x.host, s.liked) == 0) "You have no likes yet, so everything plays" else "Off: everything you did not kick out", s.visualsOnlyLiked) { v -> set { it.copy(visualsOnlyLiked = v) } } }
             item { Choose(x, "Open them", "", s.visualsFull, listOf(Triple(false, "In the window", "Where the curve is"), Triple(true, "Full screen", "The whole phone"))) { v -> set { it.copy(visualsFull = v) } } }
             item { Choose(x, "A new one every", "", s.visualsSeconds, listOf(5, 10, 20, 30).map { Triple(it, "$it seconds", "") } + Triple(0, "Stay on this one", "Until you press Next")) { v -> set { it.copy(visualsSeconds = v) } } }
             item { Flip("Keep the screen on", "While the visuals show", s.visualsAwake) { v -> set { it.copy(visualsAwake = v) } } }
-            item { MenuRow("My likes", "${s.liked.size}") { x.sub = Sub.Likes } }
-            item { MenuRow("Kicked out", "${s.kicked.size}") { x.sub = Sub.Kicked } }
+            item { MenuRow("My likes", "${com.hybridelitemafia.unleashed.equalizer.Visuals.known(x.host, s.liked)}") { x.sub = Sub.Likes } }
+            item { MenuRow("Kicked out", "${com.hybridelitemafia.unleashed.equalizer.Visuals.known(x.host, s.kicked)}") { x.sub = Sub.Kicked } }
             item { MenuRow("All the looks", "Start any of the ${com.hybridelitemafia.unleashed.equalizer.Visuals.looks(x.host).size}") { x.sub = Sub.Wall } }
             item { MenuRow("My picture", if (x.host.hasPhoto) "Used in Photo Star, Photo Storm and Photo Tunnel. Tap to change it." else "Pick a photo for Photo Star, Photo Storm and Photo Tunnel. The first two only play when there is one.") {
                 if (x.host.hasPhoto) x.menu("My picture", "", Choice("Pick another") { x.host.pickPhoto() }, Choice("Take it out", alarm = true) { x.host.dropPhoto() }) else x.host.pickPhoto() } }

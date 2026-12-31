@@ -15,6 +15,7 @@ struct Stage {
     std::unique_ptr<Painter> painter;
     Ear ear;
     std::vector<float> wave;
+    float hit = 0;
 };
 Stage& at(jlong h) { return *reinterpret_cast<Stage*>(h); }
 std::string text(JNIEnv* env, jstring s) {
@@ -44,19 +45,19 @@ jbyteArray bytes(JNIEnv* env, const std::vector<std::uint8_t>& v) {
 
 FN(jlong, make)(JNIEnv*, jobject) { return reinterpret_cast<jlong>(new Stage); }
 FN(void, free)(JNIEnv*, jobject, jlong h) { delete &at(h); }
-// Nine numbers for each version, in the order of Mix.
+// Ten numbers for each version, in the order of Mix.
 FN(void, show)(JNIEnv* env, jobject, jlong h, jobjectArray looks, jintArray numbers, jfloatArray mixes, jobjectArray photoLooks, jlong seed) {
     auto& s = at(h);
     s.all.clear();
     const jsize n = env->GetArrayLength(looks);
     std::vector<jint> no(static_cast<std::size_t>(n));
-    std::vector<float> m(std::size_t(n) * 9);
+    std::vector<float> m(std::size_t(n) * 10);
     env->GetIntArrayRegion(numbers, 0, n, no.data());
-    env->GetFloatArrayRegion(mixes, 0, n * 9, m.data());
+    env->GetFloatArrayRegion(mixes, 0, n * 10, m.data());
     for (jsize i = 0; i < n; ++i) {
         const auto l = static_cast<jstring>(env->GetObjectArrayElement(looks, i));
-        const float* x = &m[std::size_t(i) * 9];
-        s.all.push_back({text(env, l), no[std::size_t(i)], {x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8]}});
+        const float* x = &m[std::size_t(i) * 10];
+        s.all.push_back({text(env, l), no[std::size_t(i)], {x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]}});
         env->DeleteLocalRef(l);
     }
     s.show = std::make_unique<Show>(s.all, words(env, photoLooks), std::uint64_t(seed));
@@ -88,8 +89,8 @@ FN(void, photo)(JNIEnv* env, jobject, jlong h, jbyteArray rgba, jint width, jint
 FN(void, screen)(JNIEnv*, jobject, jlong h, jint width, jint height) { at(h).painter->screen(width, height); }
 FN(jfloat, scale)(JNIEnv*, jobject, jlong h) { return at(h).painter->scale(); }
 FN(void, setScale)(JNIEnv*, jobject, jlong h, jfloat v, jboolean itself) { at(h).painter->setScale(v), at(h).painter->setSelfScaling(itself); }
-// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. pace: 1 is normal speed.
-FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat pace) {
+// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. pace: 1 is normal speed. shake: 1 as each version has it.
+FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat pace, jfloat shake) {
     auto& s = at(h);
     if (item < 0 || std::size_t(item) >= s.all.size()) return 0;
     const Heard* heard = nullptr;
@@ -101,10 +102,14 @@ FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint
         heard = &s.ear.step(s.wave.data(), int(s.wave.size()), rate, dt);
     } else heard = &s.ear.silence();
     Mix m = s.all[std::size_t(item)].mix;
-    m.speed *= pace;
+    m.speed *= pace, m.shake *= shake;
+    s.hit = heard->hit;
     s.painter->draw(*heard, m, dt);
     return heard->level;
 }
+
+// How hard the last drum, guitar or voice hit, 0 to 1.
+FN(jfloat, hit)(JNIEnv*, jobject, jlong h) { return at(h).hit; }
 
 // Builds one shader from its text on a thread and context of its own, so the picture never stops for it.
 // Gives back the finished program; an empty array when this phone cannot hand it out; null when it does not build, and why[0] says why.

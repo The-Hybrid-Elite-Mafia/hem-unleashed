@@ -42,8 +42,11 @@ class RealVisualsTest {
     private fun lit(b: Bitmap): Double { val c = b.copy(Bitmap.Config.ARGB_8888, false); var n = 0; var all = 0
         for (y in b.height / 5 until b.height * 3 / 5 step 9) for (x in 9 until b.width step 9) { all++; val p = c.getPixel(x, y); if (max(p shr 16 and 255, max(p shr 8 and 255, p and 255)) > 12) n++ }
         return n / all.toDouble() }
-    private fun thump() {
-        val rate = 48000; val x = ShortArray(rate) { i -> val t = i % (rate / 2) / rate.toDouble(); (22000 * exp(-t * 9) * sin(2 * PI * 60 * t) + 5000 * sin(2 * PI * 1500 * t)).toInt().toShort() }
+    private fun thump() = sound { t -> val k = t % .5; .67 * exp(-k * 9) * sin(2 * PI * 60 * k) + .15 * sin(2 * PI * 1500 * k) }
+    /** Plays one second over and over. */
+    private fun sound(f: (Double) -> Double) {
+        track?.release()
+        val rate = 48000; val x = ShortArray(rate) { i -> (32000 * f(i / rate.toDouble())).toInt().toShort() }
         track = AudioTrack.Builder().setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(x.size * 2)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).build().also { it.write(x, 0, x.size); it.setLoopPoints(0, rate, -1); it.play() }
@@ -86,7 +89,7 @@ class RealVisualsTest {
     @Test fun everyLook() {
         val from = InstrumentationRegistry.getArguments().getString("from")?.toInt() ?: 0; val to = InstrumentationRegistry.getArguments().getString("to")?.toInt() ?: 99
         val looks = Visuals.looks(app)
-        assertEquals(41, looks.size); assertEquals(371, Visuals.versions(app).size)
+        assertEquals(41, looks.size); assertEquals(370, Visuals.versions(app).size)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
         key("Full screen")
         thump()
@@ -102,6 +105,47 @@ class RealVisualsTest {
             if (share < .02) dark += l.id
         }
         assertEquals("black ones", emptyList<String>(), dark)
+    }
+
+    /**
+     * Through the phone's own analyzer: a snare and a guitar over a held bass note hit hard. The bass alone is only written down:
+     * a virtual phone draws about 2 pictures a second, and that far apart a bass note can look like a hit. See docs/REQUESTS.md.
+     */
+    @Test fun shakesOnDrumsAndGuitar() {
+        word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
+        fun bass(t: Double) = .3 * sin(2 * PI * 55 * t)
+        val noise = java.util.Random(1).let { r -> DoubleArray(48000) { r.nextGaussian() } }
+        fun most(what: String, f: (Double) -> Double): Float {
+            sound(f); until("they hear the $what", 60) { stage.hears > .1f }; Thread.sleep(5000)
+            val from = stage.drawn; var top = 0f; val end = System.currentTimeMillis() + 60_000
+            while (stage.drawn < from + 60 && System.currentTimeMillis() < end) { top = max(top, stage.hit); Thread.sleep(3) }
+            Log.i("HEM", "visuals test: hit by the $what: $top in ${stage.drawn - from} pictures"); return top
+        }
+        most("bass", ::bass)
+        val s = most("snare") { t -> val k = t % .5; bass(t) + .3 * sin(2 * PI * 210 * t) * exp(-k * 16) + .12 * noise[(t * 48000).toInt() % 48000] * exp(-k * 14) }
+        val g = most("guitar") { t -> val k = t % .5; bass(t) + (1..8).sumOf { .2 / it * sin(2 * PI * 294 * it * t) } * min(1.0, k / .004) * exp(-k * 5) }
+        assertTrue("snare $s", s > .5f); assertTrue("guitar $g", g > .5f)
+    }
+
+    /** The slider for it: in the menu, in the window and over the full screen, live, and remembered. */
+    @Test fun shakeSlider() {
+        val slide = "Drums, guitar, voice"
+        fun set(v: Float) { rule.onAllNodesWithContentDescription(slide).filterToOne(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(v) }; rule.waitForIdle() }
+        fun live(percent: Int) { assertEquals(percent, s.visualsShake); until("$percent percent gets to the picture", 60) { stage.shaking == percent / 100f } }
+        assertEquals("starts at", 100, s.visualsShake)
+        word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }; runs("in the window"); live(100)
+        key("Shake"); rule.waitForIdle(); set(1f); live(300); key("Shake"); rule.waitForIdle(); rule.onNodeWithContentDescription("Like this one").assertExists()
+        key("Full screen"); rule.waitForIdle(); runs("full screen"); live(300)
+        rule.onNodeWithText("300%").assertExists(); set(0f); live(0); set(.5f); live(150)
+        key("Leave full screen"); rule.waitForIdle()
+        rule.runOnUiThread { app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Menu; app.screens.sub = com.hybridelitemafia.unleashed.equalizer.ui.Sub.Visuals }; rule.waitForIdle()
+        rule.onNodeWithText("150%").assertExists(); set(.8f); assertEquals(240, s.visualsShake)
+        // Remembered, and a like for one that is gone from the show does no harm and is not counted.
+        rule.runOnUiThread { Store.change { it.copy(liked = setOf(Version.OWN, "neon-city-4"), kicked = setOf("neon-city-4")) } }; rule.waitForIdle()
+        val b = Store.text(); rule.runOnUiThread { Store.change { Saved() }; assertTrue(Store.restore(b)) }; assertEquals(240, s.visualsShake)
+        assertEquals(1, Visuals.known(app, s.liked)); assertEquals(0, Visuals.known(app, s.kicked))
+        rule.runOnUiThread { Store.change { it.copy(liked = setOf("neon-city-4"), kicked = emptySet(), visualsOnlyLiked = true) }; app.screens.sub = null; app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Eq }; rule.waitForIdle()
+        val was = stage.playing; key("Next visual"); until("the show goes on", 120) { stage.playing !== was }; runs("after it")
     }
 
     @Test fun hearsTheMusic() {
