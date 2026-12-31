@@ -183,7 +183,7 @@ class RealVisualsTest {
             Visuals.show(h, all.map { it.look.id }.toTypedArray(), IntArray(all.size) { all[it].number }, FloatArray(all.size * 11) { all[it / 11].mix[it % 11] }, emptyArray(), 1)
             Visuals.painter(h, true); Visuals.screen(h, 160, 160); Visuals.setScale(h, 1f, false)
             Visuals.warm(h, v.look.id, Visuals.shader(app, v.look.id)); assertEquals("", Visuals.use(h, v.look.id))
-            repeat(4) { Visuals.draw(h, v.index, null, 48000, 1 / 60.0, 1f, 1f, shine) }
+            repeat(4) { Visuals.draw(h, v.index, null, 48000, 1 / 60.0, 1f, shine) }
             val b = java.nio.ByteBuffer.allocateDirect(160 * 160 * 4); GLES30.glReadPixels(0, 0, 160, 160, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, b)
             Visuals.painter(h, false); Visuals.free(h); return ByteArray(b.capacity()).also { b.get(it) }
         }

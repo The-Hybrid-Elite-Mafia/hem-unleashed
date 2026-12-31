@@ -4,7 +4,7 @@
 
 #include <memory>
 
-#include "visuals.h"
+#include "hem/visualizer/visuals.h"
 
 using namespace hem::visuals;
 
@@ -89,8 +89,10 @@ FN(void, photo)(JNIEnv* env, jobject, jlong h, jbyteArray rgba, jint width, jint
 FN(void, screen)(JNIEnv*, jobject, jlong h, jint width, jint height) { at(h).painter->screen(width, height); }
 FN(jfloat, scale)(JNIEnv*, jobject, jlong h) { return at(h).painter->scale(); }
 FN(void, setScale)(JNIEnv*, jobject, jlong h, jfloat v, jboolean itself) { at(h).painter->setScale(v), at(h).painter->setSelfScaling(itself); }
-// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. pace: 1 is normal speed. shake and shine: 1 as each version has it.
-FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat pace, jfloat shake, jfloat shine) {
+// "Remove animations" is on: slower, and no melting from one to the next.
+FN(void, calm)(JNIEnv*, jobject, jlong h, jboolean on) { at(h).painter->setCalm(on); }
+// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. shake and shine: 1 as each version has it.
+FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat shake, jfloat shine) {
     auto& s = at(h);
     if (item < 0 || std::size_t(item) >= s.all.size()) return 0;
     const Heard* heard = nullptr;
@@ -102,7 +104,7 @@ FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint
         heard = &s.ear.step(s.wave.data(), int(s.wave.size()), rate, dt);
     } else heard = &s.ear.silence();
     Mix m = s.all[std::size_t(item)].mix;
-    m.speed *= pace, m.shake *= shake, m.shine *= shine;
+    m.shake *= shake, m.shine *= shine;
     s.hit = heard->hit;
     s.painter->draw(*heard, m, dt);
     return heard->level;

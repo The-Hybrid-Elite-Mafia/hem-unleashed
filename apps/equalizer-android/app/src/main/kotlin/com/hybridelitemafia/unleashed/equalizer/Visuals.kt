@@ -38,7 +38,8 @@ object Visuals {
     external fun screen(h: Long, width: Int, height: Int)
     external fun scale(h: Long): Float
     external fun setScale(h: Long, v: Float, itself: Boolean)
-    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, pace: Float, shake: Float, shine: Float): Float
+    external fun calm(h: Long, on: Boolean)
+    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, shake: Float, shine: Float): Float
     external fun hit(h: Long): Float
     external fun build(look: String, shader: String, why: Array<String?>): ByteArray?
 

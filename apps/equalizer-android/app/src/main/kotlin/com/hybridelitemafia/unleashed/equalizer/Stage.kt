@@ -150,6 +150,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
             if (full != isFull) { keepScale(); full = isFull; now?.let { startScale(it) } }
             Visuals.screen(h, width, height)
             still = Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            Visuals.calm(h, still)
             last = 0; looked = 0
             Choreographer.getInstance().removeFrameCallback(this)
             Choreographer.getInstance().postFrameCallback(this)
@@ -199,7 +200,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
         val v = now ?: return
         listen(t)
         shaking = if (still) shake / 4 else shake; shining = shine
-        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, if (still) 1 / 3f else 1f, shaking, shining)
+        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, shaking, shining)
         hit = Visuals.hit(h)
         val g = gl ?: return
         if (!g.show(window)) return if (g.contextLost()) lost() else shut()
@@ -232,25 +233,11 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
         val bad = Visuals.use(h, want.look.id)
         loaded += want.look.id; slow -= want.look.id
         if (bad.isNotEmpty()) { loaded -= want.look.id; asked = null; return leaveOut(want.look.id, bad) }
-        if (still) unmelt(want)
         startScale(want)
         now = want; asked = null; hurry = false; shown = 0.0; frames = 0; spent = 0.0
         tell(want)
         // One that was picked by hand may be the look that is up next: never the same twice in a row.
         if (byHand && Visuals.peek(h)?.let { byId.getValue(it).look.id } == want.look.id) Visuals.next(h)
-    }
-
-    /** "Remove animations" is on: the change happens at once. The melting is run off unseen, very small. */
-    private fun unmelt(v: Version) {
-        val b = IntArray(1); val x = IntArray(1)
-        GLES30.glGenTextures(1, x, 0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, x[0])
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 48, 48, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
-        GLES30.glGenFramebuffers(1, b, 0); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, b[0])
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, x[0], 0)
-        Visuals.setScale(h, .16f, false)
-        repeat(7) { Visuals.draw(h, v.index, null, 48000, .1, 0f, 0f, 0f) }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glDeleteFramebuffers(1, b, 0); GLES30.glDeleteTextures(1, x, 0)
     }
 
     /** True when the painter can switch to it without a stop. Starts the building when it has to. */
