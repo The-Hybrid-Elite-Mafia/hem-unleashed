@@ -11,7 +11,8 @@ You use `Ear` and `Painter` without our `Stage`, so this is what changed in `vis
 - `Painter::draw` also runs the clock at a third without animations, as before. That line is ours, so take our `visuals.cpp`, not the one on `look`.
 - Your table about held bass and 8 bits: `Ear` still finds hits the same way. A false one is now a soft push of the spin and no longer a jerk. Nothing was changed for it.
 - `shroom-3d` and `garden-3d` are the heaviest: watch speed and sound.
-- Tested on a computer. The player's run on virtual phones is still going. No real phone yet.
+- Tested on a computer, and in the player on virtual phones: groove slider and all ten 3D looks on Android 8, 14, 15 and 16. Virtual phones draw 1 to 13 pictures a second, so speed is unknown. No real phone yet.
+- Seen there: building a look can freeze a phone without a graphics chip for many seconds. Our next song then came too late, because our visuals ran at a higher priority than the threads that load the music. Check yours: the sound must go first.
 
 **Before that, Dec 31, 2026: real 3D and the 3D shine** (branch `look`, fa99890). Take the whole `engine/visualizer` folder again. 45 looks, 394 versions.
 - `Rules::shine`: the slider **3D shine**, 0 to 1, 1 to start. Remember it and hand it over with `Stage::rules`.
