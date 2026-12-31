@@ -17,3 +17,11 @@ For your information:
 ## For your information: spectrum bars on the phone
 Android's own ready-made pitch reading (`Visualizer.getFft`) smears a single tone over all the lows. If you use it anywhere,
 `apps/equalizer-android/.../Bars.kt` does the sum from the waveform instead, with a test.
+
+## For your information: Photo Storm can freeze the virtual phone (Dec 31, 2026)
+
+The virtual phone's software graphics (SwiftShader 4.0.0.1) ignores `continue` when it tests a loop inside the loop that was skipped. In `photo-storm` the inner
+counter `j` is then never set, holds leftover memory, and counts down from about a billion. One picture never ends, and the whole virtual phone hangs.
+Seen three times out of three on Android 13, read out of the stuck drawing thread. The look itself is valid, and draws fine with Mesa.
+For our tests only, the `continue` became an `if` around the rest of the loop: 60 pictures with Mesa are the same to the last pixel. The app keeps the owner's file as it is.
+Others with a loop after a `continue`: fireworks, garden-3d, glow-woods, jellyfish, spell-book. All of those drew without trouble.
