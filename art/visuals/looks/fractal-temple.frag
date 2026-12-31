@@ -11,6 +11,7 @@ uniform float u_level;
 uniform float u_beat;
 uniform float u_hit;
 uniform sampler2D u_audio;
+uniform sampler2D u_previous;
 uniform float K_HUE;
 uniform float K_SPREAD;
 uniform float K_DRIFT;
@@ -21,6 +22,7 @@ uniform float K_ZOOM;
 uniform float K_SPEED;
 uniform float K_PUNCH;
 uniform float K_SHAKE;
+uniform float K_SHINE;
 float H_t,H_b,H_m,H_h,H_l,H_k,H_v;vec4 H_at,H_out;
 vec2 H_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
 float H_m2(){return min(u_resolution.x,u_resolution.y);}
@@ -33,6 +35,20 @@ vec3 H_hue(vec3 c,float s){float v=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b))
  float h=v==c.r?(c.g-c.b)/d:v==c.g?2.+(c.b-c.r)/d:4.+(c.r-c.g)/d;h=mod(h/6.+s,1.);
  vec3 k=clamp(abs(fract(h+vec3(1.,.6666667,.3333333))*6.-3.)-1.,0.,1.);return n+d*k;}
 float H_turn(vec2 p){return K_HUE+K_SPREAD*length(p)+K_DRIFT*H_t;}
+
+// 3D shine: bright parts stand up off the picture, a light circles over them, and the hot spots glow. The height rides in alpha
+vec3 H_shine(vec3 c,vec2 s){
+ vec2 q=gl_FragCoord.xy/u_resolution,r=vec2(H_m2()*.0042)/u_resolution,x=vec2(r.x,0.),y=vec2(0.,r.y);
+ vec4 a=texture(u_previous,q+2.4*x),b=texture(u_previous,q-2.4*x),d=texture(u_previous,q+2.4*y),e=texture(u_previous,q-2.4*y);
+ vec4 a2=texture(u_previous,q+4.2*(x+y)),b2=texture(u_previous,q-4.2*(x+y)),d2=texture(u_previous,q+4.2*(x-y)),e2=texture(u_previous,q-4.2*(x-y));
+ vec2 g=vec2(texture(u_previous,q+x).a-texture(u_previous,q-x).a,texture(u_previous,q+y).a-texture(u_previous,q-y).a)*.9+vec2(a.a-b.a,d.a-e.a)*.55+vec2(a2.a-b2.a+d2.a-e2.a,a2.a-b2.a-d2.a+e2.a)*.24;
+ float l=dot(c,vec3(.3,.59,.11));vec3 n=normalize(vec3(-g*2.1,1.)),L=normalize(vec3(.75*sin(u_time*.45)-.35*s.x,.80-.25*s.y,.85)),V=normalize(vec3(-s*.35,1.));
+ float f=dot(n,L)/L.z,sp=pow(max(dot(n,normalize(L+V)),0.),48.),rim=smoothstep(.25,.9,length(g));vec3 R=reflect(-V,n);
+ vec3 o=c*mix(1.,clamp(f,.35,1.6),.72);
+ o+=(mix(c,vec3(1.),.55)*sp*.62+c*rim*smoothstep(.1,.7,R.y)*.45)*(.12+.88*smoothstep(.02,.35,l));
+ vec3 gl=max((a.rgb+b.rgb+d.rgb+e.rgb)*.15+(a2.rgb+b2.rgb+d2.rgb+e2.rgb)*.10-.42,0.);o+=gl*.26;
+ o=o*(1.+.30*o)/(1.+.34*o*o);o=mix(vec3(dot(o,vec3(.3,.59,.11))),o,1.10);
+ return mix(c,o,K_SHINE*(1.-.45*min(H_v,1.)));}
 
 const float TAU=6.2831853;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
@@ -67,5 +83,6 @@ void main(){
  vec2 p=H_in(H_fold(s+H_ring(s)));
  H_at=vec4(p*H_m2()*.5+.5*u_resolution,0.,1.);
  H_look();
- fragColor=vec4(H_hue(clamp(H_out.rgb,0.,1.),H_turn(s)),1.);
+ vec3 c=H_hue(clamp(H_out.rgb,0.,1.),H_turn(s));
+ fragColor=vec4(clamp(H_shine(c,s),0.,1.),dot(c,vec3(.3,.59,.11)));
 }

@@ -27,12 +27,13 @@ int main(int argc, char** argv) {
     // the list
     std::vector<Item> all;
     const std::string text = read(here / "show.json");
-    const std::regex row(R"re(\["([a-z0-9-]+)",(\d+)((?:,-?[0-9.]+){9,10})\])re");
+    const std::regex row(R"re(\["([a-z0-9-]+)",(\d+)((?:,-?[0-9.]+){9,11})\])re");
     for (std::sregex_iterator i(text.begin(), text.end(), row), e; i != e; ++i) {
         Item it{(*i)[1], std::stoi((*i)[2]), {}};
         std::istringstream n((*i)[3].str());
         for (float* v : {&it.mix.hue, &it.mix.spread, &it.mix.drift, &it.mix.mirror, &it.mix.twist, &it.mix.spin, &it.mix.zoom, &it.mix.speed, &it.mix.punch}) n.ignore(), n >> *v;
         if (float v; n.ignore() && n >> v) it.mix.shake = v;
+        if (float v; n.ignore() && n >> v) it.mix.shine = v;
         all.push_back(it);
     }
     std::set<std::string> looks, photo, ids;
@@ -202,6 +203,30 @@ int main(int argc, char** argv) {
         std::printf("%s: a hit changes the picture by %.3f\n", l, d / (w * h * 3. * 255));
         check(d / (w * h * 3. * 255) > .01, std::string(l) + " does not shake"), check(still == off, std::string(l) + " shakes with the shake off");
     }
+    // the 3D shine: it shows on the looks that have it, and does nothing on the ones that do not
+    int shiny = 0;
+    for (const auto& l : looks) {
+        const auto text = read(here / "looks" / (l + ".frag"));
+        const bool has = text.find("H_shine") != std::string::npos;
+        shiny += has;
+        const auto one = [&](float shine) {
+            Painter p;
+            p.setSelfScaling(false), p.setScale(1), p.screen(w, h);
+            p.warm(l, text), p.use(l), p.photo(pic.data(), 64, 64);
+            Mix m;
+            m.shine = shine;
+            for (int f = 0; f < 6; ++f) glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(heard[3], m, 1 / 60.);
+            grab();
+            return px;
+        };
+        const auto plain = one(0), full = one(1);
+        double d = 0;
+        for (size_t i = 0; i < plain.size(); ++i) d += std::abs(plain[i] - full[i]);
+        d /= w * h * 3. * 255;
+        check(has ? d > .002 : d == 0, l + (has ? " does not shine" : " changes with a slider it does not have") + " " + std::to_string(d));
+    }
+    std::printf("%d looks have the 3D shine\n", shiny);
+    check(shiny == 33, "33 looks should have the 3D shine");
     // changing looks: melts, no jump, and the size can change on the way
     {
         Painter p;
@@ -212,8 +237,8 @@ int main(int argc, char** argv) {
         grab(), before = px;
         p.use("big-rig"), p.setScale(.8);
         double jump = 0;
-        for (int f = 0; f < 40; ++f) {
-            glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(heard[size_t(f)], Mix{}, 1 / 60.), grab();
+        for (int f = 0; f < 40; ++f) {  // the sound stands still, so a kick is not taken for a jump
+            glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(heard[9], Mix{}, 1 / 60.), grab();
             double d = 0;
             for (size_t i = 0; i < px.size(); ++i) d += std::abs(px[i] - before[i]);
             jump = std::max(jump, d / (w * h * 3. * 255)), before = px;

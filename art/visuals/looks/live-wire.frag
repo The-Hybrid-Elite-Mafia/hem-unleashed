@@ -22,6 +22,7 @@ uniform float K_ZOOM;
 uniform float K_SPEED;
 uniform float K_PUNCH;
 uniform float K_SHAKE;
+uniform float K_SHINE;
 float H_t,H_b,H_m,H_h,H_l,H_k,H_v;vec4 H_at,H_out;
 vec2 H_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
 float H_m2(){return min(u_resolution.x,u_resolution.y);}
@@ -35,6 +36,7 @@ vec3 H_hue(vec3 c,float s){float v=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b))
  vec3 k=clamp(abs(fract(h+vec3(1.,.6666667,.3333333))*6.-3.)-1.,0.,1.);return n+d*k;}
 float H_turn(vec2 p){return K_HUE+K_SPREAD*length(p)+K_DRIFT*H_t;}
 vec4 H_prev(vec2 s){vec2 p=(s-.5)*u_resolution*2./H_m2();p=H_un(p);p-=H_ring(p);vec2 q=p*H_m2()*.5/u_resolution+.5;return vec4(H_hue(texture(u_previous,q).rgb,-H_turn(p)),1.);}
+
 const float TAU=6.2831853;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 float band(float x){float m=texture(u_audio,vec2(x,.25)).r;return m*m*m*2.;}
@@ -103,5 +105,6 @@ void main(){
  vec2 p=H_in(H_fold(s+H_ring(s)));
  H_at=vec4(p*H_m2()*.5+.5*u_resolution,0.,1.);
  H_look();
- fragColor=vec4(H_hue(clamp(H_out.rgb,0.,1.),H_turn(s)),1.);
+ vec3 c=H_hue(clamp(H_out.rgb,0.,1.),H_turn(s));
+ fragColor=vec4(c,1.);
 }

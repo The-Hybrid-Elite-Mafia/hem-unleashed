@@ -352,7 +352,7 @@ void Painter::draw(const Heard& h, const Mix& m, double dt) {
     one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat), one("u_hit", h.hit);
     glUniform1i(at("u_audio"), 0), glUniform1i(at("u_previous"), 1), glUniform1i(at("u_image"), 2);
     one("K_HUE", m.hue), one("K_SPREAD", m.spread), one("K_DRIFT", m.drift), one("K_MIRROR", m.mirror), one("K_TWIST", m.twist);
-    one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch), one("K_SHAKE", m.shake);
+    one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch), one("K_SHAKE", m.shake), one("K_SHINE", m.shine);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // on the screen, with the last look melting away on top
     glBindFramebuffer(GL_FRAMEBUFFER, unsigned(target)), glViewport(0, 0, viewW_, viewH_);
