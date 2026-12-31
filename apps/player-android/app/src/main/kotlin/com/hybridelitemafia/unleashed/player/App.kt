@@ -275,6 +275,7 @@ fun App(host: MainActivity) {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         host.enableEdgeToEdge(bars, bars)
     }
+    LaunchedEffect(Core.opened) { if (Core.opened > 0) { x.over = null; x.go(Place.Player) } } // a file from another app
     val live = LocalLifecycleOwner.current
     LaunchedEffect(Core.ready) { if (Core.ready) live.repeatOnLifecycle(Lifecycle.State.STARTED) { Core.refresh(); while (true) { if (Core.now.sounding || Core.now.sleepSec >= 0) Core.tick(); delay(200) } } }
     LaunchedEffect(Unit) { live.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { Day.look(host); delay(10_000) } } }
@@ -478,7 +479,7 @@ private fun LibraryPlace(x: Screens, at: Place.Library, open: () -> Unit) {
             if (k == Kind.Playlist && top) Choice("Save every playlist as a file", "Into a folder you pick") { x.host.exportAll() } else null,
             if (k == Kind.Streams) Choice("Add a station") { x.station() } else null,
             if (k == Kind.Queue && state.count > 0) Choice("Empty the queue", alarm = true) { Core.change(Do.RemoveItems, Pack().l(QUEUE).list(List(state.count) { it })) } else null,
-            if (top) Choice("Look for new songs") { Core.scan(false) } else null)
+            if (top) Choice("Look for new songs") { Core.scan(false, tell = true) } else null)
     }
     LibraryScreen(state, act, playerState(), x.player, open)
 }
@@ -608,9 +609,10 @@ private fun FoldersPlace(x: Screens, open: () -> Unit) = Page("Music folders", {
                 Push("Find all music on this phone", { x.host.findAll() }, Modifier.fillMaxWidth(), Look.Filled)
                 Push("Add a folder", { x.host.pickFolder() }, Modifier.fillMaxWidth())
                 if (roots.isNotEmpty()) {
-                    if (Core.scanning == null) Push("Look for new songs", { Core.scan(false) }, Modifier.fillMaxWidth()) else Push("Stop looking", { Core.stopScan() }, Modifier.fillMaxWidth())
+                    if (Core.scanning == null) Push("Look for new songs", { Core.scan(false, tell = true) }, Modifier.fillMaxWidth()) else Push("Stop looking", { Core.stopScan() }, Modifier.fillMaxWidth())
                     if (Core.scanning == null) Push("Read every song again", { Core.scan(true) }, Modifier.fillMaxWidth())
                 }
+                Core.leftOut?.let { (a, b) -> Core.leftOutWords(a, b).let { if (it.isNotEmpty()) Txt("Left out: $it. Change that in Menu, Library.", body(14, s.text), lines = 3) } }
                 Txt(Core.scanning ?: "Add a folder also finds lyrics, playlists and CUE files. Finding all music sees only the songs.", body(14, if (Core.scanning != null) s.warm else s.soft), lines = 4)
             }
         }
@@ -682,24 +684,43 @@ private fun widgetStyles(x: Screens, shown: List<Setting>, done: (List<Setting>)
 }
 
 @Composable
-private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) {
+private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) = Column { SettingLine(x, o, put); if (o.id == "lib.shortest" || o.id == "lib.music") ScanLine(o.id) }
+
+/** Under the two settings that decide what is left out: how many that is now, and a scan right away when the setting was changed. */
+@Composable
+private fun ScanLine(id: String) {
     val s = LocalSkin.current
+    val busy = Core.scanning
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (busy != null) Txt(busy, body(14, s.warm))
+        else if (Core.scanDue(id)) { Txt("Changed. Your lists follow at the next scan.", body(14, s.text), lines = 2); Push("Scan now", { Core.scan(false, tell = true) }, Modifier.fillMaxWidth(), Look.Filled) }
+        else Core.leftOut?.let { (a, b) -> val n = if (id == "lib.shortest") a else b; Txt(if (n == 0) "Nothing left out for this" else "Left out for this: $n", body(13, s.soft)) }
+    }
+}
+/** "2:30" or plain seconds. */
+private fun seconds(t: String): Int? { val p = t.trim().split(':', '.', ',').map { it.trim().toIntOrNull() ?: return null }; return if (p.any { it < 0 || it > 100_000 }) null else when (p.size) { 1 -> p[0]; 2 -> p[0] * 60 + p[1]; else -> null } }
+
+@Composable
+private fun SettingLine(x: Screens, o: Setting, put: (String) -> Unit) {
+    val s = LocalSkin.current
+    val time = o.unit == "m:s"
+    fun said(v: String) = if (time) clock((v.toDoubleOrNull() ?: 0.0).toLong() * 1000) else "$v ${o.unit}".trim()
     when (o.kind) {
         0 -> MenuRow(o.title, o.help, { Toggle(o.value == "1", o.title, { put(if (it) "1" else "0") }) }) { put(if (o.value == "1") "0" else "1") }
         1 -> MenuRow(o.title, o.help, { Txt(o.choices[o.value.toInt()], body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) {
             x.menu(o.title, o.help, *o.choices.mapIndexed { i, c -> Choice(c, on = "$i" == o.value) { put("$i") } }.toTypedArray()) }
         2 -> { val dead = Visuals.dead(o.id); Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
-            val shown = "${o.value} ${o.unit}".trim()
+            val shown = said(o.value)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Txt(o.title, body(16, s.text, FontWeight.Medium), lines = 2); if (o.help.isNotEmpty()) Txt(dead ?: o.help, body(13, s.soft), lines = 3) }
-                Txt(shown, body(14, if (dead == null) s.accent else s.soft, FontWeight.SemiBold), Modifier.clickable(dead == null) { x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(t.replace(',', '.')) } }.padding(8.dp))
+                Txt(shown, body(14, if (dead == null) s.accent else s.soft, FontWeight.SemiBold), Modifier.clickable(dead == null) { if (time) x.ask("${o.title}. 2:30 is two and a half minutes", shown, ok = "Set") { t -> seconds(t)?.let { put("$it") } ?: run { Core.message = "Write it like 2:30" } } else x.ask("${o.title}, ${o.unit}".trimEnd(' ', ','), o.value, true, "Set") { t -> put(t.replace(',', '.')) } }.padding(8.dp))
             }
             var drag by remember(o.value) { mutableStateOf<Float?>(null) }
             val at = drag ?: ((o.value.toDouble() - o.least) / (o.most - o.least)).toFloat()
             fun value(t: Float) = (Math.round((o.least + t * (o.most - o.least)) / o.step) * o.step).let { v -> if (v == Math.rint(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v) }
             LaunchedEffect(drag) { drag?.let { delay(150); put(value(it)) } }
             Slide(o.title, at, { if (Visuals.dead(o.id) == null) drag = it }, Modifier.fillMaxWidth().then(if (dead == null) Modifier else Modifier.alpha(.35f).semantics { disabled() }))
-            if (o.value != o.standard) Push("Back to ${o.standard} ${o.unit}".trim(), { put(o.standard) })
+            if (o.value != o.standard) Push("Back to ${said(o.standard)}", { put(o.standard) })
         } }
         else -> MenuRow(o.title, o.help, { Txt(o.value.ifEmpty { "None" }, body(14, s.accent, FontWeight.SemiBold), Modifier.widthIn(max = 170.dp), 2) }) { x.ask(o.title, o.value) { put(it) } }
     }

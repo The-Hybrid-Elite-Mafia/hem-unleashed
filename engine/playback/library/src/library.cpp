@@ -195,6 +195,11 @@ Result<std::unique_ptr<Library>> Library::open(const std::string& path) {
             p->db.run(("PRAGMA user_version=" + std::to_string(kVersion)).c_str());
             tx.commit();
         }
+        // Later additions. The version stays, so that an older copy of the app can still open the library.
+        std::unordered_set<std::string> have;
+        for (auto q = p->db("SELECT name FROM pragma_table_info('files')"); q.next();) have.insert(q.text(0));
+        for (const char* c : {"short", "other"})  // how many songs in this file are left out, and why
+            if (!have.contains(c)) p->db.run((std::string("ALTER TABLE files ADD COLUMN ") + c + " INTEGER NOT NULL DEFAULT 0").c_str());
         auto lib = std::unique_ptr<Library>(new Library(std::move(p)));
         if (const auto t = lib->get("library.names")) {
             std::vector<std::string> v;
@@ -285,6 +290,43 @@ void Library::forget(int64_t id) {
     tx.commit();
 }
 
+int64_t Library::openFile(FileTree& t, const std::string& given, const std::string& name) {
+    std::string uri = given;
+    const auto find = [&]() -> int64_t {
+        auto q = p_->db("SELECT id FROM songs WHERE uri=? AND cue=0");
+        return q.with(uri).next() ? q.num(0) : 0;
+    };
+    {
+        std::lock_guard l(p_->m);
+        // The library may know the same file by its other address, as part of a picked folder.
+        if (const std::string at = phonePath(given); !at.empty())
+            for (auto q = p_->db("SELECT uri FROM files WHERE name=?", name); q.next();)
+                if (phonePath(q.text(0)) == at) uri = q.text(0);
+        // A song from the library, or one a scan left out: its stars, likes and counts are its own.
+        auto q = p_->db("SELECT id FROM songs WHERE uri=? AND cue=0 AND uri IN (SELECT uri FROM files)");
+        if (q.with(uri).next()) return q.num(0);
+    }
+    const auto tags = t.tags({uri, name});  // may take a while, so nobody waits for it
+    const playback::Tags g = tags ? *tags : playback::Tags{};
+    const std::string title = g.title.empty() ? name.substr(0, name.rfind('.') == 0 ? std::string::npos : name.rfind('.')) : g.title;
+    std::lock_guard l(p_->m);
+    Transaction tx(p_->db);
+    int64_t id = find();
+    if (!id) {
+        p_->db("INSERT INTO songs(uri,missing) VALUES(?,1)").with(uri).run();
+        id = p_->db.lastId();
+    }
+    p_->db("UPDATE songs SET name=?,title=?,titleKey=?,artist=?,album=?,albumArtist=?,genre=?,year=?,lengthMs=?,kbps=?,sampleRate=?,channels=? WHERE id=?")
+        .with(name, title, sortKey(title), g.artist, g.album, g.albumArtist, g.genre, g.year, int64_t(g.durationMs), g.bitRateKbps, g.sampleRate, g.channels, id).run();
+    // Files opened before, with nothing worth keeping, make room.
+    p_->db("DELETE FROM shapes WHERE song=?").with(id).run();  // the same address can hold another file by now
+    p_->db("DELETE FROM shapes WHERE song IN (SELECT id FROM songs WHERE missing=1 AND stream=0 AND folder='' AND nameKey='')").run();
+    p_->db("DELETE FROM songs WHERE missing=1 AND stream=0 AND folder='' AND nameKey='' AND liked=0 AND stars=0 AND (plays=0 OR uri LIKE 'content:%') AND id<>? AND id NOT IN (SELECT song FROM items) "
+           "AND id NOT IN (SELECT song FROM bookmarks)").with(id).run();
+    tx.commit();
+    return id;
+}
+
 // --- lists
 
 void Library::Impl::nameSong(int64_t id, const std::string& artist, const std::string& albumArtist, const std::string& genre, const std::string& composer) {
@@ -342,7 +384,10 @@ std::vector<int64_t> Library::Impl::ids(const ListRef& r) const {
     };
     constexpr const char* album = "s.albumKey,s.disc,s.track,s.nameKey,s.cue";
     switch (r.kind) {
-        case Kind::AllSongs: order = "s.titleKey"; break;
+        case Kind::AllSongs:
+            order = "s.titleKey";
+            if (r.one()) where = "s.id=" + std::to_string(std::strtoll(r.key.c_str(), nullptr, 10));
+            break;
         case Kind::MostPlayed: top("plays>0", "plays DESC,lastPlayed DESC"); break;
         case Kind::TopRated: top("(liked=1 OR (liked=0 AND stars>=4))", "liked DESC,stars DESC,titleKey"); break;
         case Kind::LowRated: top("(liked=-1 OR (liked=0 AND stars BETWEEN 1 AND 2))", "liked,stars,titleKey"); break;

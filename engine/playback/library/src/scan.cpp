@@ -48,6 +48,7 @@ int pictureRank(const std::string& name) {  // lower is better, 99 = not a cover
 
 struct Found {
     Entry file;
+    bool other = false;  // not music, and only music is wanted
     std::string folder, lyrics, cue;
     std::string sign;  // changes when anything we read from changes
 };
@@ -115,6 +116,52 @@ public:
 
 std::unique_ptr<FileTree> diskTree() { return std::make_unique<DiskTree>(); }
 
+std::string phonePath(const std::string& uri) {
+    std::string p = uri;
+    if (uri.starts_with("content:")) {
+        const size_t d = uri.rfind("/document/");
+        if (d == std::string::npos) return {};
+        p.clear();
+        const auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; };
+        for (size_t i = d + 10; i < uri.size(); ++i)
+            if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0) p += char(hex(uri[i + 1]) * 16 + hex(uri[i + 2])), i += 2;
+            else p += uri[i];
+        const size_t c = p.find(':');
+        if (c == std::string::npos) return {};
+        const std::string drive = p.substr(0, c), rest = p.substr(c + 1);
+        if (drive == "raw") p = rest;
+        else if (!uri.starts_with("content://com.android.externalstorage.documents/")) return {};
+        else p = (drive == "primary" ? "/storage/emulated/0/" : drive == "home" ? "/storage/emulated/0/Documents/" : "/storage/" + drive + "/") + rest;
+    }
+    for (const std::string_view same : {"/sdcard/", "/storage/self/primary/", "/mnt/sdcard/"})
+        if (p.starts_with(same)) return "/storage/emulated/0/" + p.substr(same.size());
+    return p;
+}
+bool inSoundFolder(const std::string& path) {
+    // Names that mean this wherever they are, and names that only do right at the top of a phone's storage:
+    // a folder called Recordings somewhere inside Music can well be somebody's songs.
+    static const std::unordered_set<std::string> anywhere = {
+        "ringtones", "ringtone", "notifications", "notification sounds", "alarms", "voice recorder", "voice recordings", "voice recording", "voice memos", "voice notes",
+        "whatsapp voice notes", "whatsapp business voice notes", "sound recorder", "sound_recorder", "soundrecorder", "voicerecorder", "call recordings", "call recording",
+        "callrecordings", "callrecording", "call_rec", "callrecorder", "phonerecord"};
+    static const std::unordered_set<std::string> atTop = {"recordings", "recording", "recorder", "call", "callrec", "record"};
+    std::string rest = path;
+    bool phone = false;
+    if (path.starts_with("/storage/")) {
+        size_t at = path.find('/', 9);
+        if (path.starts_with("/storage/emulated/")) at = path.find('/', 18);
+        if (at != std::string::npos) rest = path.substr(at + 1), phone = true;
+    }
+    size_t from = 0;
+    for (int depth = 0;; ++depth) {
+        const size_t to = rest.find_first_of("/\\", from);
+        if (to == std::string::npos) return false;  // the last part is the file's own name
+        const std::string n = foldText(rest.substr(from, to - from));
+        if (anywhere.contains(n) || (phone && depth == 0 && atTop.contains(n))) return true;
+        from = to + 1;
+    }
+}
+
 Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::string>& roots, const ScanOptions& o,
                                        const std::atomic<bool>* cancel, const std::function<void(const ScanProgress&)>& progress) {
     std::lock_guard once(scanning);
@@ -173,7 +220,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             if (end == "cue") sheets.emplace_back(e, t.uri);
             else if (end == "m3u" || end == "m3u8" || end == "pls") lists.emplace_back(e, t.uri);
             else if (kSound.contains(end)) {
-                Found x{e, t.uri, {}, {}, std::to_string(e.size) + ":" + std::to_string(e.modified)};
+                Found x{e, o.musicOnly && (e.notMusic || inSoundFolder(phonePath(e.uri))), t.uri, {}, {}, std::to_string(e.size) + ":" + std::to_string(e.modified)};
                 if (const auto l = lyric.find(foldText(stem(e.name))); l != lyric.end()) x.lyrics = l->second->uri;
                 files.push_back(std::move(x));
                 ++pr.found;
@@ -215,7 +262,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             }
         }
     }
-    for (auto& f : files) f.sign += "|" + f.lyrics + (o.cueSheets ? "" : "|n") + "|" + std::to_string(o.shortestMs);
+    for (auto& f : files) f.sign += "|" + f.lyrics + (o.cueSheets ? "" : "|n") + "|" + std::to_string(o.shortestMs) + (f.other ? "|x" : "");
 
     // 3. Compare with what we know.
     struct Known { std::string sign, folder, name; int64_t size; };
@@ -280,6 +327,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             for (size_t i; (i = at++) < n;) {
                 const Found& f = *toRead[from + i];
                 Read& r = got[i];
+                if (f.other) continue;
                 if (auto t = tree.tags(f.file)) r.tags = std::move(*t);
                 else { r.problem = t.error().message; continue; }
                 if (r.tags.durationMs <= 0 && r.tags.sampleRate <= 0) { r.problem = "there is no sound in this file"; continue; }
@@ -303,19 +351,24 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                 db("UPDATE songs SET uri=?,folder=? WHERE uri=?").with(uri, f.folder, mv->second).run();
                 db("DELETE FROM files WHERE uri=?").with(mv->second).run();
             }
-            db("INSERT INTO files(uri,folder,name,size,sign) VALUES(?,?,?,?,?) ON CONFLICT(uri) DO UPDATE SET "
-               "folder=excluded.folder,name=excluded.name,size=excluded.size,sign=excluded.sign")
-                .with(uri, f.folder, f.file.name, f.file.size, f.sign).run();
+            db("INSERT INTO files(uri,folder,name,size,sign,other) VALUES(?,?,?,?,?,?) ON CONFLICT(uri) DO UPDATE SET "
+               "folder=excluded.folder,name=excluded.name,size=excluded.size,sign=excluded.sign,other=excluded.other,short=0")
+                .with(uri, f.folder, f.file.name, f.file.size, f.sign, int(f.other)).run();
+            int was = 0, kept = 0, tooShort = 0;
+            { auto q = db("SELECT count(*) FROM songs WHERE uri=? AND missing=0"); if (q.with(uri).next()) was = q.small(0); }
             if (!r.problem.empty()) {
                 report.problems.emplace_back(uri, r.problem);
                 db("UPDATE songs SET missing=1 WHERE uri=?").with(uri).run();
                 continue;
             }
+            // Left out only hides: stars, likes and counts wait for its return.
             db("UPDATE songs SET missing=1 WHERE uri=?").with(uri).run();
+            if (f.other) { report.out += was; continue; }
             const auto& t = r.tags;
             const auto store = [&](int cue, const std::string& title, const std::string& artist, const std::string& composer, int track,
                                    double start, double end, int64_t len, const playback::ReplayGainInfo& g) {
-                if (o.shortestMs > 0 && len > 0 && len < o.shortestMs) return;
+                if (o.shortestMs > 0 && len > 0 && len < o.shortestMs) { ++tooShort; return; }
+                ++kept;
                 std::string name = title.empty() ? stem(f.file.name) : title;
                 const std::string album = cue && !r.sheet.album.empty() ? r.sheet.album : t.album;
                 const std::string by = cue && !r.sheet.artist.empty() ? r.sheet.artist : t.albumArtist;
@@ -369,6 +422,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                     store(std::max(1, c.number), c.title.empty() ? stem(f.file.name) + " " + std::to_string(c.number) : c.title, c.artist, c.composer,
                           c.number, c.startSec, c.endSec, std::max<int64_t>(0, end - int64_t(c.startSec * 1000)), c.gain);
                 }
+            if (tooShort) db("UPDATE files SET short=? WHERE uri=?").with(tooShort, uri).run(), report.out += std::clamp(was - kept, 0, tooShort);
         }
         tx.commit();
         pr.read += int(n);
@@ -413,6 +467,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
         for (const int64_t id : open) link(id);
     }
     { auto q = db("SELECT count(*) FROM songs WHERE missing=0 AND stream=0"); q.next(); report.songs = q.small(0); }
+    { auto q = db("SELECT coalesce(sum(short),0),coalesce(sum(other),0) FROM files"); q.next(); report.tooShort = q.small(0), report.notMusic = q.small(1); }
     tx.commit();
     return report;
 }

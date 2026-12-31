@@ -176,7 +176,13 @@ struct Session::Impl {
         s.stream.bufferBytes = int(num("web.buffer") * (1 << 20));
         return s;
     }
+    static constexpr const char* kMoved = "lib.shortest.moved";
     void readOptions() {
+        // The normal shortest length went from 6 seconds to 120. A 6 from before was the app's number, not the listener's. Done once: a 6 chosen later stays.
+        if (!lib->get(kMoved)) {
+            if (lib->get("o.lib.shortest") == "6") lib->unset("o.lib.shortest");
+            lib->set(kMoved, "1");
+        }
         for (auto& [k, v] : lib->settings("o."))
             if (const auto* o = findOption(k.substr(2)); o && !(v.empty() && k.contains('@'))) values[k.substr(2)] = o->clean(v);
     }
@@ -470,8 +476,17 @@ Result<std::unique_ptr<Session>> Session::open(const std::string& path, Host h) 
         p->player->setProcessor(p->sound);
         p->player->setTempo(p->num("play.tempo") / 100);
         p->events();
-        if (const auto o = p->lib->get("play.order"); o && p->order->load(*o))
+        if (const auto o = p->lib->get("play.order"); o && p->order->load(*o)) {
+            // A file opened from another app may be out of reach by now: then back to what was on before it.
+            if (const auto l = p->order->list(); l.one()) {
+                const auto s = p->lib->song(std::atoll(l.key.c_str()));
+                if (!s || !(p->host.open ? p->host.open(s->uri) : openFile(s->uri))) {
+                    if (const auto b = p->lib->get("play.before")) p->order->load(*b);
+                    p->lib->set("play.at", "0");
+                }
+            }
             p->start(p->order->current(), std::max(0.0, std::atof(p->lib->get("play.at").value_or("0").c_str()) / 1000), false);
+        }
         p->helper = std::thread([q = p.get()] { q->help(); });
         return std::unique_ptr<Session>(new Session(std::move(p)));
     } catch (const std::exception& e) {
@@ -499,6 +514,11 @@ Player& Session::player() { return *p_->player; }
 
 // ---- playing
 bool Session::playList(const ListRef& r, int64_t song) { return p_->start(p_->order->start(r, song, seed())); }
+bool Session::playFile(library::FileTree& t, const std::string& uri, const std::string& name) {
+    const int64_t id = p_->lib->openFile(t, uri, name);
+    if (!p_->order->list().one()) p_->lib->set("play.before", p_->order->save());
+    return playList(ListRef::only(id), id);
+}
 bool Session::playQueue(int place) { return p_->start(p_->order->startQueue(place)); }
 void Session::play() {
     const auto s = p_->player->status().state;
@@ -599,10 +619,15 @@ Result<library::ScanReport> Session::scan(library::FileTree& t, bool everything,
     {
         std::lock_guard g(p_->m);
         o.shortestMs = p_->whole("lib.shortest") * 1000;
+        o.musicOnly = p_->on("lib.music");
     }
     o.everything = everything;
     auto r = p_->lib->scan(t, o, cancel, progress);
-    if (r && (r->added || r->changed || r->gone || r->playlists)) listsChanged();
+    if (r && !r->canceled) {  // for the screens: what this scan went by, and what it left out
+        p_->lib->set("ui.scan.with", std::to_string(o.shortestMs / 1000) + "|" + (o.musicOnly ? "1" : "0"));
+        p_->lib->set("ui.scan.left", std::to_string(r->tooShort) + "|" + std::to_string(r->notMusic));
+    }
+    if (r && (r->added || r->changed || r->gone || r->playlists || r->out)) listsChanged();
     return r;
 }
 Now Session::now() const {
@@ -742,7 +767,9 @@ bool Session::setOption(const std::string& id, const std::string& value) {
 }
 
 playback::Result<unsigned> Session::restore(const std::string& path, unsigned parts) {
+    p_->lib->unset(Impl::kMoved);  // a backup from before that change has none
     auto r = p_->lib->restore(path, parts);
+    if (!r || !(*r & library::kSettings)) p_->lib->set(Impl::kMoved, "1");
     if (!r) return r;
     if (*r & library::kSettings) {
         PlayerSettings s;

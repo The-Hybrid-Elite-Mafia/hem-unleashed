@@ -33,7 +33,7 @@ bool PlayOrder::tooShort(int64_t id) const {
 
 // `first` goes to the front of a mix.
 void PlayOrder::fill(State& s, int64_t first) const {
-    s.order = lib_.songIds(shuffle_ == Shuffle::Everything ? ListRef{} : s.list);
+    s.order = lib_.songIds(shuffle_ == Shuffle::Everything && !s.list.one() ? ListRef{} : s.list);
     if (songsMixed(shuffle_)) {
         // Every song draws a number and the lowest goes first. Having been heard often pushes the number up.
         const auto plays = unheard_ > 0 ? lib_.playCounts(s.order) : std::vector<int>(s.order.size());
@@ -186,6 +186,7 @@ bool PlayOrder::step(State& s, bool byItself) const {
         s.at = 0;
         return true;
     };
+    if (s.list.one() && byItself && repeat_ != Repeat::List) return false;  // one file opened by hand: no list comes after it
     switch (repeat_) {
         case Repeat::ListThenStop: return byItself ? false : again();
         case Repeat::Song:  // the Next button
@@ -286,7 +287,7 @@ void PlayOrder::listsChanged() {
     const std::vector<int64_t> old = s_.order;
     const int at = s_.at;
     const int64_t now = at < int(old.size()) ? old[size_t(at)] : 0;
-    std::vector<int64_t> fresh = lib_.songIds(shuffle_ == Shuffle::Everything ? ListRef{} : s_.list);
+    std::vector<int64_t> fresh = lib_.songIds(shuffle_ == Shuffle::Everything && !s_.list.one() ? ListRef{} : s_.list);
     if (songsMixed(shuffle_)) {
         // Songs already placed keep their place; new ones go somewhere after the one playing.
         std::vector<int64_t> have = fresh, keep;

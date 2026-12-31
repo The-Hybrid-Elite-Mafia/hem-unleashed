@@ -27,6 +27,7 @@ public:
         std::string uri, name;
         bool folder = false;
         int64_t size = 0, modified = 0;  // seconds since 1970
+        bool notMusic = false;           // the phone itself says so: a ringtone, an alarm, a recording
     };
     virtual ~FileTree() = default;
     virtual Result<std::vector<Entry>> list(const std::string& folderUri) = 0;
@@ -34,6 +35,11 @@ public:
     virtual Result<std::string> text(const std::string& uri, size_t most) = 0;   // whole small file
 };
 std::unique_ptr<FileTree> diskTree();
+
+// The plain path behind a phone's address for a file, picked folders included. Empty when the address does not tell.
+std::string phonePath(const std::string& uri);
+// Is this file in one of the usual folders for ringtones, alarms, notification sounds, voice or call recordings?
+bool inSoundFolder(const std::string& path);
 
 struct Song {
     int64_t id = 0;
@@ -78,6 +84,8 @@ struct ListRef {
     bool down = false;   // reversed
     bool operator==(const ListRef&) const = default;
     std::string text() const;
+    static ListRef only(int64_t song) { return {Kind::AllSongs, std::to_string(song)}; }  // just this one, in the lists or not
+    bool one() const { return kind == Kind::AllSongs && !key.empty(); }
     static std::optional<ListRef> parse(const std::string&);
 };
 
@@ -96,7 +104,8 @@ struct Bookmark {
 };
 
 struct ScanOptions {
-    int shortestMs = 0;           // leave out anything shorter
+    int shortestMs = 0;           // leave out anything shorter. A file that does not tell its length stays
+    bool musicOnly = false;       // leave out ringtones, alarms, notification sounds, voice and call recordings
     bool everything = false;      // read every file again, changed or not
     bool playlists = true, cueSheets = true;
     int threads = 4;
@@ -107,6 +116,8 @@ struct ScanProgress {
 };
 struct ScanReport {
     int songs = 0, added = 0, changed = 0, gone = 0, playlists = 0;
+    int out = 0;                     // songs that were in the lists and were left out by this scan
+    int tooShort = 0, notMusic = 0;  // everything left out as things are now, not only by this scan
     std::vector<std::string> unreadableRoots;                       // kept as they were
     std::vector<std::pair<std::string, std::string>> problems;      // file, reason
     bool canceled = false;
@@ -173,6 +184,9 @@ public:
     // After the tag editor: read one file again.
     Result<void> reread(FileTree&, int64_t song);
     void forget(int64_t song);  // the file was deleted on purpose
+    // A file the listener opened by hand, whatever its length or folder. It gets a number to be played by, and stays out of the lists
+    // unless a scan put it there. Play it with ListRef::only().
+    int64_t openFile(FileTree&, const std::string& uri, const std::string& name);
 
     // Playlists. The queue is a list too: kQueueId.
     static constexpr int64_t kQueueId = 1;

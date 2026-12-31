@@ -698,3 +698,129 @@ TEST("library", "fifty thousand songs stay quick") {
     std::printf("  50,000 songs: first scan %.1f s, next scan %.2f s, all songs %.0f ms, search %.0f ms, albums %.0f ms\n", scan, again, all * 1e3, find * 1e3, groups * 1e3);
     CHECK(all < 2 && find < 2 && groups < 2);
 }
+
+namespace {
+// Plain folders, but some files keep their length to themselves and some are what the phone calls a ringtone.
+struct Odd final : FileTree {
+    std::unique_ptr<FileTree> disk = diskTree();
+    std::set<std::string> noLength, flagged;
+    Result<std::vector<Entry>> list(const std::string& u) override {
+        auto r = disk->list(u);
+        if (r) for (auto& e : *r) e.notMusic = flagged.contains(e.name);
+        return r;
+    }
+    Result<playback::Tags> tags(const Entry& e) override {
+        auto t = disk->tags(e);
+        if (t && noLength.contains(e.name)) t->durationMs = 0;
+        return t;
+    }
+    Result<std::string> text(const std::string& u, size_t n) override { return disk->text(u, n); }
+};
+ScanOptions asShipped() {
+    ScanOptions o;
+    o.shortestMs = 120'000, o.musicOnly = true;
+    return o;
+}
+}  // namespace
+
+TEST("library", "short songs stay out: 119 seconds out, 120 in, unknown in, and what he gave them comes back") {
+    Box b;
+    b.wav("a.wav", 119, tag("Short", "X", "Y", 1));
+    b.wav("b.wav", 120, tag("Just", "X", "Y", 2));
+    b.wav("c.wav", 3, tag("Unknown", "X", "Y", 3));
+    Odd* odd = new Odd;
+    b.tree.reset(odd);
+    odd->noLength = {"c.wav"};
+    b.scan();
+    auto& l = *b.lib;
+    const auto id = b.id("Short");
+    l.like(id, 1), l.setStars(id, 4), l.countPlay(id, 1000), l.countPlay(id, 2000);
+    const auto list = l.makePlaylist("P");
+    NEED(list);
+    l.addTo(*list, std::vector{id});
+    const auto size = fs::file_size(b.at / "music/a.wav");
+    const auto when = fs::last_write_time(b.at / "music/a.wav");
+    auto r = b.scan(asShipped());
+    CHECK(b.titles(l.songIds({})) == "Just,Unknown");
+    CHECK(r.tooShort == 1 && r.notMusic == 0 && r.out == 1 && r.gone == 0 && r.songs == 2);
+    CHECK(l.items(*list).empty());
+    r = b.scan(asShipped());  // nothing new, and the number is still told
+    CHECK(r.tooShort == 1 && r.out == 0 && r.changed == 0);
+    CHECK(fs::file_size(b.at / "music/a.wav") == size && fs::last_write_time(b.at / "music/a.wav") == when);
+    ScanOptions lower = asShipped();
+    lower.shortestMs = 119'000;
+    r = b.scan(lower);
+    CHECK(r.tooShort == 0 && b.titles(l.songIds({})) == "Just,Short,Unknown");
+    const auto s = l.song(id);
+    NEED(s);
+    CHECK(s->liked == 1 && s->stars == 4 && s->plays == 2 && s->lastPlayed == 2000);
+    CHECK(l.items(*list) == std::vector{id});
+}
+TEST("library", "sounds that are not music stay out, by the phone's word and by their folder, and come back with the switch") {
+    Box b;
+    b.wav("Ringtones/Long ring.wav", 130, tag("Ring", "", "", 0));
+    b.wav("Voice Recorder/Memo.wav", 200, tag("Memo", "", "", 0));
+    b.wav("Songs/flagged.wav", 130, tag("Flagged", "", "", 0));
+    b.wav("Songs/song.wav", 130, tag("Song", "", "", 0));
+    b.wav("Songs/Recordings/live.wav", 130, tag("Live", "", "", 0));
+    Odd* odd = new Odd;
+    b.tree.reset(odd);
+    odd->flagged = {"flagged.wav"};
+    b.scan();
+    auto& l = *b.lib;
+    CHECK(l.songIds({}).size() == 5);
+    const auto memo = b.id("Memo");
+    l.setStars(memo, 5);
+    auto r = b.scan(asShipped());
+    CHECK(b.titles(l.songIds({})) == "Live,Song");
+    CHECK(r.notMusic == 3 && r.tooShort == 0 && r.out == 3);
+    ScanOptions off = asShipped();
+    off.musicOnly = false;
+    r = b.scan(off);
+    CHECK(r.notMusic == 0 && l.songIds({}).size() == 5 && l.song(memo)->stars == 5);
+}
+TEST("library", "the usual folders for sounds, plain and in a picked folder's address") {
+    const std::string e = "/storage/emulated/0/";
+    for (const char* p : {"Ringtones/a.mp3", "Notifications/a.ogg", "Alarms/a.ogg", "Recordings/a.m4a", "Recordings/Voice Recorder/a.m4a", "Recordings/Call/a.m4a", "Voice Recorder/a.m4a", "Call/a.m4a",
+                          "Music/Ringtones/a.mp3", "MIUI/sound_recorder/call_rec/a.mp3", "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes/202601/a.opus"}) {
+        CHECK(inSoundFolder(e + p));
+        CHECK(inSoundFolder(std::string("/storage/1A2B-3C4D/") + p));
+    }
+    for (const char* p : {"Music/a.mp3", "Download/a.mp3", "Music/Recordings/a.mp3", "Music/Call/a.mp3", "Music/The Ringtones Band/a.mp3", "Music/Ringtones.mp3", "Recordings.mp3", "Podcasts/a.mp3", "Audiobooks/a.m4b"}) CHECK(!inSoundFolder(e + p));
+    CHECK(!inSoundFolder("/home/me/recordings/a.wav"));
+    const std::string t = "content://com.android.externalstorage.documents/tree/primary%3A/document/";
+    CHECK(phonePath(t + "primary%3ARecordings%2FCall%2Fa%20b.m4a") == e + "Recordings/Call/a b.m4a");
+    CHECK(phonePath(t + "1A2B-3C4D%3AMusic%2Fa.mp3") == "/storage/1A2B-3C4D/Music/a.mp3");
+    CHECK(phonePath("content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2Fa.mp3") == e + "Download/a.mp3");
+    CHECK(phonePath("content://some.app/files/12").empty() && phonePath("content://other/document/primary%3Aa").empty());
+    CHECK(phonePath("/sdcard/Music/a.mp3") == e + "Music/a.mp3");
+}
+TEST("library", "a file opened by hand plays whatever its length, and stays out of the lists") {
+    Box b;
+    b.wav("a.wav", 2, tag("Tiny", "X", "Y", 1));
+    b.wav("b.wav", 121, tag("Song", "X", "Y", 1));
+    b.scan();
+    auto& l = *b.lib;
+    const auto tiny = b.id("Tiny");
+    l.setStars(tiny, 3);
+    b.scan(asShipped());
+    CHECK(l.openFile(*b.tree, b.root() + "/a.wav", "a.wav") == tiny);  // left out, but known: its stars are there
+    CHECK(l.songIds(ListRef::only(tiny)) == std::vector{tiny});
+    CHECK(l.openFile(*b.tree, b.root() + "/b.wav", "b.wav") == b.id("Song"));
+    fs::create_directories(b.at / "else");
+    fs::copy_file(b.at / "music/a.wav", b.at / "else/x.wav");
+    const auto other = l.openFile(*b.tree, (b.at / "else/x.wav").generic_string(), "x.wav");
+    CHECK(other != tiny && l.song(other)->title == "Tiny" && l.song(other)->lengthMs == 2000);
+    CHECK(b.titles(l.songIds({})) == "Song" && l.counts().at(Kind::AllSongs) == 1);
+    PlayOrder o(l);
+    for (const auto sh : {Shuffle::Off, Shuffle::Everything}) {
+        o.setShuffle(sh, 1);
+        const auto p = o.start(ListRef::only(other), other, 5);
+        NEED(p);
+        CHECK(p->song == other && !o.peek());  // alone, then it stops
+        o.listsChanged();
+        CHECK(o.current()->song == other);
+    }
+    const auto again = l.openFile(*b.tree, b.root() + "/a.wav", "a.wav");
+    CHECK(again == tiny && l.song(tiny)->stars == 3);
+}

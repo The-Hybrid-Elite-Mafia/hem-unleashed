@@ -100,6 +100,8 @@ class ScanResult(u: Unpack) {
     val songs = u.i(); val added = u.i(); val changed = u.i(); val gone = u.i(); val closed = u.i()
     private val n = u.i()
     val canceled = u.flag()
+    /** Taken out of the lists by this scan; and everything left out as things are now. */
+    val out = u.i(); val tooShort = u.i(); val notMusic = u.i()
     val problems = List(n) { u.s() to u.s() }
 }
 class LyricsText(val synced: Boolean, val lines: List<Pair<Long, String>>)
@@ -138,6 +140,7 @@ object Core {
                 // Read straight from the app. A build without the list simply has no such page.
                 phones = io { try { app.assets.open("headphones.bin").use { Native.ask(Do.PhonesLoad, Pack().b(it.readBytes())).i() } } catch (_: java.io.IOException) { null } }
                 io { settings() }.forEach { opts[it.id] = it.value }
+                readScan()
                 ready = true
                 watchDevices()
                 refresh()
@@ -207,6 +210,9 @@ object Core {
     fun previousList() = transport(7)
     fun seek(ms: Long) = tell(Do.Seek, Pack().l(ms))
     fun skip(ms: Long) = tell(Do.Skip, Pack().l(ms))
+    /** Goes up when a file was opened from another app, so that the player comes to the front. */
+    var opened by mutableIntStateOf(0); private set
+    fun openFile(uri: String, name: String) = whenReady { withContext(inOrder) { Native.ask(Do.OpenFile, Pack().s(uri).s(name)) }; opened++; refresh() }
     fun playList(l: ListRef, song: Long = 0) = playText(l.text(), song)
     fun playText(list: String, song: Long) = go { if (!withContext(inOrder) { Native.ask(Do.PlayList, Pack().s(list).l(song)).flag() }) message = "This list has no songs in it"; refresh() }
     /** "Play ..." by voice: the first list whose name fits, or else the songs that do, or else anything. */
@@ -300,7 +306,18 @@ object Core {
     fun roots(): List<String> = Native.ask(Do.Roots).list { s() }
     fun setRoots(v: List<String>) = go { io { Native.ask(Do.SetRoots, Pack().i(v.size).also { p -> v.forEach(p::s) }) }; lists++; scan(false) }
     private var job: Job? = null
-    fun scan(everything: Boolean, quiet: Boolean = false) {
+    /** What the last whole scan went by, and how many it left out: too short, not music. Empty before the first. */
+    private var scannedWith by mutableStateOf(emptyList<String>())
+    var leftOut by mutableStateOf<Pair<Int, Int>?>(null); private set
+    private suspend fun readScan() {
+        val (w, l) = io { get("scan.with").split('|') to get("scan.left").split('|') }
+        scannedWith = w; leftOut = if (l.size == 2) (l[0].toIntOrNull() ?: 0) to (l[1].toIntOrNull() ?: 0) else null
+    }
+    /** This setting was changed after the last scan, so the lists do not follow it yet. */
+    fun scanDue(id: String): Boolean = scannedWith.size == 2 && when (id) { "lib.shortest" -> scannedWith[0] != opt(id); "lib.music" -> scannedWith[1] != opt(id); else -> false }
+    fun leftOutWords(short: Int, other: Int) = listOfNotNull(if (short > 0) "$short shorter than ${clock(num("lib.shortest") * 1000L)}" else null, if (other > 0) "$other not music" else null).joinToString(", ")
+    /** `tell`: the listener asked for it, so say how it went even when nothing is new. */
+    fun scan(everything: Boolean, quiet: Boolean = false, tell: Boolean = false) {
         if (job?.isActive == true) return
         job = go {
             val watch = scope.launch {
@@ -312,8 +329,14 @@ object Core {
                 }
             }
             try {
+                afterAll { } // a setting changed a moment ago counts already
+                val before = leftOut
                 val r = io { ScanResult(Native.ask(Do.Scan, Pack().i(everything))) }
-                if ((r.added + r.gone > 0 || everything) && !quiet) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "")
+                readScan()
+                val left = if (r.canceled) "" else leftOutWords(r.tooShort, r.notMusic)
+                val news = !r.canceled && (r.out > 0 || (before ?: (0 to 0)) != (r.tooShort to r.notMusic))
+                if (r.canceled) { if (tell) message = "Stopped. What was read so far is kept." }
+                else if (((r.added + r.gone > 0 || everything || tell) && !quiet) || news) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "") + (if (left.isNotEmpty()) ". Left out: $left" else if (tell || news) ". Nothing left out" else "")
                 if (r.closed > 0) message = "A music folder could not be opened. Its songs were kept in the list."
             } finally { watch.cancel(); scanning = null }
         }

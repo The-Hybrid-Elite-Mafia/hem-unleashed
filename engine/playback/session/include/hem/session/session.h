@@ -76,6 +76,8 @@ public:
 
     // ---- playing
     bool playList(const ListRef&, int64_t song = 0);  // song 0 = the first, or any when shuffling. False = empty list
+    // A file opened by hand from somewhere else: plays whatever its length, alone, and does not enter the lists.
+    bool playFile(library::FileTree&, const std::string& uri, const std::string& name);
     bool playQueue(int place = 0);
     void playPause();
     void play();

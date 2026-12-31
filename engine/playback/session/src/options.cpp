@@ -126,7 +126,8 @@ const std::vector<Option>& all() {
         {"list.unknown", "Lists", "Show lines without a name", "Artists, albums and other groups for songs that do not say theirs", K::Switch, "1", {}, 0, 0, 1, "", W::Phone},
         {"list.stars", "Lists", "Show stars", "", K::Switch, "0", {}, 0, 0, 1, "", W::Phone},
 
-        {"lib.shortest", "Library", "Leave out songs shorter than", "Works at the next scan", K::Number, "6", {}, 0, 60, 1, "s"},
+        {"lib.shortest", "Library", "Leave out songs shorter than", "Minutes and seconds. What is left out keeps its stars, likes and counts, and no file is touched", K::Number, "120", {}, 0, 600, 1, "m:s"},
+        {"lib.music", "Library", "Leave out sounds that are not music", "Ringtones, alarms, notification sounds, voice and call recordings. Goes by what the phone says and by the folder they are in", K::Switch, "1"},
         {"lib.listSize", "Library", "Songs in recent and top lists", "", K::Number, "500", {}, 50, 5000, 50, ""},
         {"lib.join", "Library", "Keep albums with many artists together", "", K::Switch, "1"},
         {"lib.artists", "Library", "Marks between several artists", "", K::Text, ";"},

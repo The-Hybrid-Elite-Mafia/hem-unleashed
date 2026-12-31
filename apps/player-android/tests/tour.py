@@ -102,9 +102,30 @@ with tempfile.TemporaryDirectory() as t:
     for n in range(1, 5): # four more, to be found and deleted together later
         g = os.path.join(t, f"Extra {n}.wav")
         with wave.open(g, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes(88200 * 40)) # long enough not to be left out as a mere sound
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(16000 * 125)) # long enough not to be left out as a mere sound
         adb("push", g, f"/sdcard/Music/Extra {n}.wav")
+    for place, seconds in (("Music/Cut 119", 119), ("Music/Cut 120", 120), ("Ringtones/Long ring", 125), ("Recordings/Voice Recorder/Memo", 125), ("Download/Handed over", 90)):
+        g = os.path.join(t, "x.wav")
+        with wave.open(g, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(16000 * seconds))
+        adb("shell", "mkdir", "-p", f"'/sdcard/{os.path.dirname(place)}'"); adb("push", g, f"/sdcard/{place}.wav")
 tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
+tap("Library"); wait("Cut 120"); seen = words()
+wrong = [w for w in seen if w in ("Cut 119", "Long ring", "Memo", "Handed over")]
+if wrong: sys.exit(f"tour: these should be left out: {wrong}")
+tap("Menu"); tap("Music folders"); time.sleep(2)
+told = [w for w in words() if w.startswith("Left out: ")]
+if not told or "2 shorter than 2:00" not in told[0] or "not music" not in told[0]: sys.exit(f"tour: what was left out is not told: {sorted(words())}")
+print("MEASURE finished build: 120 seconds in; 119 seconds, a ringtone and a voice recording out;", told[0])
+adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(4)
+row = [l for l in adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:_data").splitlines() if "Handed over" in l]
+if row: # a short file, handed over by another app
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "content://media/external/audio/media/" + re.search(r"_id=(\d+)", row[0])[1], "-t", "audio/x-wav", "-n", f"{package}/.MainActivity")
+    wait("Handed over"); wait("Pause"); crashed()
+    subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-handed-over.png", shell=True)
+    print("MEASURE finished build: a short file handed over by another app plays")
+else: print("MEASURE note: the phone's own list does not have the pushed file, so handing it over was not tried")
+adb("shell", "rm", "-f", *[f"'/sdcard/{p}.wav'" for p in ("Music/Cut 119", "Music/Cut 120", "Download/Handed over", "Ringtones/Long ring", "Recordings/Voice Recorder/Memo")])
 tap("Library"); tap("Loud test"); time.sleep(3)
 for turn in range(3): # opening it again and again
     tap("Library"); time.sleep(1); tap("EQ"); time.sleep(2)

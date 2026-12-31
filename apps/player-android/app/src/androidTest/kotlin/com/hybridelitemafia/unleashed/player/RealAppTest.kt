@@ -107,6 +107,7 @@ class RealAppTest {
         wav(File(dir, "2.wav"), 20, 660.0, "Second tone", "Tester")
         wav(File(dir, "3.wav"), 20, 880.0, "Third tone", "Someone")
         File(dir, "1.lrc").writeText("[00:00.00]Line one\n[00:02.00]Line two\n")
+        runBlocking { Core.io { Native.ask(Do.SetOption, Pack().s("lib.shortest").s("0")) } } // these are 20 seconds long
         rule.runOnUiThread { Core.setRoots(listOf(dir.path)) }
         until("the scan to find three songs") { runBlocking { Core.io { Core.ids(ListRef()).size } } == 3 && Core.scanning == null }
     }
@@ -676,5 +677,58 @@ class RealAppTest {
         assertEquals("left out", emptyList<Any>(), now().leftOut)
         tap("Visuals"); until("off") { !Visuals.on }
         rule.runOnUiThread { Core.pause() }
+    }
+
+    @Test fun h_only_music_and_a_file_from_another_app() {
+        val dir = File(app.filesDir, "music only")
+        val rings = File(dir, "Ringtones").also { it.mkdirs() }; val memos = File(dir, "Voice Recorder").also { it.mkdirs() }
+        wav(File(dir, "a.wav"), 119, 440.0, "Has 119", "Tester"); wav(File(dir, "b.wav"), 120, 440.0, "Has 120", "Tester")
+        wav(File(rings, "c.wav"), 121, 440.0, "A ringtone", "Tester"); wav(File(memos, "d.wav"), 121, 440.0, "A memo", "Tester")
+        fun names() = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()).map { it.title }.sorted() } }
+        fun set(id: String, v: String) = runBlocking { Core.io { Native.ask(Do.SetOption, Pack().s(id).s(v)) } }
+        set("lib.shortest", "0"); set("lib.music", "0")
+        rule.runOnUiThread { Core.pause(); Core.setRoots(listOf(dir.path)) }
+        until("all four", 60_000) { names().size == 4 && Core.scanning == null }
+        val short = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()).first { it.title == "Has 119" } } }
+        rule.runOnUiThread { Core.like(short.id, 1) }
+        set("lib.shortest", "120"); set("lib.music", "1")
+        rule.runOnUiThread { Core.scan(false) }
+        until("the short one and the two sounds out", 60_000) { names() == listOf("Has 120") && Core.scanning == null }
+        until("said so") { Core.message?.contains("Left out: 1 shorter than 2:00, 2 not music") == true }
+        // On the settings page: minutes and seconds, how many, and a scan right there once it is changed.
+        tap("Menu"); tap("Find"); rule.onNode(hasSetTextAction()).performTextReplacement("shorter than"); hideKeys()
+        sees("2:00"); sees("Left out for this: 1"); shot("40-shortest")
+        tap("2:00"); until("the field") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("1:59"); tap("Set")
+        sees("1:59"); sees("Changed. Your lists follow"); hideKeys(); shot("41-scan-now")
+        tap("Scan now")
+        until("it is back", 60_000) { names() == listOf("Has 119", "Has 120") && Core.scanning == null }
+        until("said that too") { Core.message?.contains("Left out: 2 not music") == true }
+        assertEquals("its like came back", 1, runBlocking { Core.io { Core.songs(listOf(short.id)) } }.first().liked)
+        assertTrue(File(rings, "c.wav").exists() && File(memos, "d.wav").exists() && File(dir, "a.wav").exists())
+
+        // The phone's own word for a ringtone, and a short file handed over by another app.
+        if (Build.VERSION.SDK_INT >= 29) {
+            fun give(name: String, folder: String, seconds: Int, ring: Boolean): android.net.Uri {
+                val v = android.content.ContentValues().apply { put("_display_name", name); put("mime_type", "audio/x-wav"); put("relative_path", folder); if (ring) put("is_ringtone", 1) }
+                val u = app.contentResolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v)!!
+                val f = File(app.cacheDir, "give.wav"); wav(f, seconds, 500.0, name.substringBefore('.'), "Tester")
+                app.contentResolver.openOutputStream(u)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+                return u
+            }
+            val ring = give("Unleashed ring.wav", "Ringtones", 5, true); val clip = give("Handed over.wav", "Music", 40, false)
+            try {
+                val told = Unpack(Native.notMusic()).list { s() }
+                assertTrue("the phone's list: $told", told.any { it.endsWith("Ringtones/Unleashed ring.wav") } && told.none { it.endsWith("Handed over.wav") })
+                rule.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(rule.activity, android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(clip, "audio/x-wav")) }
+                until("the file from outside") { Core.song?.title == "Handed over" && Core.now.play == Play.Playing && Core.now.positionMs > 500 }
+                assertEquals("alone", 1, Core.now.count)
+                assertEquals("not in the lists", listOf("Has 119", "Has 120"), names())
+                shot("42-handed-over")
+                rule.runOnUiThread { Core.pause() }
+            } finally { app.contentResolver.delete(ring, null, null); app.contentResolver.delete(clip, null, null) }
+        }
+        val offered = app.packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("content://some.app/1"), "audio/mpeg"), 0)
+        assertTrue("offered to other apps", offered.any { it.activityInfo.packageName == app.packageName })
     }
 }

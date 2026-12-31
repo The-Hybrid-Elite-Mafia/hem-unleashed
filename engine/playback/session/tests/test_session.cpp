@@ -507,3 +507,41 @@ TEST("session", "songs are measured, and the score gives its reasons") {
     for (const auto& y : x.busy) busy += y.points;
     CHECK(x.quality == 100 - lost && lost >= 15 && x.work == busy && busy >= 3);
 }
+
+TEST("session", "the shortest length moves from 6 to 120 by itself, once, and a chosen one stays") {
+    const auto was = [](const char* old, const char* want) {
+        Room r;
+        r.open();
+        CHECK(r.s->option("lib.shortest") == "120" && r.s->option("lib.music") == "1");
+        // As an older copy left it: no mark, and the old number only when it was ever touched.
+        r.s->library().unset("lib.shortest.moved");
+        if (old) r.s->library().set("o.lib.shortest", old);
+        r.close();
+        r.open();
+        CHECK(r.s->option("lib.shortest") == want);
+        r.s->setOption("lib.shortest", "6");
+        r.close();
+        r.open();
+        CHECK(r.s->option("lib.shortest") == "6");  // chosen now, so it stays
+        CHECK(r.s->setOption("lib.shortest", "9999") && r.s->option("lib.shortest") == "600");
+    };
+    was(nullptr, "120");
+    was("6", "120");
+    was("30", "30");
+    was("0", "0");
+}
+TEST("session", "a short file from outside plays through while the lists leave it out") {
+    Room r;
+    r.trio();
+    r.s->setOption("lib.shortest", "120");
+    r.scan();
+    CHECK(r.s->library().songIds({}).empty());
+    CHECK(r.s->library().get("ui.scan.with") == "120|1" && r.s->library().get("ui.scan.left") == "3|0");
+    r.s->setRepeat(Repeat::Advance);
+    const auto t = library::diskTree();
+    CHECK(r.s->playFile(*t, (r.at / "music" / "Two.flac").generic_string(), "Two.flac"));
+    CHECK(r.told("Two,-"));
+    r.s->setOption("lib.shortest", "0");
+    r.scan();
+    CHECK(r.s->library().songIds({}).size() == 3 && r.s->library().song(r.id("Two"))->plays == 1);
+}

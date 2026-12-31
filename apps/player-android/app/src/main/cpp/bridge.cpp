@@ -14,6 +14,7 @@
 #include <cstring>
 #include <mutex>
 #include <random>
+#include <unordered_set>
 
 #include "hem/playback/usb_dac.h"
 #include "hem/session/session.h"
@@ -28,7 +29,7 @@ using library::Sort;
 namespace {
 JavaVM* vm;
 jclass host;  // Native.kt
-jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose, straight, usbOpen, usbHeld;
+jmethodID onEvent, listFolder, openFile, webOpen, webRead, webHeader, webClose, straight, usbOpen, usbHeld, notMusic;
 
 // Java for threads that were started here. Lets go when the thread ends.
 JNIEnv* env() {
@@ -130,7 +131,12 @@ playback::Result<playback::SourcePtr> openSource(const std::string& uri) {
 class PhoneTree : public library::FileTree {
 public:
     playback::Result<std::vector<Entry>> list(const std::string& uri) override {
-        if (!document(uri)) return disk_->list(uri);
+        look();
+        if (!document(uri)) {
+            auto r = disk_->list(uri);
+            if (r) for (auto& x : *r) mark(x);
+            return r;
+        }
         JNIEnv* e = env();
         if (!e) return playback::fail("no Java");
         Frame f(e);
@@ -144,6 +150,7 @@ public:
             x.folder = in.i() != 0;
             x.size = in.l();
             x.modified = in.l();
+            mark(x);
         }
         return v;
     }
@@ -172,6 +179,21 @@ public:
     }
 
 private:
+    // What the phone calls a ringtone, an alarm, a notification sound or a recording. Asked once for each scan.
+    void look() {
+        if (looked_) return;
+        looked_ = true;
+        JNIEnv* e = env();
+        if (!e) return;
+        Frame f(e);
+        const auto a = static_cast<jbyteArray>(e->CallStaticObjectMethod(host, notMusic));
+        if (threw(e) || !a) return;  // then the folders alone decide
+        In in{text(e, a)};
+        for (int n = in.i(); n > 0; --n) sounds_.insert(library::phonePath(in.s()));
+    }
+    void mark(Entry& x) const { x.notMusic = !x.folder && !sounds_.empty() && sounds_.contains(library::phonePath(x.uri)); }
+    bool looked_ = false;
+    std::unordered_set<std::string> sounds_;
     static std::string text(JNIEnv* e, jbyteArray a) { return ::text(e, a); }
     std::unique_ptr<FileTree> disk_ = library::diskTree();
 };
@@ -384,7 +406,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession, kVisuals,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession, kVisuals, kOpenFile,
 };
 
 void act(int what, In& in, Out& o) {
@@ -469,12 +491,13 @@ void act(int what, In& in, Out& o) {
             PhoneTree tree;
             auto r = s.scan(tree, in.i(), &cancelScan, [](const library::ScanProgress& p) { std::lock_guard g(scanM); scanNow = p; });
             need(r);
-            o.i(r->songs).i(r->added).i(r->changed).i(r->gone).i(int64_t(r->unreadableRoots.size())).i(int64_t(r->problems.size())).i(r->canceled);
+            o.i(r->songs).i(r->added).i(r->changed).i(r->gone).i(int64_t(r->unreadableRoots.size())).i(int64_t(r->problems.size())).i(r->canceled).i(r->out).i(r->tooShort).i(r->notMusic);
             for (const auto& [f, why] : r->problems) o.s(f).s(why);
             return;
         }
         case kScanStop: cancelScan = true; return;
         case kScanNow: { std::lock_guard g(scanM); o.i(scanNow.found).i(scanNow.read).s(scanNow.now); return; }
+        case kOpenFile: { PhoneTree tree; const auto uri = in.s(); o.i(s.playFile(tree, uri, in.s())); return; }
         case kSongByUri: { const auto x = lib.songByUri(in.s()); o.l(x ? x->id : 0); return; }
 
         case kNewPlaylist: { auto r = lib.makePlaylist(in.s()); need(r); o.l(*r); return; }
@@ -766,5 +789,6 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* v, void*) {
     straight = e->GetStaticMethodID(c, "straight", "(I)I");
     usbOpen = e->GetStaticMethodID(c, "usbOpen", "()[B");
     usbHeld = e->GetStaticMethodID(c, "usbHeld", "([B)V");
+    notMusic = e->GetStaticMethodID(c, "notMusic", "()[B");
     return e->ExceptionCheck() ? JNI_ERR : JNI_VERSION_1_6;
 }

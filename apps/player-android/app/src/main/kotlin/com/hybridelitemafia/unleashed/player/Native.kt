@@ -27,7 +27,7 @@ enum class Do {
     Shape, Cover, Lyrics, Duck, Backup, Restore,
     RenamePreset, ExportPresets, ImportPresets, Assign, Assigned, Device,
     PhonesLoad, PhonesFind, PhonesSuggest, PhonesUse, Tags, WriteTags,
-    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest, PlaceOf, AlbumsOf, Spread, PresetCurve, Session, Visuals,
+    Analyze, AnalyzeStop, AnalyzeNow, Score, DacVolume, DacRest, PlaceOf, AlbumsOf, Spread, PresetCurve, Session, Visuals, OpenFile,
 }
 
 class PlayerProblem(message: String) : Exception(message)
@@ -106,6 +106,19 @@ object Native {
             }
         } ?: return null
         return p.bytes()
+    }
+
+    /** Where the files are that the phone itself lists as a ringtone, notification, alarm or recording, and not also as music. */
+    @Keep @JvmStatic fun notMusic(): ByteArray {
+        val kinds = listOfNotNull("is_ringtone", "is_notification", "is_alarm", if (Build.VERSION.SDK_INT >= 31) "is_recording" else null).joinToString(" OR ") { "$it=1" }
+        val all = ArrayList<String>()
+        @Suppress("DEPRECATION") val path = android.provider.MediaStore.Audio.Media.DATA
+        try {
+            app.contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(path), "($kinds) AND (is_music IS NULL OR is_music=0)", null, null)?.use { c ->
+                while (c.moveToNext()) c.getString(0)?.let(all::add)
+            }
+        } catch (e: RuntimeException) { android.util.Log.w("HEM", "the phone's own list", e) } // not allowed to look: the folders alone decide
+        return Pack().i(all.size).also { p -> all.forEach(p::s) }.bytes()
     }
 
     @Keep @JvmStatic fun openFile(uri: ByteArray, mode: ByteArray): Int =

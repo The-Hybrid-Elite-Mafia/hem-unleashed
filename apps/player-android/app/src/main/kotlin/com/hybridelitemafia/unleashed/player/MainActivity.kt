@@ -43,7 +43,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); heard(intent) }
     private fun heard(i: Intent?) {
         if (i?.action == PLAY_LIST) Core.whenReady { Core.playText(i.getStringExtra("list") ?: return@whenReady, 0) }
+        if (i?.action == Intent.ACTION_VIEW && i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) i.data?.let { openFrom(it, i.type) }
         if (i?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) Core.playWords(i.getStringExtra(android.app.SearchManager.QUERY) ?: "")
+    }
+    /** A file handed over by another app. It plays whatever its length, and does not enter the lists. */
+    private fun openFrom(uri: Uri, type: String?) = Core.whenReady {
+        val name = Core.io { nameOf(uri) }
+        if (name.substringAfterLast('.', "").lowercase() in listOf("m3u", "m3u8", "pls") || type?.contains("mpegurl") == true) { importList(uri); return@whenReady }
+        try { Core.openFile(Core.io { reach(uri, name) }, name) } catch (e: java.io.IOException) { Core.message = "Could not open $name: ${e.message}" } catch (_: SecurityException) { Core.message = "The other app did not let us open $name" }
+    }
+    private fun nameOf(uri: Uri): String = (try { if (uri.scheme == "content") contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } else null } catch (_: RuntimeException) { null })
+        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Song"
+    /** The file's plain path when we may read it, so the library knows it again. Else the address we were given, or a copy when that can only be read once through. */
+    private fun reach(uri: Uri, name: String): String {
+        if (uri.scheme == "file") return uri.path ?: throw java.io.IOException("no such file")
+        val media = if (uri.authority == MediaStore.AUTHORITY) uri else if (uri.authority == "com.android.providers.media.documents") DocumentsContract.getDocumentId(uri).substringAfter("audio:", "").toLongOrNull()?.let { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it) } else null
+        val path = try { media?.let { m -> @Suppress("DEPRECATION") contentResolver.query(m, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } } catch (_: RuntimeException) { null }
+        if (path != null && java.io.File(path).canRead()) return path
+        val ok = contentResolver.openFileDescriptor(uri, "r")?.use { try { android.system.Os.lseek(it.fileDescriptor, 0, android.system.OsConstants.SEEK_CUR); true } catch (_: android.system.ErrnoException) { false } } ?: throw java.io.IOException("the other app gave nothing")
+        if (ok) return uri.toString()
+        val at = java.io.File(cacheDir, "opened").also { it.deleteRecursively(); it.mkdirs() }
+        val copy = java.io.File(at, name.replace('/', ' ').takeLast(100))
+        (contentResolver.openInputStream(uri) ?: throw java.io.IOException("the other app gave nothing")).use { i -> copy.outputStream().use { i.copyTo(it) } }
+        return copy.path
     }
     /** An icon on the home screen that plays one list. The phone asks the listener first. */
     fun shortcut(name: String, list: ListRef) {
@@ -75,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun wholePhone() {
         @Suppress("DEPRECATION") val all = Environment.getExternalStorageDirectory().path
-        Core.go { val r = Core.io { Core.roots() }; if (all !in r) Core.setRoots(r + all) else Core.scan(false) }
+        Core.go { val r = Core.io { Core.roots() }; if (all !in r) Core.setRoots(r + all) else Core.scan(false, tell = true) }
     }
 
     private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(::writeBackup) }
