@@ -19,6 +19,9 @@ struct Mix {  // the eleven numbers of one version. show.json leaves the last tw
 struct Heard {  // all 0 to 1
     float bass = 0, mid = 0, treble = 0, level = 0, beat = 0;
     float hit = 0;  // a drum, a guitar or a voice coming in, not the bass. Jumps up, fades in about a fifth of a second
+    // The groove, smoothed so nothing jumps: how far it has spun (keeps growing), the swirl (-1 to 1), the bass pulse and the voice (0 to 1)
+    std::array<float, 4> move{};
+    float rush = 0;  // how much faster than normal a look's own clock should run now. A little below 0 when the music is soft
     std::array<std::uint8_t, 1024> picture{};  // 512 pitches, low on the left, then 512 steps of the wave, 128 = silence
 };
 
@@ -29,7 +32,7 @@ public:
     // The newest `count` samples (left plus right, halved) that are coming out of the speaker now, oldest first, at `rate`.
     // Fewer than kWindow is fine (a phone's own analyzer gives 1024). dt = seconds since the last call.
     const Heard& step(const float* mono, int count, double rate, double dt);
-    const Heard& silence();  // nothing playing: the visuals keep moving slowly by themselves
+    const Heard& silence(double dt = 1 / 60.);  // nothing playing: the visuals keep moving slowly by themselves. Call it for every picture
     void reset();
 
 private:
@@ -37,6 +40,9 @@ private:
     std::vector<std::uint32_t> swap_;
     Heard out_;
     double last_ = 0, average_ = .01, since_ = 1;
+    const Heard& glide(bool live, double dt);
+    struct Hand { double first = 0, second = 0; void go(double to, double up, double down, double ms); double value() const { return second; } } bass_, voice_, push_;
+    double usualMid_ = 0, turn_ = 0, way_ = 0;
     std::array<double, 20> slow_{};  // the middle of the music in 20 slices, as loud as they were a moment ago
     double usual_ = 1, loudest_ = -60;
 };

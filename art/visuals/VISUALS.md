@@ -60,13 +60,16 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 ## His own truck
 `big-rig-7` is the one the owner saved himself: the red truck, all nine settings plain. It is his second favorite. Show it as "My Big Rig 1", and let it start out already liked.
 
-## The shake (Dec 31, 2026)
-The owner wanted drums, guitar and voice to hit better, "like a vibration", not the bass, and a day later "make that thing shake". It is meant to be big: the truck leans and bends on a snare. If you took this folder before that date, take these again:
-- `cpp/visuals.h` and `.cpp`: `Heard::hit` (new, worked out in `Ear::step`), `Mix::shake` (new, the tenth number, 1 when show.json leaves it out), and two more lines in `Painter::draw` for `u_hit` and `K_SHAKE`. Nothing else changed.
-- all of `looks/*.frag`: the shake itself is in there. Finished shaders kept on disk have to be thrown away once.
-- `show.json`: 59 versions have their own calmer shake, and some of them less kick or speed, because they flickered too much. `neon-city-4` is gone; if somebody liked it, skip it quietly.
-
-In Menu, Visuals: a slider **Drums, guitar, voice**, 0 to 300%, 100% to start, that multiplies `shake` in every version, and is remembered. With "remove animations" on: a quarter of it.
+## The groove (Dec 31, 2026, evening). It REPLACES the shake
+The owner saw the shake on his phone: "That shaky shit, left, right, it just ruins the whole thing. With vocals, instrumentals, and bass, that should be pulsing, spinning, swirling." Measured in his recording: the picture flipped left and right 10 to 15 times a second. It is gone. Take these again, whatever version you have:
+- all of `looks/*.frag`: `u_hit` is gone, `uniform vec4 u_move` is new. Throw away finished shaders kept on disk.
+- `cpp/visuals.h` and `.cpp`: `Heard::move` (how far it has spun, the swirl, the bass pulse, the voice) and `Heard::rush`, worked out in the new `Ear::glide`, all smoothed. `Painter::draw` hands over `u_move` and runs a look's clock faster with `rush`. `Heard::hit` is still there, but nothing draws with it any more.
+- **`Ear::silence(dt)` must now be called for every picture while nothing plays**, not once: it lets the motion settle. Do not make a new `Ear` for a pause, a jump in the song or a new song. Use `reset()`: it keeps the turn, so the picture does not jump.
+- Bass pulses the picture in and out, voices swirl it, drums and guitar push the spin and the speed. Looks with an up and a down (trucks, woods, city) only lean a little: that is in the shader.
+- `show.json`: the tenth number keeps its name (`shake` in the code), but now it is how much groove. All new values.
+- The slider in the menu, the window and full screen: call it **Groove: pulse, swirl, spin**, 0 to 200%, 100% to start. If he had moved the old shake slider, start it at 100% again. "Remove animations": a quarter of it, as before.
+- `cpp/check.cpp` tests it: the spin never goes backwards and nothing jumps, also when the music stops. Six versions have no groove and still go over the flicker limit in one small part of the picture: `neon-city` 1, 2, 7, `hex-reactor` 4, 6, `fractal-temple` 11. Above 100% was not checked for flicker.
+- The 3D shine takes its samples closer together now, so tiny dots no longer turn into little plus signs.
 
 ## Real 3D, and the 3D shine (Dec 31, 2026)
 The owner: "takes a plain Jane and turns it into this 3D render", and then "use it on the rest of the visuals too". If you took this folder before this part was here, take these again:
@@ -77,7 +80,6 @@ The owner: "takes a plain Jane and turns it into this 3D render", and then "use 
 - `trails` in looks.json still means the seven that paint on their own last picture. The shiny ones read it too, but need nothing special.
 - In Menu, Visuals: a slider **3D shine**, 0 to 100%, 100% to start, that multiplies `shine` in every version, and is remembered. At 0 the picture is the old one. Hide it, or show it dead, while a look without shine plays: the four 3D ones, `fireworks`, and the seven with `trails`.
 - `show.json`: more versions have a calmer shake or shine, because they flickered. Likes and nopes keep working, no number changed. `big-rig-7`, the owner's own truck, has shine 0: he saved it plain, leave it plain.
-- Eight versions still go over the flicker limit in one small part of the picture, with or without shine: `neon-city` 1, 2, 6, 7, `hex-reactor` 1, 4, `fractal-temple` 8, 11. The owner knows.
 - `woods-3d` is one of the heavy ones, like Shroom Trip. Not seen on a real phone.
 
 ## Own files
