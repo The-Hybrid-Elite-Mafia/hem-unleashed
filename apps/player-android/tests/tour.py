@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as t:
     for n in range(1, 5): # four more, to be found and deleted together later
         g = os.path.join(t, f"Extra {n}.wav")
         with wave.open(g, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes(88200 * 3))
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes(88200 * 40)) # long enough not to be left out as a mere sound
         adb("push", g, f"/sdcard/Music/Extra {n}.wav")
 tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
 tap("Library"); tap("Loud test"); time.sleep(3)
