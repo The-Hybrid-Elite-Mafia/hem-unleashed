@@ -104,9 +104,9 @@ class Main : Activity(), SurfaceHolder.Callback {
         val all = FrameLayout(this).apply {
             addView(picture); addView(numbers, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START)); addView(below, FrameLayout.LayoutParams(minOf(dp(460), resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             setOnApplyWindowInsetsListener { _, i ->
-                val c = if (Build.VERSION.SDK_INT >= 28) i.displayCutout else null
-                @Suppress("DEPRECATION") val top = maxOf(i.stableInsetTop, c?.safeInsetTop ?: 0); @Suppress("DEPRECATION") val bottom = maxOf(i.stableInsetBottom, c?.safeInsetBottom ?: 0)
-                numbers.translationY = top.toFloat(); numbers.translationX = (c?.safeInsetLeft ?: 0).toFloat(); below.translationY = -bottom.toFloat(); i
+                @Suppress("DEPRECATION") var top = i.stableInsetTop; @Suppress("DEPRECATION") var bottom = i.stableInsetBottom; var left = 0
+                if (Build.VERSION.SDK_INT >= 28) i.displayCutout?.let { top = maxOf(top, it.safeInsetTop); bottom = maxOf(bottom, it.safeInsetBottom); left = it.safeInsetLeft }
+                numbers.translationY = top.toFloat(); numbers.translationX = left.toFloat(); below.translationY = -bottom.toFloat(); i
             }
         }
         setContentView(all)

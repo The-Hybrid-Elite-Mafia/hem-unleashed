@@ -38,7 +38,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - run: apps/player-3d-test/tools/get.sh "$HEM_DEPS_DIR" && ls -l "$HEM_DEPS_DIR"/filament/lib/arm64-v8a
+      - run: engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh && apps/player-3d-test/tools/get.sh "$HEM_DEPS_DIR"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - working-directory: apps/player-3d-test
