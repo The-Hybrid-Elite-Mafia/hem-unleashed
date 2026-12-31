@@ -42,8 +42,8 @@ data class Saved(
     val liked: Set<String> = setOf(Version.OWN), val kicked: Set<String> = emptySet(), val visualsOnlyLiked: Boolean = false,
     /** Seconds until the next one. 0: stay on this one. */
     val visualsSeconds: Int = 10, val visualsFull: Boolean = false, val visualsAwake: Boolean = true, val visualsAsked: Boolean = false,
-    /** How hard drums, guitar and voice shake the picture, in percent. */
-    val visualsShake: Int = 100,
+    /** How much the music pulses, swirls and spins the picture, in percent. */
+    val visualsGroove: Int = 100,
     /** How much of the 3D shine, in percent. */
     val visualsShine: Int = 100,
 )
@@ -148,7 +148,7 @@ object Store {
         val new = try { JSONObject(t).takeIf { it.optString("what") == WHAT }?.let(::read) } catch (_: org.json.JSONException) { null } ?: return false
         val o = saved
         // A backup from before there were visuals says nothing about them.
-        change { if (JSONObject(t).has("visuals")) new else new.copy(liked = o.liked, kicked = o.kicked, visualsOnlyLiked = o.visualsOnlyLiked, visualsSeconds = o.visualsSeconds, visualsFull = o.visualsFull, visualsAwake = o.visualsAwake, visualsAsked = o.visualsAsked, visualsShake = o.visualsShake, visualsShine = o.visualsShine) }
+        change { if (JSONObject(t).has("visuals")) new else new.copy(liked = o.liked, kicked = o.kicked, visualsOnlyLiked = o.visualsOnlyLiked, visualsSeconds = o.visualsSeconds, visualsFull = o.visualsFull, visualsAwake = o.visualsAwake, visualsAsked = o.visualsAsked, visualsGroove = o.visualsGroove, visualsShine = o.visualsShine) }
         return true
     }
 
@@ -168,7 +168,7 @@ object Store {
         put("autoSave", x.autoSave); put("suggest", x.suggest); put("asked", JSONArray(x.asked.toList())); put("eqShown", x.eqShown.name); put("toneShown", x.toneShown.name)
         put("quote", x.quote); put("awake", x.awake); put("hideBar", x.hideBar); put("turn", x.turn.name)
         put("resumeWired", x.resumeWired); put("resumeBluetooth", x.resumeBluetooth); put("pauseAtZero", x.pauseAtZero); put("boot", x.boot)
-        put("visuals", JSONObject().put("liked", JSONArray(x.liked.toList())).put("out", JSONArray(x.kicked.toList())).put("onlyLiked", x.visualsOnlyLiked).put("seconds", x.visualsSeconds).put("full", x.visualsFull).put("awake", x.visualsAwake).put("asked", x.visualsAsked).put("shake", x.visualsShake).put("shine", x.visualsShine))
+        put("visuals", JSONObject().put("liked", JSONArray(x.liked.toList())).put("out", JSONArray(x.kicked.toList())).put("onlyLiked", x.visualsOnlyLiked).put("seconds", x.visualsSeconds).put("full", x.visualsFull).put("awake", x.visualsAwake).put("asked", x.visualsAsked).put("groove", x.visualsGroove).put("shine", x.visualsShine))
     }
     private fun numbers(s: Sound) = JSONArray(s.pack().toList())
     /** Through the engine's own checks, so a damaged file can never load a wild value. */
@@ -202,7 +202,7 @@ object Store {
             liked = ids("liked", d.liked), kicked = ids("out", d.kicked), visualsOnlyLiked = v?.optBoolean("onlyLiked") ?: false,
             visualsSeconds = (v?.optInt("seconds", 10) ?: 10).let { if (it in listOf(0, 5, 10, 20, 30)) it else 10 },
             visualsFull = v?.optBoolean("full") ?: false, visualsAwake = v?.optBoolean("awake", true) ?: true, visualsAsked = v?.optBoolean("asked") ?: false,
-            visualsShake = (v?.optInt("shake", 100) ?: 100).coerceIn(0, 300), visualsShine = (v?.optInt("shine", 100) ?: 100).coerceIn(0, 100),
+            visualsGroove = (v?.optInt("groove", 100) ?: 100).coerceIn(0, 200), visualsShine = (v?.optInt("shine", 100) ?: 100).coerceIn(0, 100),
         )
     }
 }

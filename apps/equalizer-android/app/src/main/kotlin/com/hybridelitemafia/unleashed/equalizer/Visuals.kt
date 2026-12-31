@@ -39,8 +39,8 @@ object Visuals {
     external fun scale(h: Long): Float
     external fun setScale(h: Long, v: Float, itself: Boolean)
     external fun calm(h: Long, on: Boolean)
-    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, shake: Float, shine: Float): Float
-    external fun hit(h: Long): Float
+    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, groove: Float, shine: Float): Float
+    external fun move(h: Long, into: FloatArray)
     external fun build(look: String, shader: String, why: Array<String?>): ByteArray?
 
     @Volatile private var read: Pair<List<LookInfo>, List<Version>>? = null
@@ -56,6 +56,6 @@ object Visuals {
         val looks = JSONArray(text("looks.json")).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { LookInfo(it.getString("id"), it.getString("name"), it.getDouble("start").toFloat(), "H_shine" in text("looks/${it.getString("id")}.frag")) }
         val by = looks.associateBy { it.id }
         val show = JSONObject(text("show.json")).getJSONArray("show")
-        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(11) { n -> if (n >= 9) r.optDouble(2 + n, 1.0).toFloat() /* shake and shine, left out when they are 1 */ else r.getDouble(2 + n).toFloat() }) } }
+        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(11) { n -> if (n >= 9) r.optDouble(2 + n, 1.0).toFloat() /* groove and shine, left out when they are 1 */ else r.getDouble(2 + n).toFloat() }) } }
     }
 }

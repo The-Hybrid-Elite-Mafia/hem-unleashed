@@ -90,7 +90,7 @@ class RealVisualsTest {
     @Test fun everyLook() {
         val from = InstrumentationRegistry.getArguments().getString("from")?.toInt() ?: 0; val to = InstrumentationRegistry.getArguments().getString("to")?.toInt() ?: 99
         val looks = Visuals.looks(app)
-        assertEquals(45, looks.size); assertEquals(394, Visuals.versions(app).size)
+        assertEquals(51, looks.size); assertEquals(430, Visuals.versions(app).size)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
         key("Full screen")
         thump()
@@ -108,42 +108,50 @@ class RealVisualsTest {
         assertEquals("black ones", emptyList<String>(), dark)
     }
 
-    /**
-     * Through the phone's own analyzer: a snare and a guitar over a held bass note hit hard. The bass alone is only written down:
-     * a virtual phone draws about 2 pictures a second, and that far apart a bass note can look like a hit. See docs/REQUESTS.md.
-     */
-    @Test fun shakesOnDrumsAndGuitar() {
+    /** Through the phone's own analyzer: bass pulses, a voice swirls, a snare pushes the spin. It never spins backwards, and settles when the music stops. */
+    @Test fun grooves() {
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
-        fun bass(t: Double) = .3 * sin(2 * PI * 55 * t)
         val noise = java.util.Random(1).let { r -> DoubleArray(48000) { r.nextGaussian() } }
-        fun most(what: String, f: (Double) -> Double): Float {
-            sound(f); until("they hear the $what", 60) { stage.hears > .1f }; Thread.sleep(5000)
-            val from = stage.drawn; var top = 0f; val end = System.currentTimeMillis() + 60_000
-            while (stage.drawn < from + 60 && System.currentTimeMillis() < end) { top = max(top, stage.hit); Thread.sleep(3) }
-            Log.i("HEM", "visuals test: hit by the $what: $top in ${stage.drawn - from} pictures"); return top
+        var spin = 0f
+        /** The most of swirl, pulse and voice, and the spin for each picture. */
+        fun most(what: String): FloatArray {
+            val from = stage.drawn; var at = from; val first = stage.move[0]; val top = FloatArray(4); val end = System.currentTimeMillis() + 60_000
+            while (at < from + 40 && System.currentTimeMillis() < end) {
+                if (stage.drawn != at) { at = stage.drawn; val m = stage.move.clone(); assertTrue("backwards: $spin to ${m[0]}", m[0] >= spin); spin = m[0]; for (k in 1..3) top[k] = max(top[k], abs(m[k])) }
+                Thread.sleep(3)
+            }
+            top[0] = (spin - first) / (at - from); Log.i("HEM", "visuals test: groove with $what: ${top.toList()} in ${at - from} pictures"); return top
         }
-        most("bass", ::bass)
-        val s = most("snare") { t -> val k = t % .5; bass(t) + .3 * sin(2 * PI * 210 * t) * exp(-k * 16) + .12 * noise[(t * 48000).toInt() % 48000] * exp(-k * 14) }
-        val g = most("guitar") { t -> val k = t % .5; bass(t) + (1..8).sumOf { .2 / it * sin(2 * PI * 294 * it * t) } * min(1.0, k / .004) * exp(-k * 5) }
-        assertTrue("snare $s", s > .5f); assertTrue("guitar $g", g > .5f)
+        fun play(what: String, f: (Double) -> Double): FloatArray { sound(f); until("they hear the $what", 60) { stage.hears > .05f }; Thread.sleep(3000); return most(what) }
+        val quiet = most("nothing")
+        val bass = play("bass drum") { t -> .8 * sin(2 * PI * 60 * t) * exp(-(t % .5) * 14) }
+        val snare = play("snare") { t -> val k = t % .5; .3 * sin(2 * PI * 210 * t) * exp(-k * 16) + .2 * noise[(t * 48000).toInt() % 48000] * exp(-k * 14) }
+        val voice = play("voice") { t -> (1..8).sumOf { .2 / it * sin(2 * PI * 294 * it * t) } * (.55 + .45 * sin(2 * PI * t)) }
+        assertTrue("quiet pulses ${quiet[2]}", quiet[2] < .05f); assertTrue("bass pulses ${bass[2]}", bass[2] > .3f)
+        assertTrue("snare spins ${snare[0]}, quiet ${quiet[0]}", snare[0] > 1.5f * quiet[0]); assertTrue("voice swirls ${voice[1]}", voice[1] > .1f)
+        track!!.pause(); track!!.flush()
+        until("it settles", 90) { stage.move.let { abs(it[1]) < .05f && it[2] < .05f && it[3] < .05f } }
+        val still = stage.move[0]; runs("quiet again"); assertTrue("and goes on slowly", stage.move[0] > still)
     }
 
     /** The slider for it: in the menu, in the window and over the full screen, live, and remembered. */
-    @Test fun shakeSlider() {
-        val slide = "Drums, guitar, voice"
+    @Test fun grooveSlider() {
+        val slide = "Groove: pulse, swirl, spin"
         fun set(v: Float) { rule.onAllNodesWithContentDescription(slide).filterToOne(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(v) }; rule.waitForIdle() }
-        fun live(percent: Int) { assertEquals(percent, s.visualsShake); until("$percent percent gets to the picture", 60) { stage.shaking == percent / 100f } }
-        assertEquals("starts at", 100, s.visualsShake)
+        fun live(percent: Int) { assertEquals(percent, s.visualsGroove); until("$percent percent gets to the picture", 60) { stage.grooving == percent / 100f } }
+        assertEquals("starts at", 100, s.visualsGroove)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }; runs("in the window"); live(100)
-        key("Shake and shine"); rule.waitForIdle(); set(1f); live(300); key("Shake and shine"); rule.waitForIdle(); rule.onNodeWithContentDescription("Like this one").assertExists()
-        key("Full screen"); rule.waitForIdle(); runs("full screen"); live(300)
-        rule.onNodeWithText("300%").assertExists(); set(0f); live(0); set(.5f); live(150)
+        key("Groove and shine"); rule.waitForIdle(); set(1f); live(200); key("Groove and shine"); rule.waitForIdle(); rule.onNodeWithContentDescription("Like this one").assertExists()
+        key("Full screen"); rule.waitForIdle(); runs("full screen"); live(200)
+        rule.onNodeWithText("200%").assertExists(); set(0f); live(0); set(.6f); live(120)
         key("Leave full screen"); rule.waitForIdle()
         rule.runOnUiThread { app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Menu; app.screens.sub = com.hybridelitemafia.unleashed.equalizer.ui.Sub.Visuals }; rule.waitForIdle()
-        rule.onNodeWithText("150%").assertExists(); set(.8f); assertEquals(240, s.visualsShake)
+        rule.onNodeWithText("120%").assertExists(); set(.8f); assertEquals(160, s.visualsGroove)
         // Remembered, and a like for one that is gone from the show does no harm and is not counted.
         rule.runOnUiThread { Store.change { it.copy(liked = setOf(Version.OWN, "neon-city-4"), kicked = setOf("neon-city-4")) } }; rule.waitForIdle()
-        val b = Store.text(); rule.runOnUiThread { Store.change { Saved() }; assertTrue(Store.restore(b)) }; assertEquals(240, s.visualsShake)
+        val b = Store.text(); rule.runOnUiThread { Store.change { Saved() }; assertTrue(Store.restore(b)) }; assertEquals(160, s.visualsGroove)
+        // Where the old shake slider stood does not count.
+        val was3 = b.replace("\"groove\"", "\"shake\""); assertNotEquals(b, was3); rule.runOnUiThread { assertTrue(Store.restore(was3)) }; assertEquals(100, s.visualsGroove)
         assertEquals(1, Visuals.known(app, s.liked)); assertEquals(0, Visuals.known(app, s.kicked))
         rule.runOnUiThread { Store.change { it.copy(liked = setOf("neon-city-4"), kicked = emptySet(), visualsOnlyLiked = true) }; app.screens.sub = null; app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Eq }; rule.waitForIdle()
         val was = stage.playing; key("Next visual"); until("the show goes on", 120) { stage.playing !== was }; runs("after it")
@@ -160,12 +168,12 @@ class RealVisualsTest {
         assertEquals("looks with the shine", 33, Visuals.looks(app).count { it.shiny }); assertFalse("his own truck stays plain", all.first { it.id == Version.OWN }.shines)
         assertEquals("starts at", 100, s.visualsShine)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
-        go("wax-1"); live(100); key("Shake and shine"); rule.waitForIdle(); set(.5f); live(50)
+        go("wax-1"); live(100); key("Groove and shine"); rule.waitForIdle(); set(.5f); live(50)
         for (id in listOf("rig-3d-1", Version.OWN)) { go(id); slider().assert(!set); slider().assertIsNotEnabled() }
         go("wax-1"); slider().assert(set)
         key("Visuals"); rule.waitForIdle(); assertTrue(app.screens.full); set(0f); live(0); rule.onNodeWithText("0%").assertExists(); key("Leave full screen"); rule.waitForIdle()
         rule.runOnUiThread { app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Menu; app.screens.sub = com.hybridelitemafia.unleashed.equalizer.ui.Sub.Visuals }; rule.waitForIdle()
-        set(.8f); assertEquals(80, s.visualsShine); assertEquals("the other slider stays", 100, s.visualsShake)
+        set(.8f); assertEquals(80, s.visualsShine); assertEquals("the other slider stays", 100, s.visualsGroove)
         val b = Store.text(); rule.runOnUiThread { Store.change { Saved() }; assertTrue(Store.restore(b)) }; assertEquals(80, s.visualsShine)
     }
 

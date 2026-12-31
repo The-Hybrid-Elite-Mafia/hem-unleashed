@@ -2,6 +2,7 @@
 // Everything but `build` belongs to the one thread that draws.
 #include <jni.h>
 
+#include <array>
 #include <memory>
 
 #include "hem/visualizer/visuals.h"
@@ -15,7 +16,7 @@ struct Stage {
     std::unique_ptr<Painter> painter;
     Ear ear;
     std::vector<float> wave;
-    float hit = 0;
+    std::array<float, 4> move{};
 };
 Stage& at(jlong h) { return *reinterpret_cast<Stage*>(h); }
 std::string text(JNIEnv* env, jstring s) {
@@ -91,8 +92,8 @@ FN(jfloat, scale)(JNIEnv*, jobject, jlong h) { return at(h).painter->scale(); }
 FN(void, setScale)(JNIEnv*, jobject, jlong h, jfloat v, jboolean itself) { at(h).painter->setScale(v), at(h).painter->setSelfScaling(itself); }
 // "Remove animations" is on: slower, and no melting from one to the next.
 FN(void, calm)(JNIEnv*, jobject, jlong h, jboolean on) { at(h).painter->setCalm(on); }
-// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. shake and shine: 1 as each version has it.
-FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat shake, jfloat shine) {
+// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. groove and shine: 1 as each version has it.
+FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat groove, jfloat shine) {
     auto& s = at(h);
     if (item < 0 || std::size_t(item) >= s.all.size()) return 0;
     const Heard* heard = nullptr;
@@ -102,16 +103,16 @@ FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint
         s.wave.resize(raw.size());
         for (std::size_t i = 0; i < raw.size(); ++i) s.wave[i] = (float(raw[i]) - 128) / 128;
         heard = &s.ear.step(s.wave.data(), int(s.wave.size()), rate, dt);
-    } else heard = &s.ear.silence();
+    } else heard = &s.ear.silence(dt);  // every picture, so the motion settles instead of stopping dead
     Mix m = s.all[std::size_t(item)].mix;
-    m.shake *= shake, m.shine *= shine;
-    s.hit = heard->hit;
+    m.shake *= groove, m.shine *= shine;
+    s.move = heard->move;
     s.painter->draw(*heard, m, dt);
     return heard->level;
 }
 
-// How hard the last drum, guitar or voice hit, 0 to 1.
-FN(jfloat, hit)(JNIEnv*, jobject, jlong h) { return at(h).hit; }
+// How far it has spun, the swirl, the bass pulse and the voice, as in the last picture.
+FN(void, move)(JNIEnv* env, jobject, jlong h, jfloatArray into) { env->SetFloatArrayRegion(into, 0, 4, at(h).move.data()); }
 
 // Builds one shader from its text on a thread and context of its own, so the picture never stops for it.
 // Gives back the finished program; an empty array when this phone cannot hand it out; null when it does not build, and why[0] says why.

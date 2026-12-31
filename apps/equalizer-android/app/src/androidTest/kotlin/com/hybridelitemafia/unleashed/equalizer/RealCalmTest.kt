@@ -35,7 +35,7 @@ class RealCalmTest {
     /** With "Remove animations" on they still run and change, without the melting. */
     @Test fun calmPhone() {
         shell("settings put global animator_duration_scale 0")
-        try { open { start(); val a = stage.playing!!; ui { stage.next() }; until("another one") { stage.playing !== a }; runs("after the change"); assertEquals("a quarter of the shake", .25f, stage.shaking) } }
+        try { open { start(); val a = stage.playing!!; ui { stage.next() }; until("another one") { stage.playing !== a }; runs("after the change"); assertEquals("a quarter of the groove", .25f, stage.grooving) } }
         finally { shell("settings put global animator_duration_scale 1") }
     }
     /** A new one by itself, every few seconds, and never one that was kicked out. */

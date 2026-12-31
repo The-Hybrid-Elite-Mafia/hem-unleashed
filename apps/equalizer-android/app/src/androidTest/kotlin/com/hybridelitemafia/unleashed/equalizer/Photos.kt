@@ -52,7 +52,7 @@ class Photos {
             fun look(id: String) { val v = Visuals.versions(app).first { it.id == id }; ui { play(v) }
                 val end = System.currentTimeMillis() + 90_000; while (app.stage?.playing !== v) { check(System.currentTimeMillis() < end) { "$id never came" }; Thread.sleep(200) }; Thread.sleep(8000) }
             look(Version.OWN); shot("v1-window")
-            press("Shake and shine"); shot("v1-shake")
+            press("Groove and shine"); shot("v1-groove")
             ui { full(true) }; Thread.sleep(3000); shot("v2-full")
             ui { letHear() }; shot("v3-full-asks"); ui { over = null }
             ui { full(false); tab = Tab.Menu; sub = Sub.Visuals }; shot("v4-menu")

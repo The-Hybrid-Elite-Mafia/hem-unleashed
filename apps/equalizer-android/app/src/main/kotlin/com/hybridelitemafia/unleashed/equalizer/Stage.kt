@@ -36,9 +36,9 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     /** For tests: pictures drawn so far, and how loud the visuals hear it, 0 to 1. */
     @Volatile var drawn = 0L; private set
     @Volatile var hears = 0f; private set
-    /** For tests: how hard drums, guitar and voice hit, 0 to 1, and how much of it goes into the picture. */
-    @Volatile var hit = 0f; private set
-    @Volatile var shaking = 1f; private set
+    /** For tests: how far the music has spun the picture, its swirl, the bass pulse and the voice; and how much of it goes into the picture. */
+    val move = FloatArray(4)
+    @Volatile var grooving = 1f; private set
     /** For tests: how much of the 3D shine goes into the picture. */
     @Volatile var shining = 1f; private set
     /** The phone may give out what it plays. */
@@ -62,7 +62,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     private var byId: Map<String, Version> = emptyMap()
     private var liked = emptySet<String>(); private var out = emptySet<String>(); private var onlyLiked = false
     private var seconds = 10
-    private var shake = 1f; private var shine = 1f  // the sliders
+    private var groove = 1f; private var shine = 1f  // the sliders
     private var now: Version? = null
     private var asked: Version? = null       // picked by hand
     private var hurry = false                // Next or Nope: as soon as it can
@@ -91,7 +91,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
             h = Visuals.make()
             all = Visuals.versions(app)
             byId = all.associateBy { it.id }
-            liked = saved.liked; out = saved.kicked; onlyLiked = saved.visualsOnlyLiked; seconds = saved.visualsSeconds; shake = saved.visualsShake / 100f; shine = saved.visualsShine / 100f
+            liked = saved.liked; out = saved.kicked; onlyLiked = saved.visualsOnlyLiked; seconds = saved.visualsSeconds; groove = saved.visualsGroove / 100f; shine = saved.visualsShine / 100f
             memory.getStringSet("tooSlow", emptySet())!!.forEach { broken[it] = SLOW }
             deal(); tellLeft()
         }
@@ -111,7 +111,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     fun next() { work.post { asked = null; hurry = true } }
     fun play(v: Version) { work.post { asked = v } }
     private fun settings(s: Saved) { work.post {
-        seconds = s.visualsSeconds; shake = s.visualsShake / 100f; shine = s.visualsShine / 100f
+        seconds = s.visualsSeconds; groove = s.visualsGroove / 100f; shine = s.visualsShine / 100f
         if (s.visualsOnlyLiked != onlyLiked) { onlyLiked = s.visualsOnlyLiked; Visuals.onlyLiked(h, onlyLiked) }
         if (s.liked == liked && s.kicked == out) return@post
         // One vote more goes in as a vote, so the round that is under way goes on.
@@ -199,9 +199,9 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
         change(dt)
         val v = now ?: return
         listen(t)
-        shaking = if (still) shake / 4 else shake; shining = shine
-        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, shaking, shining)
-        hit = Visuals.hit(h)
+        grooving = if (still) groove / 4 else groove; shining = shine
+        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, grooving, shining)
+        Visuals.move(h, move)
         val g = gl ?: return
         if (!g.show(window)) return if (g.contextLost()) lost() else shut()
         drawn++
