@@ -146,12 +146,14 @@ print("MEASURE finished build: visuals on the equalizer page, full screen and ba
 def music():
     return adb("shell", "ls", "/sdcard/Music")
 if music().count("Extra") != 4: sys.exit("tour: the extra songs are not there: " + music())
+tap("Library"); time.sleep(1); x, y = words(top=True)["Loud test"]; adb("shell", "input", "tap", str(x), str(y)); time.sleep(2) # from its start, so it is still the one playing at the end
 tap("Library"); time.sleep(1); tap("Search"); time.sleep(2); adb("shell", "input", "text", "Extra"); time.sleep(2)
 tap("Select from these songs"); tap("Select all"); wait("Select none")
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-select-all.png", shell=True)
 tap("4 picked"); time.sleep(1)
 if "Delete from the phone" not in words(): adb("shell", "input", "swipe", "540", "1700", "540", "700", "300"); time.sleep(1)
-tap("Delete from the phone"); wait("Delete 4 songs from the phone?"); tap("Delete for good"); time.sleep(3)
+tap("Delete from the phone"); wait("Delete 4 songs from the phone?"); tap("Delete for good"); time.sleep(1)
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-asked.png", shell=True); time.sleep(3)
 seen = words()
 for yes in ("Allow", "Delete", "Move to trash"):
     if yes in seen:
@@ -159,7 +161,7 @@ for yes in ("Allow", "Delete", "Move to trash"):
 time.sleep(5)
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-deleted.png", shell=True)
 crashed()
-if "Extra" in music() or "Loud test" not in music(): sys.exit("tour: after deleting, the folder holds: " + music())
+if "Extra" in music() or "Loud test" not in music(): sys.exit(f"tour: after deleting, the folder holds: {music().split(chr(10))}, the phone showed {sorted(seen)}")
 tap("Library"); time.sleep(1); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); tap("Library"); time.sleep(1)
 if any(re.fullmatch(r"Extra \d", w) for w in words()): sys.exit("tour: deleted songs are still in the list")
 print("MEASURE finished build: four songs found, selected at once and deleted, the one playing is still there")

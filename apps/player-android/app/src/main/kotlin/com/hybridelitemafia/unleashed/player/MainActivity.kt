@@ -104,10 +104,20 @@ class MainActivity : ComponentActivity() {
 
     fun pickPicture(done: (ByteArray) -> Unit) { pictureDone = done; openPicture.launch("image/*") }
 
+    /** The phone's own number for a music file, when it knows the file. */
+    private fun listed(path: String): Long? = @Suppress("DEPRECATION") contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID), MediaStore.Audio.Media.DATA + "=?", arrayOf(path), null)?.use { if (it.moveToFirst()) it.getLong(0) else null }
+    /** Has the phone look at these files, and waits until it did, or until it takes too long. */
+    private suspend fun lookAt(paths: List<String>) {
+        for (part in paths.chunked(200)) {
+            val left = java.util.concurrent.atomic.AtomicInteger(part.size); val done = CompletableDeferred<Unit>()
+            android.media.MediaScannerConnection.scanFile(applicationContext, part.toTypedArray(), null) { _, _ -> if (left.decrementAndGet() == 0) done.complete(Unit) }
+            kotlinx.coroutines.withTimeoutOrNull(60_000) { done.await() }
+        }
+    }
     /** Where each song's file may be changed (or deleted), after asking the phone. Null when the listener said no. */
     private suspend fun allowed(songs: List<Song>, delete: Boolean): Map<Long, String>? {
         val out = HashMap<Long, String>()
-        val ask = ArrayList<Pair<Song, Uri>>()
+        val ask = ArrayList<Pair<Song, Uri>>(); val unknown = ArrayList<Song>()
         for (s in songs) {
             if (s.stream) continue
             if (s.uri.startsWith("content:")) { out[s.id] = s.uri; continue }
@@ -120,10 +130,18 @@ class MainActivity : ComponentActivity() {
                 out[s.id] = s.uri
                 continue
             }
-            val all = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val id = Core.io { @Suppress("DEPRECATION") contentResolver.query(all, arrayOf(MediaStore.Audio.Media._ID), MediaStore.Audio.Media.DATA + "=?", arrayOf(s.uri), null)?.use { if (it.moveToFirst()) it.getLong(0) else null } }
-                ?: if (songs.size > 1) continue else throw PlayerProblem("${s.name}: the phone does not list this file, so it can not be changed. Add its folder with Add a folder.")
-            ask += s to ContentUris.withAppendedId(all, id)
+            val id = Core.io { listed(s.uri) }
+            if (id != null) ask += s to ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id) else unknown += s
+        }
+        // Files the phone has not noticed yet: have it look at them now, then they can be asked for like the rest.
+        if (unknown.isNotEmpty()) {
+            if (unknown.size > 100) Core.message = "Getting ${Core.songs(unknown.size)} ready"
+            lookAt(unknown.map { it.uri })
+            for (s in unknown) {
+                val id = Core.io { listed(s.uri) }
+                if (id != null) ask += s to ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                else if (songs.size == 1) throw PlayerProblem("${s.name}: the phone does not list this file, so it can not be changed. Add its folder with Add a folder.")
+            }
         }
         if (ask.isNotEmpty() && Build.VERSION.SDK_INT >= 30) {
             // The phone takes only so many files in one question. Many songs mean it asks more than once.
@@ -163,7 +181,7 @@ class MainActivity : ComponentActivity() {
             if (gone) { n++; Core.io { Native.ask(Do.Forget, Pack().l(s.id)) } }
         } }
         Core.changed()
-        Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone would not delete the rest."
+        Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone would not let go of the rest. Add their folder with Add a folder, then try again."
     }
     fun webSearch(words: String) = try { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, words)) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no search app" }
 
