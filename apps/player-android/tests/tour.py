@@ -148,6 +148,7 @@ def music():
 if music().count("Extra") != 4: sys.exit("tour: the extra songs are not there: " + music())
 tap("Library"); time.sleep(1); x, y = words(top=True)["Loud test"]; adb("shell", "input", "tap", str(x), str(y)); time.sleep(2) # from its start, so it is still the one playing at the end
 tap("Library"); time.sleep(1); tap("Search"); time.sleep(2); adb("shell", "input", "text", "Extra"); time.sleep(2)
+if "Nothing found" in words(): print("MEASURE note: the phone lists", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_data:media_type:is_pending:is_trashed", "--where", "\"_data LIKE '%/Music/%'\""))
 tap("Select from these songs"); tap("Select all"); wait("Select none")
 subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-select-all.png", shell=True)
 tap("4 picked"); time.sleep(1)

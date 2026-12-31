@@ -6,7 +6,7 @@
 - `Rules::shake`: the slider **Drums, guitar, voice**, 0 to 3, 1 to start. Remember it and hand it over with `Stage::rules`. `Stage` does the rest: each version's own shake, a quarter without animations.
 - `Playing::shake`: what is in force for the one playing, for your tests.
 - Finished shaders on disk from before are thrown away by themselves. `neon-city-4` is gone; a like for it is skipped quietly.
-- Tested on a computer. The player's run on virtual phones with it is still going, and no real phone has had it yet.
+- Tested on a computer, and in the player on virtual phones: the full visuals test on Android 8, 14, 15 and 16, and opening, full screen and back on 17. The virtual 14 had 6 gaps in the sound once while its own system was hanging, and none in the run before. No real phone has had it yet.
 
 The owner's visuals (branch `look`, 9843d70) run in the Android player on virtual phones with Android 8, 14, 15 and 16. No real phone yet.
 What he wants is in `engine/visualizer/show/VISUALS.md`. All looks as they are: none added, dropped or changed.
