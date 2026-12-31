@@ -1,0 +1,48 @@
+material {
+    name : truck,
+    shadingModel : lit,
+    blending : opaque,
+    specularAntiAliasing : true,
+    specularAmbientOcclusion : simple,
+    requires : [ color ],
+    parameters : [
+        { type : float4, name : base },
+        { type : float4, name : surface },
+        { type : float4, name : glow },
+        { type : float4, name : music },
+        { type : float, name : dist, precision : high }
+    ]
+}
+fragment {
+#include "music.glsl"
+    // surface: metal, rough, clear coat, flakes. glow: color, and 1 when it is a numbered lamp
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = getColor();
+        material.baseColor = vec4(materialParams.base.rgb, 1.);
+        material.metallic = materialParams.surface.x;
+        material.roughness = materialParams.surface.y;
+        material.reflectance = .55;
+        material.clearCoat = materialParams.surface.z;
+        material.clearCoatRoughness = .04;
+        material.ambientOcclusion = c.a;
+        float flakes = materialParams.surface.w;
+        if (flakes > 0.) { // fine metal in the paint: lighter where you look straight at it
+            float f = clamp(dot(getWorldNormalVector(), getWorldViewVector()), 0., 1.);
+            material.baseColor.rgb *= mix(.35, 1.5, f * f);
+        }
+        float on = materialParams.glow.a > .5 ? lampLight(c.r, floor(c.g * 255. / 40. + .5), 0.) : 1.;
+        vec3 glow = materialParams.glow.rgb * on;
+        // the street lamps going by overhead, as this spot mirrors them. Same places as the real ones in scene.cpp
+        vec3 r = getWorldReflectedVector(); highp vec3 p = getUserWorldPosition();
+        if (r.y > .05) {
+            float t = (7.6 - p.y) / r.y, rough = max(materialParams.surface.y * (1. - materialParams.surface.z), .05), w = .22 + rough * t * .5;
+            highp float x = p.x + r.x * t + materialParams.dist; float dx = max(abs(fract(x / 28. + .5) - .5) * 28. - 1.1, 0.), z = p.z + r.z * t;
+            float dz = min(abs(z - 4.6), abs(z + 12.0)), a = exp(-(dx * dx + dz * dz) / (w * w)) * min(1., .16 / (w * w));
+            float f = pow(1. - clamp(dot(getWorldNormalVector(), getWorldViewVector()), 0., 1.), 5.);
+            vec3 f0 = mix(vec3(.04), material.baseColor.rgb, materialParams.surface.x);
+            glow += vec3(1., .74, .42) * a * 9. * c.a * (mix(f0, vec3(1.), f) + materialParams.surface.z * (.04 + .96 * f));
+        }
+        material.emissive = vec4(glow, 0.);
+    }
+}

@@ -1,3 +1,4 @@
+# Branch player-3d-test only: builds and tries the separate 3D truck test app. The player's own workflow lies on branch player.
 name: player-engine
 on: workflow_dispatch
 permissions:
@@ -8,177 +9,67 @@ defaults:
 env:
   HEM_DEPS_DIR: ${{ github.workspace }}/deps-out
 jobs:
-  linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, check: "" }
-          - { os: ubuntu-24.04-arm, check: "" }
-          - { os: ubuntu-24.04, check: "address,undefined" }
-          - { os: ubuntu-24.04, check: "thread" }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg nasm ninja-build g++-14
-      - uses: actions/cache@v4
-        with:
-          path: deps-out/linux
-          key: player-deps-linux-${{ runner.arch }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh linux && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
-      - run: engine/playback/tests/make_fixtures.sh "$PWD/fixtures"
-      - run: |
-          cmake -S engine/playback -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_DEPS="$HEM_DEPS_DIR/linux" \
-            -DHEM_FIXTURES="$PWD/fixtures" -DHEM_SANITIZE="${{ matrix.check }}"
-          cmake --build build
-      - if: matrix.check != ''
-        run: sudo sysctl vm.mmap_rnd_bits=28
-      - run: LD_LIBRARY_PATH="$HEM_DEPS_DIR/linux/lib" ctest --test-dir build --output-on-failure --verbose -j 2
-      - if: matrix.os == 'ubuntu-24.04' && matrix.check == ''
-        uses: actions/upload-artifact@v4
-        with: { name: fixtures, path: fixtures, include-hidden-files: true, retention-days: 3 }
-
-  # The owner's visuals, drawn without a window: the lists, the hearing, every look, and the show running by itself.
-  visuals:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build g++-14 libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
-      - run: |
-          cmake -S engine/visualizer -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 && cmake --build build && ctest --test-dir build --output-on-failure --verbose
-          cmake -S engine/visualizer -B build2 -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DHEM_SANITIZE=address,undefined && cmake --build build2
-          ASAN_OPTIONS=detect_leaks=0 ./build2/stage_test engine/visualizer/show
-
-  windows-build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build g++-mingw-w64-x86-64-posix
-      - uses: actions/cache@v4
-        with:
-          path: deps-out/windows
-          key: player-deps-windows-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh windows && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
-      - run: |
-          engine/playback/deps/asio.sh "$RUNNER_TEMP/asio"
-          cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/engine/playback/cmake/mingw.cmake" \
-            -DHEM_DEPS="$HEM_DEPS_DIR/windows" -DHEM_ASIO_SDK="$RUNNER_TEMP/asio/ASIOSDK"
-          cmake --build build
-          mkdir out && cp build/tests/*.exe build/*.exe out/
-          cp "$HEM_DEPS_DIR"/windows/bin/*.dll /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll out/
-      - uses: actions/upload-artifact@v4
-        with: { name: windows-tests, path: out, retention-days: 3 }
-
-  windows-run:
-    needs: [linux, windows-build]
-    runs-on: windows-2022
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: windows-tests, path: t }
-      - uses: actions/download-artifact@v4
-        with: { name: fixtures, path: fixtures }
-      - run: |
-          export HEM_FIXTURES="$(cygpath -m "$PWD/fixtures")"
-          bad=0; for g in analysis sheets tags decode sound queue player stream library order session windows; do t/hem_playback_tests.exe $g || bad=1; done; exit $bad
-
-  android-build:
+  deps:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - { t: android-arm64, abi: arm64-v8a }
-          - { t: android-arm, abi: armeabi-v7a }
-          - { t: android-x86_64, abi: x86_64 }
+        t: [android-arm64, android-x86_64]
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build
-      - run: |
+      - uses: actions/cache@v4
+        id: kept
+        with: { path: "deps-out/${{ matrix.t }}", key: "player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" < <(yes 2> /dev/null) > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        with:
-          path: deps-out/${{ matrix.t }}
-          key: player-deps-${{ matrix.t }}-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}
-      - run: engine/playback/deps/build.sh ${{ matrix.t }} && engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
-      - run: |
-          cmake -S engine/playback -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DHEM_DEPS="$HEM_DEPS_DIR/${{ matrix.t }}"
-          cmake --build build
-          mkdir out && cp build/tests/hem_playback_tests "$HEM_DEPS_DIR"/${{ matrix.t }}/lib/*.so out/
-      - uses: actions/upload-artifact@v4
-        with: { name: "tests-${{ matrix.t }}", path: out, retention-days: 3 }
-
-  android-run:
-    needs: [linux, android-build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [26, 34]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: tests-android-x86_64, path: t }
-      - uses: actions/download-artifact@v4
-        with: { name: fixtures, path: fixtures }
-      - run: engine/playback/tests/run_on_emulator.sh ${{ matrix.api }} t fixtures
-
-  app-build:
-    needs: android-build
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865" engine/playback/deps/build.sh ${{ matrix.t }}
+  build:
+    needs: deps
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq nasm ninja-build
-      - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with: { path: deps-out/android-arm64, key: "player-deps-android-arm64-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
       - uses: actions/cache@v4
-        with: { path: deps-out/android-arm, key: "player-deps-android-arm-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
-      - uses: actions/cache@v4
         with: { path: deps-out/android-x86_64, key: "player-deps-android-x86_64-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
       - run: |
-          for t in android-arm64 android-arm android-x86_64; do engine/playback/deps/build.sh $t; done
-          engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh
-      - uses: actions/cache@v4
-        with:
-          path: |
-            apps/player-android/app/src/main/assets/headphones.bin
-            apps/player-android/app/src/main/assets/licenses/autoeq-MIT.txt
-          key: "player-headphones-1-${{ hashFiles('engine/playback/deps/equalizer.sh', 'engine/playback/deps/headphones.sh') }}"
-      - run: test -s apps/player-android/app/src/main/assets/headphones.bin || CXX=g++-14 engine/playback/deps/headphones.sh apps/player-android/app/src/main/assets/headphones.bin
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - run: apps/player-3d-test/tools/get.sh "$HEM_DEPS_DIR" && ls -l "$HEM_DEPS_DIR"/filament/lib/arm64-v8a
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - working-directory: apps/player-android
+      - working-directory: apps/player-3d-test
         run: |
-          ./gradlew --console=plain assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
-          mkdir out && cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/
-          HEM_ABIS=x86_64 ./gradlew --console=plain assembleMeasure && cp app/build/outputs/apk/measure/app-measure.apk out/
+          chmod +x gradlew; mkdir out
+          HEM_ABIS=x86_64 ./gradlew --console=plain assembleRelease lintRelease && cp app/build/outputs/apk/release/app-release.apk out/x86_64.apk
+          HEM_ABIS=arm64-v8a ./gradlew --console=plain assembleRelease && cp app/build/outputs/apk/release/app-release.apk out/arm64.apk
+          cp "$(find app -name hemtruck.map -path '*arm64*' | head -1)" out/with.map
+          HEM_NO_3D=1 HEM_ABIS=arm64-v8a ./gradlew --console=plain assembleRelease && cp app/build/outputs/apk/release/app-release.apk out/arm64-without-3d.apk
+          for f in arm64 arm64-without-3d; do echo "MEASURE $f $(stat -c %s out/$f.apk) bytes"; unzip -v out/$f.apk | awk '$1 > 60000'; done
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: apps/player-android/out, retention-days: 3 }
-
-  app-run:
-    needs: app-build
+        with: { name: app, path: apps/player-3d-test/out, retention-days: 3 }
+  run:
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 34, 35, 36, 37]
+        api: [26, 34, 36, 37]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: app, path: a }
-      - run: apps/player-android/tests/run_app.sh ${{ matrix.api }} a
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          ffmpeg -v error -f lavfi -i "sine=f=110:d=30" -af "tremolo=f=2:d=0.9" -ac 2 song.flac
+          . engine/playback/tests/start_emulator.sh ${{ matrix.api }}
+          mkdir -p shots; sleep $([ ${{ matrix.api }} -ge 35 ] && echo 60 || echo 0)
+          timeout 180 adb install a/x86_64.apk
+          timeout 900 python3 -u apps/player-3d-test/tests/try.py shots song.flac
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "shots-${{ matrix.api }}", path: shots, retention-days: 3 }

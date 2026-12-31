@@ -1,0 +1,55 @@
+material {
+    name : road,
+    shadingModel : lit,
+    blending : opaque,
+    specularAmbientOcclusion : simple,
+    requires : [ tangents ],
+    parameters : [
+        { type : sampler2d, name : noise },
+        { type : sampler2d, name : mirror },
+        { type : float, name : dist, precision : high },
+        { type : float, name : time, precision : high }
+    ]
+}
+fragment {
+    float hash(highp vec2 p) { highp vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float box(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.)) + min(max(d.x, d.y), 0.); }
+    vec2 rings(highp vec2 s, float t) { // where drops fall: rings that grow and fade
+        highp vec2 c = floor(s); vec2 f = fract(s) - .5; float h = hash(c), a = fract(t + h), k = hash(c + floor(t + h) + 7.);
+        vec2 d = f - (vec2(k, fract(k * 17.)) - .5) * .4; float r = length(d) + 1e-4, w = r - a * .32;
+        return d / r * sin(w * 70.) * exp(-abs(w) * 26.) * (1. - a) * (1. - a);
+    }
+    void material(inout MaterialInputs material) {
+        highp vec3 p = getUserWorldPosition();
+        highp vec2 s = vec2(p.x + materialParams.dist, p.z);
+        float away = length(p - (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.)).xyz), near = 1. / (1. + away * away * .004);
+        vec4 fine = texture(materialParams_noise, s * .875), mid = texture(materialParams_noise, s * .1875 + .37), wide = texture(materialParams_noise, s * vec2(.03125, .0625) + .11);
+        float lane = abs(p.z), road = 1. - smoothstep(9.2, 9.5, abs(p.z + 3.7));
+        float rut = exp(-pow((abs(p.z) - 1.05) * 2.4, 2.)); // the wheels wear two tracks that hold water
+        float water = smoothstep(.40, .62, wide.a * .75 + mid.a * .25 + rut * .10) * road;
+        vec2 n = (fine.rg - .5) * mix(.55, .05, water) * near + (mid.rg - .5) * .10 * near;
+        n += (rings(s * 2.5, materialParams.time * 1.7) + .7 * rings(s * 3.5 + 11.3, materialParams.time * 2.1)) * mix(.10, .30, water) * near;
+        // painted lines: dashes on the left, a solid one on the right, yellow far left
+        float dash = step(fract(s.x / 12.), .28), line = smoothstep(.075, .055, abs(p.z + 1.85)) * dash + smoothstep(.075, .055, abs(p.z - 1.85)) + smoothstep(.075, .055, abs(p.z + 5.55)) * dash;
+        float yellow = smoothstep(.075, .055, abs(p.z + 9.0)); float worn = smoothstep(.30, .55, fine.b * .5 + mid.b * .5);
+        vec3 c = mix(vec3(.030, .031, .034) * (.6 + .8 * fine.b), vec3(.017, .018, .020), water);
+        c = mix(c, vec3(.55, .55, .52), min(line, 1.) * (.45 + .55 * worn)); c = mix(c, vec3(.6, .36, .04), yellow * (.45 + .55 * worn));
+        c = mix(vec3(.010, .014, .009) * (.4 + fine.b), c, road);
+        material.normal = normalize(vec3(n.x, -n.y, 1.));
+        prepareMaterial(material);
+        float rough = mix(.95, mix(.34, .07, water), road);
+        material.baseColor = vec4(c, 1.);
+        material.metallic = 0.;
+        material.reflectance = mix(.35, .6, road);
+        material.roughness = rough;
+        material.ambientOcclusion = 0.; // what the road mirrors comes from the mirror picture below
+        // dark under the truck and the trailer
+        float under = max(smoothstep(.55, -.75, box(p.xz - vec2(-.2, 0.), vec2(4.5, .95))), smoothstep(.75, -.75, box(p.xz - vec2(-9.2, 0.), vec2(6.6, .95))) * .92);
+        // the scene seen from below, out of place where the water moves, soft where the road is only damp
+        vec3 v = (getViewFromWorldMatrix() * vec4(n.x, 0., n.y, 0.)).xyz; vec2 uv = getNormalizedViewportCoord().xy; uv = vec2(1. - uv.x + v.x * .55, uv.y + v.y * 1.1);
+        float lod = mix(4.6, .6, water), reach = mix(.045, .006, water), shake = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))); vec3 seen = vec3(0.);
+        for (int i = 0; i < 5; i++) seen += textureLod(materialParams_mirror, uvToRenderTargetUV(clamp(uv + vec2(0., (float(i) - 1.7 + shake) * reach), .002, .998)), lod).rgb;
+        float f = .05 + .95 * pow(1. - clamp(dot(vec3(0., 1., 0.), getWorldViewVector()), 0., 1.), 4.);
+        material.emissive = vec4(min(seen * .2, vec3(6.)) * f * mix(.05, mix(.42, 1., water), road) + c * vec3(.05, .05, .08) * (1. - .8 * under), 0.);
+    }
+}

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# HEM Unleashed. Copyright (C) 2026 Hybrid Elite Mafia. GPL-3.0-or-later.
+"""Uses the test app on a virtual phone like a person would.   try.py <folder for pictures> <a song file>"""
+import re, subprocess, sys, time
+P = "com.hybridelitemafia.unleashed.truck3d"; out, song = sys.argv[1:3]; bad = []
+def adb(*a, t=60): return subprocess.run(["adb", *a], capture_output=True, text=True, timeout=t).stdout
+def sh(*a, t=60): return adb("shell", *a, t=t)
+def shot(n):
+    with open(f"{out}/{n}.png", "wb") as f: f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=90).stdout)
+def log(): return adb("logcat", "-d", "-s", "HEM3D:*", "AndroidRuntime:E", "DEBUG:*", "libc:F", "Filament:*")
+def pid(): return sh("pidof", P).strip()
+def check(name, ok, more=""): print(("ok    " if ok else "FAIL  ") + name, more, flush=True); ok or bad.append(name)
+def find(text):
+    for _ in range(4):
+        sh("uiautomator", "dump", "/sdcard/u.xml", t=90); x = sh("cat", "/sdcard/u.xml")
+        m = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+        if m: a, b, c, d = map(int, m.groups()); return (a + c) // 2, (b + d) // 2
+        time.sleep(2)
+def tap(text):
+    at = find(text); check(f"the button {text} is there", bool(at)); at and sh("input", "tap", *map(str, at)); return at
+def lines(): return [tuple(map(float, m)) for m in re.findall(r"HEM3D *: ([\d.]+) a second, slowest (\d+) ms.*?drawn at ([\d.]+) of.*?level (\d), gaps (\d+)", log())]
+adb("push", song, "/sdcard/Download/Test Song.flac"); adb("logcat", "-c"); sh("am", "start", "-W", "-n", f"{P}/.Main")
+for _ in range(60):
+    if lines(): break
+    time.sleep(2)
+check("the scene draws", bool(lines()), re.findall(r"scene ready.*", log())[:1]); first = pid(); time.sleep(4); shot("1-start")
+tap("Our beat"); time.sleep(20); shot("2-beat"); n = lines(); check("pictures while the beat plays", len(n) > 5 and n[-1][0] > 0, n[-3:]); gaps = n[-1][4] if n else -1
+size = tuple(map(int, re.search(r"(\d+)x(\d+)", sh("wm", "size")).groups())); w, h = size
+sh("input", "swipe", str(w * 2 // 10), str(h // 2), str(w * 8 // 10), str(h // 2), "900"); time.sleep(3); shot("3-dragged"); check("still there after dragging", pid() == first)
+sh("input", "swipe", str(w // 2), str(h * 4 // 10), str(w // 2), str(h * 6 // 10), "700"); time.sleep(3); shot("4-from-above")
+tap("Pause"); time.sleep(14); check("Pause turns into Play", bool(find("Play"))); a = len(lines()); time.sleep(5); check("paused: nothing is drawn any more", len(lines()) == a); shot("5-paused")
+tap("Play"); time.sleep(6); check("goes on", len(lines()) > a)
+sh("input", "keyevent", "HOME"); time.sleep(4); a = len(lines()); time.sleep(4); check("out of sight: nothing is drawn", len(lines()) == a and pid() == first); sh("am", "start", "-W", "-n", f"{P}/.Main"); time.sleep(8); check("back again", pid() == first and bool(find("Play"))); tap("Play"); time.sleep(5); shot("6-back"); check("draws again", len(lines()) > a)
+sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(12); shot("7-sideways"); check("turned sideways", pid() == first)
+sh("settings", "put", "system", "user_rotation", "0"); time.sleep(8); tap("Speed: 60"); time.sleep(5); check("full speed is on", bool(find("Speed: full")))
+tap("Licenses"); time.sleep(3); shot("8-licenses"); sh("input", "keyevent", "BACK"); time.sleep(2)
+tap("Pick a song"); time.sleep(8); shot("9-picker"); at = find("Test Song.flac") or find("Test Song")
+if not at: sh("input", "keyevent", "BACK"); print("note  the phone's chooser did not list the file")
+else: sh("input", "tap", *map(str, at)); time.sleep(12); check("the picked song is named", bool(find("Test Song"))); check("the picked song plays", bool(find("Pause"))); shot("10-song")
+check("never fell over", pid() == first and "FATAL" not in log()); n = lines(); check("no failed song", "song failed" not in log())
+print("MEASURE a second:", " ".join(f"{x[0]:.1f}" for x in n[-40:])); print("MEASURE sound gaps", n[-1][4] if n else "?", "level", n[-1][3] if n else "?")
+open(f"{out}/log.txt", "w").write(adb("logcat", "-d")); print("bad:", bad); sys.exit(bool(bad))

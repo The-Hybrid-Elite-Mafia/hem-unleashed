@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">HEM 3D Truck Test</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="pick">Pick a song</string>
+    <string name="beat">Our beat</string>
+    <string name="sixty">Speed: 60</string>
+    <string name="full">Speed: full</string>
+    <string name="licenses">Licenses</string>
+    <string name="no_picker">This phone has no file chooser</string>
+    <string name="no_open">That song could not be opened</string>
+    <string name="starting">Building the scene…</string>
+    <string name="resting">Paused. Touch the picture to wake it.</string>
+    <string name="measured">%1$.0f frames a second  ·  longest wait %2$.0f ms\n%3$s  ·  drawn at %4$d x %5$d\nsound gaps: %6$d%7$s</string>
+    <string name="chip">graphics chip %1$.1f ms</string>
+    <string name="no_chip">graphics chip time not given by this phone</string>
+    <string name="lighter">  ·  picture made lighter for the sound</string>
+    <string name="lighter_heat">  ·  picture made lighter, the phone is hot</string>
+    <color name="ink">#0B0713</color>
+    <style name="Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:colorAccent">#FF9A2E</item>
+    </style>
+</resources>

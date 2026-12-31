@@ -1,0 +1,10 @@
+# The preview on a computer: cmake -S . -B build -DHEM_FILAMENT=<folder> -DHEM_FILAMENT_LIB=<folder>/lib/x86_64
+cmake_minimum_required(VERSION 3.22)
+project(hem_rig_preview LANGUAGES C CXX)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+add_subdirectory(../../../engine/visualizer visualizer)
+add_subdirectory(../scene scene)
+add_executable(preview preview.cpp)
+target_link_libraries(preview PRIVATE hem_rig EGL dl pthread)
