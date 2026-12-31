@@ -28,7 +28,7 @@ float H_m2(){return min(u_resolution.x,u_resolution.y);}
 vec2 H_fold(vec2 p){if(K_MIRROR<.5)return p;float g=6.2831853/floor(K_MIRROR+.5),r=length(p),a=atan(p.y,p.x+1e-6)+1.5707963;a=abs(mod(a,g)-.5*g)-1.5707963+.5*g;return r*vec2(cos(a),sin(a));}
 // the groove: bass pulses it, voices swirl it, drums and guitar push the spin. Never side to side
 float H_A,H_S,H_Z;
-void H_groove(){float g=min(K_SHAKE,2.);H_A=.07*g*sin(u_move.x*1.3);H_S=g*.14*u_move.y;H_Z=max(1.-g*(.12*u_move.z+.05*u_move.w),.5);}
+void H_groove(){float g=min(K_SHAKE,2.);H_A=0.;H_S=g*0.*u_move.y;H_Z=max(1.-g*(.045*u_move.z),.5);}
 vec2 H_mv(vec2 p){return H_rot(p,H_A+H_S*exp(-length(p)*.9))*H_Z;}
 vec2 H_vm(vec2 p){p/=H_Z;return H_rot(p,-H_A-H_S*exp(-length(p)*.9));}
 vec2 H_in(vec2 p){p=H_rot(p,K_SPIN*H_t)*K_ZOOM;return H_rot(p,K_TWIST*exp(-length(p)*.9));}
@@ -71,7 +71,7 @@ vec3 space(vec3 d,vec3 ro){
  // small moon
  {vec3 M=normalize(vec3(-.52,.52,1.))*3.;float mb=dot(M,d),mq=mb*mb-9.+.018;if(mq>0.){vec3 n=(d*(mb-sqrt(mq))-M)/.134;float cr=n2(n.xy*5.+3.)*.6+n2(n.xy*13.)*.4;c=mix(vec3(.75,.72,.70),cC,.35)*(.25+.9*cr)*(max(dot(n,PL),0.)*1.1+.015);}}
  return c;}
-// upright
+// drone
 void H_look(){
  vec2 uv=(H_at.xy-.5*u_resolution)*2./min(u_resolution.x,u_resolution.y);
  tm=H_t;cA=hue(tm*.011+.04);cB=hue(tm*.011+.64);cC=hue(tm*.011+.84);SL=normalize(vec3(-.62,.40,.46));PL=normalize(vec3(-.72,.42,-.42));GP=vec3(.30+.10*sin(tm*.05),1.02,2.25);

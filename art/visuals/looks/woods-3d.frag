@@ -28,7 +28,7 @@ float H_m2(){return min(u_resolution.x,u_resolution.y);}
 vec2 H_fold(vec2 p){if(K_MIRROR<.5)return p;float g=6.2831853/floor(K_MIRROR+.5),r=length(p),a=atan(p.y,p.x+1e-6)+1.5707963;a=abs(mod(a,g)-.5*g)-1.5707963+.5*g;return r*vec2(cos(a),sin(a));}
 // the groove: bass pulses it, voices swirl it, drums and guitar push the spin. Never side to side
 float H_A,H_S,H_Z;
-void H_groove(){float g=min(K_SHAKE,2.);H_A=.07*g*sin(u_move.x*1.3);H_S=g*.14*u_move.y;H_Z=max(1.-g*(.12*u_move.z+.05*u_move.w),.5);}
+void H_groove(){float g=min(K_SHAKE,2.);H_A=0.;H_S=g*0.*u_move.y;H_Z=max(1.-g*(.045*u_move.z),.5);}
 vec2 H_mv(vec2 p){return H_rot(p,H_A+H_S*exp(-length(p)*.9))*H_Z;}
 vec2 H_vm(vec2 p){p/=H_Z;return H_rot(p,-H_A-H_S*exp(-length(p)*.9));}
 vec2 H_in(vec2 p){p=H_rot(p,K_SPIN*H_t)*K_ZOOM;return H_rot(p,K_TWIST*exp(-length(p)*.9));}
@@ -91,7 +91,7 @@ vec3 lit(vec3 p,vec3 rd,float t,float cheap){
    // beads of water on it
    vec2 u=p.xz*(9./I.w*.35)+p.y*3.;vec2 f=fract(u)-.5;float h=h2(floor(u));float dr=length(f-(h-.5)*.4);c+=vec3(1.)*smoothstep(.05,.0,length(f-(h-.5)*.4-vec2(-.05,.05)))*step(.55,h)*.8+k*.25*smoothstep(.16,.10,dr)*smoothstep(.08,.13,dr)*step(.55,h);}}
  return c;}
-// upright
+// drone
 void H_look(){
  vec2 uv=(H_at.xy-.5*u_resolution)*2./min(u_resolution.x,u_resolution.y);
  tm=H_t;cA=hue(tm*.013+.50);cB=hue(tm*.013+.72);cC=hue(tm*.013+.1);ML=normalize(vec3(.42+.12*sin(tm*.1),.62,.80));gG=vec3(0.);
@@ -105,7 +105,7 @@ void H_look(){
  if(tw<T&&tw>0.){ // still water down the middle of the path
   vec3 p=ro+rd*tw;T=tw;vec2 q=p.xz;float rp=0.;for(int i=0;i<3;i++){vec2 c=floor(q*.9+float(i)*3.7);vec2 g=fract(q*.9+float(i)*3.7)-.5;float h=h2(c+float(i)*9.),a=fract(tm*.45+h);float d=length(g-(h-.5)*.4);rp+=sin((d-a*.55)*70.)*exp(-abs(d-a*.55)*26.)*(1.-a)*step(.35,h);}
   vec3 n=normalize(vec3(.05*(n2(q*4.+tm*.4)-.5)+.05*rp,1.,.05*(n2(q*4.3-tm*.35+7.)-.5)+.03*rp));vec3 r=reflect(rd,n);r.y=abs(r.y)+.01;float s=.03,h2_=-1.;for(int i=0;i<24;i++){float h=map(p+r*s,0.);if(h<.003*(1.+s)){h2_=s;break;}s+=h;if(s>8.)break;}
-  vec3 rc=h2_>0.?mix(cA*.05,lit(p+r*h2_,r,h2_+tw,1.),exp(-h2_*.12)):sky(r);float fr=.06+.94*pow(1.-max(dot(n,-rd),0.),5.);col=vec3(.004,.010,.012)+rc*(.30+.70*fr);}
+  vec3 rc=h2_>0.?mix(cA*.05,lit(p+r*h2_,r,h2_+tw,1.),exp(-h2_*.12)):sky(normalize(r+vec3(0.,.35,0.)))*.55+mix(cA,vec3(.8,.9,1.),.5)*pow(max(dot(normalize(vec3(r.x,r.y*.35,r.z)),normalize(vec3(ML.x,ML.y*.35,ML.z))),0.),60.)*.30*(.6+.8*n2(vec2(q.x*7.,q.y*26.)+tm*.5));float fr=.06+.94*pow(1.-max(dot(n,-rd),0.),5.);col=vec3(.004,.010,.012)+rc*(.30+.70*fr);}
  else if(hit>0.)col=lit(ro+rd*hit,rd,hit,0.);else col=sky(rd);
  vec3 fog=cA*.040+cB*.035;col=mix(fog+sky(rd)*.35,col,exp(-T*T*.0105));col+=vg;
  // moon shafts through the leaves

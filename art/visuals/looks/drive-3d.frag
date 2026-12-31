@@ -28,7 +28,7 @@ float H_m2(){return min(u_resolution.x,u_resolution.y);}
 vec2 H_fold(vec2 p){if(K_MIRROR<.5)return p;float g=6.2831853/floor(K_MIRROR+.5),r=length(p),a=atan(p.y,p.x+1e-6)+1.5707963;a=abs(mod(a,g)-.5*g)-1.5707963+.5*g;return r*vec2(cos(a),sin(a));}
 // the groove: bass pulses it, voices swirl it, drums and guitar push the spin. Never side to side
 float H_A,H_S,H_Z;
-void H_groove(){float g=min(K_SHAKE,2.);H_A=.07*g*sin(u_move.x*1.3);H_S=g*.14*u_move.y;H_Z=max(1.-g*(.12*u_move.z+.05*u_move.w),.5);}
+void H_groove(){float g=min(K_SHAKE,2.);H_A=0.;H_S=g*0.*u_move.y;H_Z=max(1.-g*(.045*u_move.z),.5);}
 vec2 H_mv(vec2 p){return H_rot(p,H_A+H_S*exp(-length(p)*.9))*H_Z;}
 vec2 H_vm(vec2 p){p/=H_Z;return H_rot(p,-H_A-H_S*exp(-length(p)*.9));}
 vec2 H_in(vec2 p){p=H_rot(p,K_SPIN*H_t)*K_ZOOM;return H_rot(p,K_TWIST*exp(-length(p)*.9));}
@@ -103,7 +103,7 @@ vec3 shade(vec3 p,vec3 rd,float cheap){
  else{float i=floor((p.x+.9)/1.8*24.),l=band(.006+.012*abs(i-11.5));float g=smoothstep(.06,.16,abs(fract((p.x+.9)/1.8*24.)-.5)*-1.+.5);c=vec3(1.,.05,.10)*(.40+2.6*l+.8*H_k)*g+vec3(1.,.5,.4)*l*l*g+e*.10;}
  return c;}
 float march(vec3 o,vec3 d,float t0,float mx,int n){float t=t0;for(int i=0;i<80;i++){if(i>=n)break;float h=car(o+d*t);if(h<.0012*t)return t;t+=h*.88;if(t>mx)break;}return -1.;}
-// upright
+// drone
 void H_look(){
  vec2 uv=(H_at.xy-.5*u_resolution)*2./min(u_resolution.x,u_resolution.y);
  tm=H_t;cA=hue(tm*.012+.93);cB=hue(tm*.012+.62);cC=hue(tm*.012+.78);bob=.006*sin(tm*23.)*(.3+H_b)-.022*H_k;
