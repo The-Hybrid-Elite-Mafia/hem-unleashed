@@ -90,7 +90,7 @@ const std::vector<Option>& all() {
         {"widget.keys", "Widgets", "Buttons beside play", "", K::Choice, "0", {"Previous and next song", "Previous and next album or folder", "Back and forward 10 seconds", "None"}, 0, 0, 1, "", W::Phone},
         {"vis.size", "Visuals", "Open in", "The full screen button is always there too", K::Choice, "0", {"The window", "Full screen"}},
         {"vis.seconds", "Visuals", "A new one every", "", K::Choice, "1", {"5 seconds", "10 seconds", "20 seconds", "30 seconds", "Stay on this one"}},
-        {"vis.shake", "Visuals", "Drums, guitar, voice", "How hard they shake the picture. 0 is no shake", K::Number, "100", {}, 0, 300, 10, "%"},
+        {"vis.groove", "Visuals", "Groove: pulse, swirl, spin", "Bass pulses, voices swirl, drums and guitar push the spin. 0 is none", K::Number, "100", {}, 0, 200, 10, "%"},
         {"vis.shine", "Visuals", "3D shine", "Raised edges, a moving light and glow. 0 is the plain picture", K::Number, "100", {}, 0, 100, 5, "%"},
         {"vis.likes", "Visuals", "Play only my likes", "With no likes yet, everything plays", K::Switch, "0"},
         {"vis.awake", "Visuals", "Screen stays on", "While you watch them", K::Switch, "1"},

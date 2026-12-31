@@ -594,7 +594,7 @@ class RealAppTest {
         tap("Visuals")
         until("the first visual", 120_000) { Visuals.on && (Visuals.now?.pictures ?: 0) > 5 }
         assertTrue("a name", now().name.isNotEmpty()); assertEquals("left out", emptyList<Any>(), now().leftOut)
-        assertTrue("how many: ${now().left}", now().left in 300..394)
+        assertTrue("how many: ${now().left}", now().left in 300..430)
         shot("30-visuals")
         // Nothing changes by itself now. Next, Like and Nope do what they say.
         val one = now().id
@@ -639,14 +639,14 @@ class RealAppTest {
         Thread.sleep(2000); rule.runOnUiThread { Visuals.look() }; assertEquals("still drawing while paused, after coming back", rest, now().pictures)
         rule.runOnUiThread { Core.play() }; draws("after the pause")
         // The menu: the wall starts one, the kicked out one comes back.
-        tap("Menu"); scrollTo(hasText("Visuals")); tap("Visuals"); sees("Open in"); sees("Drums, guitar, voice"); shot("34-visuals-menu")
-        // The shake slider: twice as hard, at once, on the one that plays, and kept. Then back.
-        assertEquals("100", Core.get("vis.shake").ifEmpty { "100" }); val hard = now().shake
-        rule.runOnUiThread { Core.setSetting("vis.shake", "200") }
-        until("the shake twice as hard") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shake - 2 * hard) < 1e-3 }
-        assertEquals("200", Core.settings().first { it.id == "vis.shake" }.value)
-        rule.runOnUiThread { Core.setSetting("vis.shake", "100") }
-        until("the shake as it was") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shake - hard) < 1e-3 }
+        tap("Menu"); scrollTo(hasText("Visuals")); tap("Visuals"); sees("Open in"); sees("Groove: pulse, swirl, spin"); shot("34-visuals-menu")
+        // The groove slider: twice as hard, at once, on the one that plays, and kept. Then back.
+        assertEquals("100", Core.get("vis.groove").ifEmpty { "100" }); val hard = now().shake
+        rule.runOnUiThread { Core.setSetting("vis.groove", "200") }
+        until("twice the groove") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shake - 2 * hard) < 1e-3 }
+        assertEquals("200", Core.settings().first { it.id == "vis.groove" }.value)
+        rule.runOnUiThread { Core.setSetting("vis.groove", "100") }
+        until("the groove as it was") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shake - hard) < 1e-3 }
         tap("Kicked out"); tap("Bring back"); until("nobody out") { Visuals.out(app).isEmpty() }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         tap("The wall"); sees("Note Storm"); shot("35-visuals-wall")
@@ -657,7 +657,7 @@ class RealAppTest {
         rule.runOnUiThread { Core.setSetting("vis.shine", "50") }
         until("half the shine") { rule.runOnUiThread { Visuals.look() }; kotlin.math.abs(now().shine - shiny / 2) < 1e-3 }
         shot("38-visuals-shine-half"); rule.runOnUiThread { Core.setSetting("vis.shine", "100") }
-        for (id in listOf("rig-3d", "woods-3d", "drive-3d", "planet-3d")) {
+        for (id in listOf("rig-3d", "woods-3d", "drive-3d", "rain-3d", "guitar-3d", "wax-3d", "temple-3d", "garden-3d", "shroom-3d", "planet-3d")) {
             val g = Core.now.gaps
             rule.runOnUiThread { Visuals.start(app, id) }; until("$id", 120_000) { now().look == id }
             draws(id); Thread.sleep(3000); shot("39-visuals-$id")

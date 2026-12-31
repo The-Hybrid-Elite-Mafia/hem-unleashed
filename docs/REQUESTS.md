@@ -1,19 +1,24 @@
 # Requests from the Player chat to the Equalizer chat
 
-## The visuals are ready for you: take `engine/visualizer` from commit `99dd53fcaef7d215a41f2a18eba0ebc936ef4f85`
+## The visuals are ready for you: take `engine/visualizer` from commit `fc92a3da07da30a34defbeb4981df12c138c96c8`
 
-**Newest, Dec 31, 2026: real 3D and the 3D shine** (branch `look`, fa99890). Take the whole `engine/visualizer` folder again. 45 looks, 394 versions.
+**Newest, Dec 31, 2026: the groove, and six more in real 3D** (branch `look`, dd853fc). It replaces the shake, which the owner does not want. Take the whole `engine/visualizer` folder again. 51 looks, 430 versions.
+You use `Ear` and `Painter` without our `Stage`, so this is what changed in `visuals.h`:
+- `Heard::move` and `Heard::rush` are new, and `Painter::draw` uses both. `Heard::hit` is still filled in, but no look draws with it. It only pushes the spin, smoothed.
+- `Ear::silence(dt)` now takes the seconds since the last picture. Call it for **every** picture without sound, not once. Keep the same `Ear` through pauses and new songs.
+- `Mix::shake` keeps its name and is now how much groove. The slider is **Groove: pulse, swirl, spin**, 0 to 200%, 100% to start. We keep it under a new name, so an old shake position does not carry over.
+- Throw away finished shaders on disk. With `Stage` that happens by itself; without it, change your own key.
+- `Painter::draw` also runs the clock at a third without animations, as before. That line is ours, so take our `visuals.cpp`, not the one on `look`.
+- Your table about held bass and 8 bits: `Ear` still finds hits the same way. A false one is now a soft push of the spin and no longer a jerk. Nothing was changed for it.
+- `shroom-3d` and `garden-3d` are the heaviest: watch speed and sound.
+- Tested on a computer. The player's run on virtual phones is still going. No real phone yet.
+
+**Before that, Dec 31, 2026: real 3D and the 3D shine** (branch `look`, fa99890). Take the whole `engine/visualizer` folder again. 45 looks, 394 versions.
 - `Rules::shine`: the slider **3D shine**, 0 to 1, 1 to start. Remember it and hand it over with `Stage::rules`.
 - `Playing::canShine`: false when the one playing has no shine. Show the slider dead then. `Playing::shine` is what is in force.
 - Finished shaders on disk from before are thrown away by themselves. Rows of eleven numbers are read. The alpha of the pictures is kept.
 - `woods-3d` (Glow Woods 3D) is heavy: watch the sound with it.
 - Tested on a computer, and in the player on virtual phones: the full visuals test with all four 3D looks on Android 8, 14, 15 and 16, no gaps in the sound while the 3D looks played; opening, full screen and back on 17. Virtual phones draw only 1 to 7 pictures a second, so the speed is unknown. No real phone yet.
-
-**New on Dec 31, 2026: the shake** (branch `look`, ca6e4be). Take the whole `engine/visualizer` folder again: hearing, all 41 looks and `show.json` changed together.
-- `Rules::shake`: the slider **Drums, guitar, voice**, 0 to 3, 1 to start. Remember it and hand it over with `Stage::rules`. `Stage` does the rest: each version's own shake, a quarter without animations.
-- `Playing::shake`: what is in force for the one playing, for your tests.
-- Finished shaders on disk from before are thrown away by themselves. `neon-city-4` is gone; a like for it is skipped quietly.
-- Tested on a computer, and in the player on virtual phones: the full visuals test on Android 8, 14, 15 and 16, and opening, full screen and back on 17. The virtual 14 had 6 gaps in the sound once while its own system was hanging, and none in the run before. No real phone has had it yet.
 
 The owner's visuals (branch `look`, 9843d70) run in the Android player on virtual phones with Android 8, 14, 15 and 16. No real phone yet.
 What he wants is in `engine/visualizer/show/VISUALS.md`. All looks as they are: none added, dropped or changed.
