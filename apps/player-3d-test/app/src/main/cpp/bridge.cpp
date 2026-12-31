@@ -103,13 +103,13 @@ FN(void, song)(JNIEnv* e, jclass, jint fd, jstring name) {  // takes the descrip
 }
 FN(void, pause)(JNIEnv*, jclass) { player->pause(); }
 FN(void, resume)(JNIEnv*, jclass) { player->resume(); }
-// 0 state (0 nothing, 1 loading, 2 playing, 3 paused), 1 gaps, 2 pictures a second, 3 slowest ms, 4 chip ms, 5 drawn size, 6 width, 7 height, 8 level, 9 resting, 10 why it draws less
+// 0 state (0 nothing, 1 loading, 2 playing, 3 paused), 1 gaps, 2 pictures a second, 3 slowest ms, 4 chip ms, 5 drawn size, 6 width, 7 height, 8 level, 9 resting, 10 why it draws less, 11 the first pictures are there
 FN(void, numbers)(JNIEnv* e, jclass, jfloatArray out) {
-    const auto s = player->status(); jfloat v[11] = {float(int(s.state)), float(s.underruns)};
+    const auto s = player->status(); jfloat v[12] = {float(int(s.state)), float(s.underruns)};
 #ifndef HEM_NO_3D
-    const auto n = window->numbers(); const jfloat w[] = {n.perSecond, n.slowestMs, n.chipMs, n.scale, float(n.width), float(n.height), float(n.level), float(n.resting), float(n.why)}; std::copy(std::begin(w), std::end(w), v + 2);
+    const auto n = window->numbers(); const jfloat w[] = {n.perSecond, n.slowestMs, n.chipMs, n.scale, float(n.width), float(n.height), float(n.level), float(n.resting), float(n.why), float(n.ready)}; std::copy(std::begin(w), std::end(w), v + 2);
 #endif
-    e->SetFloatArrayRegion(out, 0, 11, v);
+    e->SetFloatArrayRegion(out, 0, 12, v);
 }
 FN(jstring, error)(JNIEnv* e, jclass) {
 #ifndef HEM_NO_3D

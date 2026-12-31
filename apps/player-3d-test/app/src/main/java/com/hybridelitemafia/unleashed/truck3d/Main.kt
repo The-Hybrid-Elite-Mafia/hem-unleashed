@@ -41,7 +41,7 @@ import android.widget.Toast
 /** One truck, one song, and the measured numbers. */
 class Main : Activity(), SurfaceHolder.Callback {
     private val hand = Handler(Looper.getMainLooper())
-    private val v = FloatArray(11)
+    private val v = FloatArray(12)
     private lateinit var numbers: TextView
     private lateinit var title: TextView
     private lateinit var play: Button
@@ -143,8 +143,8 @@ class Main : Activity(), SurfaceHolder.Callback {
         val wrong = Native.error()
         numbers.text = when {
             wrong.isNotEmpty() -> wrong
-            v[9] > 0 && v[6] > 0 -> getString(R.string.resting)
-            v[6] == 0f -> getString(R.string.starting)
+            v[9] > 0 && v[11] > 0 -> getString(R.string.resting)
+            v[11] == 0f -> getString(R.string.starting)
             else -> getString(R.string.measured, v[2], v[3], if (v[4] > 0) getString(R.string.chip, v[4]) else getString(R.string.no_chip), (v[6] * v[5]).toInt(), (v[7] * v[5]).toInt(), v[1].toInt(),
                 when (v[10].toInt()) { 1 -> getString(R.string.lighter); 2 -> getString(R.string.lighter_slow); 3 -> getString(R.string.lighter_heat); else -> "" })
         }

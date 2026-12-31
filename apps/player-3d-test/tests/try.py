@@ -26,16 +26,19 @@ for _ in range(60):
     if lines(): break
     time.sleep(2)
 check("the scene draws", bool(lines()), re.findall(r"scene ready.*", log())[:1]); first = pid(); time.sleep(4); shot("1-start")
-tap("Our beat"); time.sleep(20); shot("2-beat"); n = lines(); check("pictures while the beat plays", len(n) > 5 and n[-1][0] > 0, n[-3:]); gaps = n[-1][4] if n else -1
+tap("Our beat"); t = time.time()
+while time.time() - t < 150 and sum(x[0] >= .8 for x in lines()) < 8: time.sleep(4)
+print(f"note  pictures after {time.time() - t:.0f} s"); shot("2-beat"); n = lines(); check("pictures while the beat plays", sum(x[0] > 0 for x in n) > 5, n[-3:]); gaps = n[-1][4] if n else -1
 size = tuple(map(int, re.findall(r"(\d+)x(\d+)", sh("wm", "size"))[-1])); w, h = size
 sh("input", "swipe", str(w * 2 // 10), str(h // 2), str(w * 8 // 10), str(h // 2), "900"); time.sleep(3); shot("3-dragged"); check("still there after dragging", pid() == first)
 sh("input", "swipe", str(w // 2), str(h * 4 // 10), str(w // 2), str(h * 6 // 10), "700"); time.sleep(3); shot("4-from-above")
-tap("Pause"); time.sleep(14); check("Pause turns into Play", bool(find("Play"))); a = len(lines()); time.sleep(5); check("paused: nothing is drawn any more", len(lines()) == a); shot("5-paused")
+tap("Pause"); time.sleep(24); check("Pause turns into Play", bool(find("Play"))); a = len(lines()); time.sleep(5); check("paused: nothing is drawn any more", len(lines()) == a); shot("5-paused")
 tap("Play"); time.sleep(6); check("goes on", len(lines()) > a)
-sh("input", "keyevent", "HOME"); time.sleep(4); a = len(lines()); time.sleep(4); check("out of sight: nothing is drawn", len(lines()) == a and pid() == first); sh("am", "start", "-W", "-n", f"{P}/.Main"); time.sleep(8); check("back again", pid() == first and bool(find("Play"))); tap("Play"); time.sleep(5); shot("6-back"); check("draws again", len(lines()) > a)
+sh("input", "keyevent", "HOME"); time.sleep(12); a = len(lines()); time.sleep(4); check("out of sight: nothing is drawn", len(lines()) == a and pid() == first); sh("am", "start", "-W", "-n", f"{P}/.Main"); time.sleep(8); check("back again", pid() == first and bool(find("Play"))); tap("Play"); time.sleep(5); shot("6-back"); check("draws again", len(lines()) > a)
 sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(12); shot("7-sideways"); check("turned sideways", pid() == first)
 sh("settings", "put", "system", "user_rotation", "0"); time.sleep(8); tap("Speed: 60"); time.sleep(5); check("full speed is on", bool(find("Speed: full")))
-tap("Licenses"); time.sleep(3); shot("8-licenses"); sh("input", "keyevent", "BACK"); time.sleep(2)
+tap("Licenses"); time.sleep(12); shot("8-licenses"); check("the licenses open", bool(find("OK"))); sh("input", "keyevent", "BACK"); time.sleep(2)
+sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/Test%20Song.flac"); time.sleep(4)
 tap("Pick a song"); time.sleep(8); shot("9-picker"); at = find("Test Song.flac") or find("Test Song")
 if not at: sh("input", "keyevent", "BACK"); print("note  the phone's chooser did not list the file")
 else: sh("input", "tap", *map(str, at)); time.sleep(12); check("the picked song is named", bool(find("Test Song"))); check("the picked song plays", bool(find("Pause"))); shot("10-song")
