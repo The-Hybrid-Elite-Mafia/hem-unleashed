@@ -45,19 +45,19 @@ jbyteArray bytes(JNIEnv* env, const std::vector<std::uint8_t>& v) {
 
 FN(jlong, make)(JNIEnv*, jobject) { return reinterpret_cast<jlong>(new Stage); }
 FN(void, free)(JNIEnv*, jobject, jlong h) { delete &at(h); }
-// Ten numbers for each version, in the order of Mix.
+// Eleven numbers for each version, in the order of Mix.
 FN(void, show)(JNIEnv* env, jobject, jlong h, jobjectArray looks, jintArray numbers, jfloatArray mixes, jobjectArray photoLooks, jlong seed) {
     auto& s = at(h);
     s.all.clear();
     const jsize n = env->GetArrayLength(looks);
     std::vector<jint> no(static_cast<std::size_t>(n));
-    std::vector<float> m(std::size_t(n) * 10);
+    std::vector<float> m(std::size_t(n) * 11);
     env->GetIntArrayRegion(numbers, 0, n, no.data());
-    env->GetFloatArrayRegion(mixes, 0, n * 10, m.data());
+    env->GetFloatArrayRegion(mixes, 0, n * 11, m.data());
     for (jsize i = 0; i < n; ++i) {
         const auto l = static_cast<jstring>(env->GetObjectArrayElement(looks, i));
-        const float* x = &m[std::size_t(i) * 10];
-        s.all.push_back({text(env, l), no[std::size_t(i)], {x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]}});
+        const float* x = &m[std::size_t(i) * 11];
+        s.all.push_back({text(env, l), no[std::size_t(i)], {x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10]}});
         env->DeleteLocalRef(l);
     }
     s.show = std::make_unique<Show>(s.all, words(env, photoLooks), std::uint64_t(seed));
@@ -89,8 +89,8 @@ FN(void, photo)(JNIEnv* env, jobject, jlong h, jbyteArray rgba, jint width, jint
 FN(void, screen)(JNIEnv*, jobject, jlong h, jint width, jint height) { at(h).painter->screen(width, height); }
 FN(jfloat, scale)(JNIEnv*, jobject, jlong h) { return at(h).painter->scale(); }
 FN(void, setScale)(JNIEnv*, jobject, jlong h, jfloat v, jboolean itself) { at(h).painter->setScale(v), at(h).painter->setSelfScaling(itself); }
-// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. pace: 1 is normal speed. shake: 1 as each version has it.
-FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat pace, jfloat shake) {
+// wave: the newest steps from the phone's analyzer, 8 bits each, 128 is silence. Null: nothing is playing. pace: 1 is normal speed. shake and shine: 1 as each version has it.
+FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint rate, jdouble dt, jfloat pace, jfloat shake, jfloat shine) {
     auto& s = at(h);
     if (item < 0 || std::size_t(item) >= s.all.size()) return 0;
     const Heard* heard = nullptr;
@@ -102,7 +102,7 @@ FN(jfloat, draw)(JNIEnv* env, jobject, jlong h, jint item, jbyteArray wave, jint
         heard = &s.ear.step(s.wave.data(), int(s.wave.size()), rate, dt);
     } else heard = &s.ear.silence();
     Mix m = s.all[std::size_t(item)].mix;
-    m.speed *= pace, m.shake *= shake;
+    m.speed *= pace, m.shake *= shake, m.shine *= shine;
     s.hit = heard->hit;
     s.painter->draw(*heard, m, dt);
     return heard->level;

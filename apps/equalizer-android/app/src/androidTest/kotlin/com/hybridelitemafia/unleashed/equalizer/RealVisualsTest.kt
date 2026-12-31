@@ -3,6 +3,7 @@ package com.hybridelitemafia.unleashed.equalizer
 
 import android.graphics.Bitmap
 import android.media.*
+import android.opengl.*
 import android.util.Log
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -89,7 +90,7 @@ class RealVisualsTest {
     @Test fun everyLook() {
         val from = InstrumentationRegistry.getArguments().getString("from")?.toInt() ?: 0; val to = InstrumentationRegistry.getArguments().getString("to")?.toInt() ?: 99
         val looks = Visuals.looks(app)
-        assertEquals(41, looks.size); assertEquals(370, Visuals.versions(app).size)
+        assertEquals(45, looks.size); assertEquals(394, Visuals.versions(app).size)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
         key("Full screen")
         thump()
@@ -134,7 +135,7 @@ class RealVisualsTest {
         fun live(percent: Int) { assertEquals(percent, s.visualsShake); until("$percent percent gets to the picture", 60) { stage.shaking == percent / 100f } }
         assertEquals("starts at", 100, s.visualsShake)
         word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }; runs("in the window"); live(100)
-        key("Shake"); rule.waitForIdle(); set(1f); live(300); key("Shake"); rule.waitForIdle(); rule.onNodeWithContentDescription("Like this one").assertExists()
+        key("Shake and shine"); rule.waitForIdle(); set(1f); live(300); key("Shake and shine"); rule.waitForIdle(); rule.onNodeWithContentDescription("Like this one").assertExists()
         key("Full screen"); rule.waitForIdle(); runs("full screen"); live(300)
         rule.onNodeWithText("300%").assertExists(); set(0f); live(0); set(.5f); live(150)
         key("Leave full screen"); rule.waitForIdle()
@@ -146,6 +147,51 @@ class RealVisualsTest {
         assertEquals(1, Visuals.known(app, s.liked)); assertEquals(0, Visuals.known(app, s.kicked))
         rule.runOnUiThread { Store.change { it.copy(liked = setOf("neon-city-4"), kicked = emptySet(), visualsOnlyLiked = true) }; app.screens.sub = null; app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Eq }; rule.waitForIdle()
         val was = stage.playing; key("Next visual"); until("the show goes on", 120) { stage.playing !== was }; runs("after it")
+    }
+
+    /** The 3D shine slider: live in all three places, remembered, and dim where a visual has no shine. */
+    @Test fun shineSlider() {
+        val set = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)
+        fun slider() = rule.onAllNodesWithContentDescription("3D shine").filterToOne(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo))
+        fun set(v: Float) { slider().assert(set).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(v) }; rule.waitForIdle() }
+        fun live(percent: Int) { assertEquals(percent, s.visualsShine); until("$percent percent gets to the picture", 60) { stage.shining == percent / 100f } }
+        fun go(id: String) { val v = Visuals.versions(app).first { it.id == id }; rule.runOnUiThread { stage.play(v) }; until("$id starts", 120) { stage.playing === v }; rule.waitForIdle() }
+        val all = Visuals.versions(app)
+        assertEquals("looks with the shine", 33, Visuals.looks(app).count { it.shiny }); assertFalse("his own truck stays plain", all.first { it.id == Version.OWN }.shines)
+        assertEquals("starts at", 100, s.visualsShine)
+        word("Visuals"); until("the first one starts", 120) { app.stage?.playing != null }
+        go("wax-1"); live(100); key("Shake and shine"); rule.waitForIdle(); set(.5f); live(50)
+        for (id in listOf("rig-3d-1", Version.OWN)) { go(id); slider().assert(!set); slider().assertIsNotEnabled() }
+        go("wax-1"); slider().assert(set)
+        key("Visuals"); rule.waitForIdle(); assertTrue(app.screens.full); set(0f); live(0); rule.onNodeWithText("0%").assertExists(); key("Leave full screen"); rule.waitForIdle()
+        rule.runOnUiThread { app.screens.tab = com.hybridelitemafia.unleashed.equalizer.ui.Tab.Menu; app.screens.sub = com.hybridelitemafia.unleashed.equalizer.ui.Sub.Visuals }; rule.waitForIdle()
+        set(.8f); assertEquals(80, s.visualsShine); assertEquals("the other slider stays", 100, s.visualsShake)
+        val b = Store.text(); rule.runOnUiThread { Store.change { Saved() }; assertTrue(Store.restore(b)) }; assertEquals(80, s.visualsShine)
+    }
+
+    /** Drawn by this phone's graphics without a screen: the shine changes a picture that has it, and nothing on the ones that do not. */
+    @Test fun shineInThePicture() {
+        val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val n = IntArray(1); val got = arrayOfNulls<EGLConfig>(1)
+        EGL14.eglInitialize(d, IntArray(1), 0, IntArray(1), 0)
+        EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, 0x40, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE), 0, got, 0, 1, n, 0)
+        val c = EGL14.eglCreateContext(d, got[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+        val w = EGL14.eglCreatePbufferSurface(d, got[0], intArrayOf(EGL14.EGL_WIDTH, 160, EGL14.EGL_HEIGHT, 160, EGL14.EGL_NONE), 0)
+        assertTrue(EGL14.eglMakeCurrent(d, w, w, c))
+        val all = Visuals.versions(app)
+        fun draw(v: Version, shine: Float): ByteArray {
+            val h = Visuals.make()
+            Visuals.show(h, all.map { it.look.id }.toTypedArray(), IntArray(all.size) { all[it].number }, FloatArray(all.size * 11) { all[it / 11].mix[it % 11] }, emptyArray(), 1)
+            Visuals.painter(h, true); Visuals.screen(h, 160, 160); Visuals.setScale(h, 1f, false)
+            Visuals.warm(h, v.look.id, Visuals.shader(app, v.look.id)); assertEquals("", Visuals.use(h, v.look.id))
+            repeat(4) { Visuals.draw(h, v.index, null, 48000, 1 / 60.0, 1f, 1f, shine) }
+            val b = java.nio.ByteBuffer.allocateDirect(160 * 160 * 4); GLES30.glReadPixels(0, 0, 160, 160, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, b)
+            Visuals.painter(h, false); Visuals.free(h); return ByteArray(b.capacity()).also { b.get(it) }
+        }
+        try { for ((id, has) in listOf("wax-1" to true, "disco-ball-1" to true, "rig-3d-1" to false, Version.OWN to false)) {
+            val v = all.first { it.id == id }; val a = draw(v, 0f); val b = draw(v, 1f)
+            val much = a.indices.sumOf { abs((a[it].toInt() and 255) - (b[it].toInt() and 255)) } / (a.size * 255.0)
+            Log.i("HEM", "visuals test: the shine changes $id by $much"); if (has) assertTrue("$id $much", much > .002) else assertEquals(id, 0.0, much, 0.0)
+        } } finally { EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT); EGL14.eglDestroySurface(d, w); EGL14.eglDestroyContext(d, c) }
     }
 
     @Test fun hearsTheMusic() {

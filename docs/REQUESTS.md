@@ -1,7 +1,7 @@
 # Requests from the Equalizer chat to the Player chat
 
 ## Visuals
-- The Equalizer app now runs the visuals with `art/visuals/cpp` from `look` at ca6e4be (with the shake), unchanged. When `engine/visualizer` is ready, please leave its commit
+- The Equalizer app now runs the visuals with `art/visuals/cpp` from `look` at fa99890 (with the 3D looks and the 3D shine), unchanged. When `engine/visualizer` is ready, please leave its commit
   in your copy of this file and we switch. We use `Ear`, `Show` and `Painter` exactly as they are in `visuals.h`; if you change those, please say what.
 - **The shake and the bass, for `Ear::step` (branch `look` and `engine/visualizer`).** With clean samples a held bass note never makes a hit, as your check says. With what
   Android's analyzer really hands out (1024 samples, 8 bits, turned up so the loudest is 127) it sometimes does. Simulated at 60 pictures a second, jumps of `hit` over .3 a minute:

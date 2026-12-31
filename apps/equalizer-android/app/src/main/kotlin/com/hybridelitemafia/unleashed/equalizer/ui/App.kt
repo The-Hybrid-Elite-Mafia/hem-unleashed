@@ -65,6 +65,7 @@ class Screens(val host: MainActivity) : EqActions {
     fun letHear() = menu("Let the visuals hear the music?", "Android calls this the microphone. We only use it to see the music, never to record or listen to you.",
         Choice("Yes, move with the music") { host.askToHear() }, Choice("Not now", "They still run, just not with the music") { })
     fun shake(percent: Int) = Store.change { it.copy(visualsShake = percent) }
+    fun shine(percent: Int) = Store.change { it.copy(visualsShine = percent) }
     fun like() { val v = host.stage?.playing ?: return; Store.change { if (v.id in it.liked) it.copy(liked = it.liked - v.id) else it.copy(liked = it.liked + v.id, kicked = it.kicked - v.id) }; Store.flush() }
     fun nope() { val v = host.stage?.playing ?: return; Store.change { it.copy(kicked = it.kicked + v.id, liked = it.liked - v.id) }; Store.flush() }
     fun play(v: Version) { stage().play(v); sub = null; tab = Tab.Eq; page = EqPage.Eq; openVisuals(); if (!host.bars.allowed && !x.visualsAsked) { Store.change { it.copy(visualsAsked = true) }; letHear() } }
@@ -246,7 +247,7 @@ fun App(host: MainActivity) {
         everything = s.everything, canPick = n.permission, apps = apps, presets = presets, volume = n.volume, volumeMost = n.volumeMost, eqShown = s.eqShown, toneShown = s.toneShown, quote = if (s.quote) quote else "")
 
     BackHandler(!x.full && (x.sub != null || x.tab != Tab.Eq)) { if (x.sub != null) x.sub = x.sub?.up else x.tab = Tab.Eq }
-    val show = host.stage?.takeIf { x.visuals }?.let { st -> Show(st, s.liked, host.bars.allowed, x::full, x::like, x::nope, x::letHear, { Store.change { it.copy(kicked = emptySet()) } }, s.visualsShake, x::shake) }
+    val show = host.stage?.takeIf { x.visuals }?.let { st -> Show(st, s.liked, host.bars.allowed, x::full, x::like, x::nope, x::letHear, { Store.change { it.copy(kicked = emptySet()) } }, s.visualsShake, x::shake, s.visualsShine, x::shine) }
     ArmorFrame(over = {
         // Over the frame too: all of the phone.
         if (show != null && x.full) VisualsFull(show, x.over != null) { x.full(false) }
@@ -389,7 +390,8 @@ private fun SubPage(at: Sub, x: Screens, phones: Int) {
         }
         Sub.Visuals -> LazyColumn(list) {
             val stage = x.stage()
-            item { ShakeSlide(s.visualsShake, x::shake, LocalSkin.current.text, Modifier.fillMaxWidth().ruled().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp), tall = true, size = 16) }
+            item { ShakeSlide(s.visualsShake, x::shake, LocalSkin.current.text, tall = true) }
+            item { ShineSlide(s.visualsShine, x::shine, LocalSkin.current.text, tall = true) }
             item { Flip("Play only my likes", if (com.hybridelitemafia.unleashed.equalizer.Visuals.known(x.host, s.liked) == 0) "You have no likes yet, so everything plays" else "Off: everything you did not kick out", s.visualsOnlyLiked) { v -> set { it.copy(visualsOnlyLiked = v) } } }
             item { Choose(x, "Open them", "", s.visualsFull, listOf(Triple(false, "In the window", "Where the curve is"), Triple(true, "Full screen", "The whole phone"))) { v -> set { it.copy(visualsFull = v) } } }
             item { Choose(x, "A new one every", "", s.visualsSeconds, listOf(5, 10, 20, 30).map { Triple(it, "$it seconds", "") } + Triple(0, "Stay on this one", "Until you press Next")) { v -> set { it.copy(visualsSeconds = v) } } }

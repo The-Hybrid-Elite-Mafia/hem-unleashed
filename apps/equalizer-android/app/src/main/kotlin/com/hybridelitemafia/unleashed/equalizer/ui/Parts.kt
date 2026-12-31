@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -258,17 +260,18 @@ fun Fader(name: String, shown: String, value: Float, range: Float, step: Float, 
     }
 }
 
-/** A sideways slider. from is where the colored part starts (0 to 1). */
+/** A sideways slider. from is where the colored part starts (0 to 1). live = false: dim, and it does not move. */
 @Composable
-fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, from: Float = 0f, tint: Color = DarkSkin.warm) {
+fun Slide(label: String, value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, from: Float = 0f, tint: Color = DarkSkin.warm, live: Boolean = true) {
     val a = LocalArmor.current; val unit = LocalUnit.current
     val change by rememberUpdatedState(onChange)
     Canvas(
         modifier.height(48.dp).semantics(mergeDescendants = true) { // a control of its own, also inside something that can be tapped
             contentDescription = label
             progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f)
-            setProgress { change(it.coerceIn(0f, 1f)); true }
-        }.pointerInput(Unit) {
+            if (live) setProgress { change(it.coerceIn(0f, 1f)); true } else disabled()
+        }.graphicsLayer { alpha = if (live) 1f else .35f }.pointerInput(live) {
+            if (!live) return@pointerInput
             awaitEachGesture {
                 val d = awaitFirstDown()
                 val pad = 85 * unit

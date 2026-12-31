@@ -39,6 +39,8 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     /** For tests: how hard drums, guitar and voice hit, 0 to 1, and how much of it goes into the picture. */
     @Volatile var hit = 0f; private set
     @Volatile var shaking = 1f; private set
+    /** For tests: how much of the 3D shine goes into the picture. */
+    @Volatile var shining = 1f; private set
     /** The phone may give out what it plays. */
     @Volatile var mayHear = false
 
@@ -60,7 +62,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     private var byId: Map<String, Version> = emptyMap()
     private var liked = emptySet<String>(); private var out = emptySet<String>(); private var onlyLiked = false
     private var seconds = 10
-    private var shake = 1f                   // the slider
+    private var shake = 1f; private var shine = 1f  // the sliders
     private var now: Version? = null
     private var asked: Version? = null       // picked by hand
     private var hurry = false                // Next or Nope: as soon as it can
@@ -89,7 +91,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
             h = Visuals.make()
             all = Visuals.versions(app)
             byId = all.associateBy { it.id }
-            liked = saved.liked; out = saved.kicked; onlyLiked = saved.visualsOnlyLiked; seconds = saved.visualsSeconds; shake = saved.visualsShake / 100f
+            liked = saved.liked; out = saved.kicked; onlyLiked = saved.visualsOnlyLiked; seconds = saved.visualsSeconds; shake = saved.visualsShake / 100f; shine = saved.visualsShine / 100f
             memory.getStringSet("tooSlow", emptySet())!!.forEach { broken[it] = SLOW }
             deal(); tellLeft()
         }
@@ -109,7 +111,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     fun next() { work.post { asked = null; hurry = true } }
     fun play(v: Version) { work.post { asked = v } }
     private fun settings(s: Saved) { work.post {
-        seconds = s.visualsSeconds; shake = s.visualsShake / 100f
+        seconds = s.visualsSeconds; shake = s.visualsShake / 100f; shine = s.visualsShine / 100f
         if (s.visualsOnlyLiked != onlyLiked) { onlyLiked = s.visualsOnlyLiked; Visuals.onlyLiked(h, onlyLiked) }
         if (s.liked == liked && s.kicked == out) return@post
         // One vote more goes in as a vote, so the round that is under way goes on.
@@ -128,7 +130,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
     // ---- the drawing thread
     private fun deal() {
         // The numbers stay the same, so a version is always known by its place in the full list.
-        Visuals.show(h, all.map { it.look.id }.toTypedArray(), IntArray(all.size) { all[it].number }, FloatArray(all.size * 10) { all[it / 10].mix[it % 10] }, arrayOf("photo-star", "photo-storm"), SystemClock.elapsedRealtimeNanos())
+        Visuals.show(h, all.map { it.look.id }.toTypedArray(), IntArray(all.size) { all[it].number }, FloatArray(all.size * 11) { all[it / 11].mix[it % 11] }, arrayOf("photo-star", "photo-storm"), SystemClock.elapsedRealtimeNanos())
         leftOut = all.filter { it.look.id in broken }.map { it.id }.toSet()
         Visuals.votes(h, liked.toTypedArray(), (out + leftOut).toTypedArray())
         Visuals.havePhoto(h, photoOn)
@@ -196,8 +198,8 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
         change(dt)
         val v = now ?: return
         listen(t)
-        shaking = if (still) shake / 4 else shake
-        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, if (still) 1 / 3f else 1f, shaking)
+        shaking = if (still) shake / 4 else shake; shining = shine
+        hears = Visuals.draw(h, v.index, if (ear != null) wave else null, ear?.samplingRate?.div(1000) ?: 48000, dt, if (still) 1 / 3f else 1f, shaking, shining)
         hit = Visuals.hit(h)
         val g = gl ?: return
         if (!g.show(window)) return if (g.contextLost()) lost() else shut()
@@ -246,7 +248,7 @@ class Stage(private val app: Context) : Choreographer.FrameCallback {
         GLES30.glGenFramebuffers(1, b, 0); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, b[0])
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, x[0], 0)
         Visuals.setScale(h, .16f, false)
-        repeat(7) { Visuals.draw(h, v.index, null, 48000, .1, 0f, 0f) }
+        repeat(7) { Visuals.draw(h, v.index, null, 48000, .1, 0f, 0f, 0f) }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glDeleteFramebuffers(1, b, 0); GLES30.glDeleteTextures(1, x, 0)
     }

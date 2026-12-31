@@ -5,11 +5,13 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One of the 41 looks. start: the part of full size it begins at. */
-class LookInfo(val id: String, val name: String, val start: Float)
+/** One of the looks. start: the part of full size it begins at. shiny: it has the 3D shine. */
+class LookInfo(val id: String, val name: String, val start: Float, val shiny: Boolean)
 /** One version of a look. */
 class Version(val index: Int, val look: LookInfo, val number: Int, val mix: FloatArray) {
     val id = "${look.id}-$number"
+    /** The 3D shine slider does something here. */
+    val shines = look.shiny && mix[10] > 0
     val name = if (id == OWN) "My Big Rig 1" else if (number == 1) look.name else "${look.name} $number"
     companion object { const val OWN = "big-rig-7" /* the truck the owner saved himself */ }
 }
@@ -36,7 +38,7 @@ object Visuals {
     external fun screen(h: Long, width: Int, height: Int)
     external fun scale(h: Long): Float
     external fun setScale(h: Long, v: Float, itself: Boolean)
-    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, pace: Float, shake: Float): Float
+    external fun draw(h: Long, item: Int, wave: ByteArray?, rate: Int, dt: Double, pace: Float, shake: Float, shine: Float): Float
     external fun hit(h: Long): Float
     external fun build(look: String, shader: String, why: Array<String?>): ByteArray?
 
@@ -50,9 +52,9 @@ object Visuals {
 
     private fun load(c: Context): Pair<List<LookInfo>, List<Version>> {
         fun text(f: String) = c.assets.open("visuals/$f").use { String(it.readBytes()) }
-        val looks = JSONArray(text("looks.json")).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { LookInfo(it.getString("id"), it.getString("name"), it.getDouble("start").toFloat()) }
+        val looks = JSONArray(text("looks.json")).let { a -> List(a.length()) { a.getJSONObject(it) } }.map { LookInfo(it.getString("id"), it.getString("name"), it.getDouble("start").toFloat(), "H_shine" in text("looks/${it.getString("id")}.frag")) }
         val by = looks.associateBy { it.id }
         val show = JSONObject(text("show.json")).getJSONArray("show")
-        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(10) { n -> if (n == 9) r.optDouble(11, 1.0).toFloat() /* the shake, left out when it is 1 */ else r.getDouble(2 + n).toFloat() }) } }
+        return looks to List(show.length()) { i -> show.getJSONArray(i).let { r -> Version(i, by.getValue(r.getString(0)), r.getInt(1), FloatArray(11) { n -> if (n >= 9) r.optDouble(2 + n, 1.0).toFloat() /* shake and shine, left out when they are 1 */ else r.getDouble(2 + n).toFloat() }) } }
     }
 }
