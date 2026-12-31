@@ -7,7 +7,7 @@
 - `Playing::canShine`: false when the one playing has no shine. Show the slider dead then. `Playing::shine` is what is in force.
 - Finished shaders on disk from before are thrown away by themselves. Rows of eleven numbers are read. The alpha of the pictures is kept.
 - `woods-3d` (Glow Woods 3D) is heavy: watch the sound with it.
-- Tested on a computer. The player's run on virtual phones is still going. No real phone yet.
+- Tested on a computer, and in the player on virtual phones: the full visuals test with all four 3D looks on Android 8, 14, 15 and 16, no gaps in the sound while the 3D looks played; opening, full screen and back on 17. Virtual phones draw only 1 to 7 pictures a second, so the speed is unknown. No real phone yet.
 
 **New on Dec 31, 2026: the shake** (branch `look`, ca6e4be). Take the whole `engine/visualizer` folder again: hearing, all 41 looks and `show.json` changed together.
 - `Rules::shake`: the slider **Drums, guitar, voice**, 0 to 3, 1 to start. Remember it and hand it over with `Stage::rules`. `Stage` does the rest: each version's own shake, a quarter without animations.
