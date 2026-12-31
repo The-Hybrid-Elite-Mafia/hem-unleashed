@@ -9,7 +9,7 @@ uniform float u_mid;
 uniform float u_treble;
 uniform float u_level;
 uniform float u_beat;
-uniform float u_hit;
+uniform vec4 u_move;
 uniform sampler2D u_audio;
 uniform float K_HUE;
 uniform float K_SPREAD;
@@ -22,12 +22,15 @@ uniform float K_SPEED;
 uniform float K_PUNCH;
 uniform float K_SHAKE;
 uniform float K_SHINE;
-float H_t,H_b,H_m,H_h,H_l,H_k,H_v;vec4 H_at,H_out;
+float H_t,H_b,H_m,H_h,H_l,H_k;vec4 H_at,H_out;
 vec2 H_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
 float H_m2(){return min(u_resolution.x,u_resolution.y);}
 vec2 H_fold(vec2 p){if(K_MIRROR<.5)return p;float g=6.2831853/floor(K_MIRROR+.5),r=length(p),a=atan(p.y,p.x+1e-6)+1.5707963;a=abs(mod(a,g)-.5*g)-1.5707963+.5*g;return r*vec2(cos(a),sin(a));}
-// a snare, a guitar or a voice coming in makes the whole picture ring like a struck string, then settle
-vec2 H_ring(vec2 p){float r=length(p);return H_v*(.055*vec2(sin(H_t*57.),cos(H_t*69.))+p*(-.080+.050*sin(r*11.-H_t*50.))+.065*sin(H_t*41.)*vec2(-p.y,p.x));}
+// the groove: bass pulses it, voices swirl it, drums and guitar push the spin. Never side to side
+float H_A,H_S,H_Z;
+void H_groove(){float g=min(K_SHAKE,2.);H_A=0.;H_S=g*0.*u_move.y;H_Z=max(1.-g*(.045*u_move.z),.5);}
+vec2 H_mv(vec2 p){return H_rot(p,H_A+H_S*exp(-length(p)*.9))*H_Z;}
+vec2 H_vm(vec2 p){p/=H_Z;return H_rot(p,-H_A-H_S*exp(-length(p)*.9));}
 vec2 H_in(vec2 p){p=H_rot(p,K_SPIN*H_t)*K_ZOOM;return H_rot(p,K_TWIST*exp(-length(p)*.9));}
 vec2 H_un(vec2 p){p=H_rot(p,-K_TWIST*exp(-length(p)*.9));return H_rot(p/K_ZOOM,-K_SPIN*H_t);}
 vec3 H_hue(vec3 c,float s){float v=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b)),d=v-n;if(d<.002)return c;
@@ -68,6 +71,7 @@ vec3 space(vec3 d,vec3 ro){
  // small moon
  {vec3 M=normalize(vec3(-.52,.52,1.))*3.;float mb=dot(M,d),mq=mb*mb-9.+.018;if(mq>0.){vec3 n=(d*(mb-sqrt(mq))-M)/.134;float cr=n2(n.xy*5.+3.)*.6+n2(n.xy*13.)*.4;c=mix(vec3(.75,.72,.70),cC,.35)*(.25+.9*cr)*(max(dot(n,PL),0.)*1.1+.015);}}
  return c;}
+// drone
 void H_look(){
  vec2 uv=(H_at.xy-.5*u_resolution)*2./min(u_resolution.x,u_resolution.y);
  tm=H_t;cA=hue(tm*.011+.04);cB=hue(tm*.011+.64);cC=hue(tm*.011+.84);SL=normalize(vec3(-.62,.40,.46));PL=normalize(vec3(-.72,.42,-.42));GP=vec3(.30+.10*sin(tm*.05),1.02,2.25);
@@ -93,9 +97,9 @@ void H_look(){
 }
 
 void main(){
- H_t=u_time*K_SPEED;H_b=clamp(.5+(u_bass-.5)*K_PUNCH,0.,1.);H_v=min(u_hit*K_SHAKE,3.);H_m=min(u_mid+.25*H_v,1.);H_h=u_treble;H_l=u_level;H_k=clamp(u_beat*K_PUNCH,0.,1.5);
+ H_t=u_time*K_SPEED;H_b=clamp(.5+(u_bass-.5)*K_PUNCH,0.,1.);H_groove();H_m=min(u_mid+.15*min(K_SHAKE,2.)*u_move.w,1.);H_h=u_treble;H_l=u_level;H_k=clamp(u_beat*K_PUNCH,0.,1.5);
  vec2 s=(gl_FragCoord.xy-.5*u_resolution)*2./H_m2();
- vec2 p=H_in(H_fold(s+H_ring(s)));
+ vec2 p=H_in(H_fold(H_mv(s)));
  H_at=vec4(p*H_m2()*.5+.5*u_resolution,0.,1.);
  H_look();
  vec3 c=H_hue(clamp(H_out.rgb,0.,1.),H_turn(s));

@@ -27,7 +27,7 @@ struct Look {
 struct Rules {
     double seconds = 10;  // 0 = stay on this one
     bool onlyLiked = false, calm = false, hot = false;
-    float shake = 1;  // 0 to 3: how hard drums, guitar and voice hit, on top of what each version has
+    float shake = 1;  // 0 to 2: the groove (bass pulses, voices swirl, drums and guitar push the spin), on top of what each version has
     float shine = 1;  // 0 to 1: the 3D shine, on top of what each version has
 };
 struct Playing {

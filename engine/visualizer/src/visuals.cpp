@@ -30,20 +30,39 @@ void Ear::reset() {
     std::ranges::fill(smooth_, 0);
     last_ = 0, average_ = .01, since_ = 1;
     slow_.fill(-120), usual_ = 1, loudest_ = -60;
-    silence();
+    bass_ = voice_ = push_ = {}, usualMid_ = 0;  // turn_ and way_ stay, or a new song would make the picture jump
+    silence(0);
 }
 
-const Heard& Ear::silence() {
+void Ear::Hand::go(double to, double up, double down, double ms) {
+    first += (1 - std::exp(-ms / (to > first ? up : down))) * (to - first);
+    second += (1 - std::exp(-ms / up)) * (first - second);
+}
+
+// Bass pulses, voices swirl, drums and guitar push the spin and the clock. Everything leans in fast and lets go slowly.
+const Heard& Ear::glide(bool live, double dt) {
+    const double s = std::clamp(dt, 0., .1), ms = 1000 * s;
+    bass_.go(out_.beat, 35, 150, ms), push_.go(out_.hit, 40, 260, ms);
+    voice_.go(live ? std::clamp(.35 + 5 * (out_.mid - usualMid_), 0., 1.) * std::min(1., 4. * out_.level) : 0., 110, 420, ms);
+    usualMid_ += (1 - std::exp(-ms / 3000)) * (out_.mid - usualMid_);
+    turn_ += s * (.05 + (live ? .10 : 0) + 1.1 * push_.value()), way_ += s * (.45 + .9 * voice_.value());
+    const double pulse = std::min(1., 1.5 * bass_.value());
+    out_.move = {float(turn_), float(voice_.value() * std::sin(way_)), float(pulse), float(voice_.value())};
+    out_.rush = float(0.85 * push_.value() + .35 * pulse - (live ? .2 : 0));
+    return out_;
+}
+
+const Heard& Ear::silence(double dt) {
     std::fill_n(out_.picture.begin(), 512, std::uint8_t(0));
     std::fill_n(out_.picture.begin() + 512, 512, std::uint8_t(128));
     out_.bass = out_.mid = out_.treble = out_.level = out_.beat = out_.hit = 0;
-    return out_;
+    return glide(false, dt);
 }
 
 const Heard& Ear::step(const float* mono, int count, double rate, double dt) {
     constexpr int n = kWindow;
     const int have = std::clamp(count, 0, n);
-    if (have < 16 || rate < 8000) return silence();
+    if (have < 16 || rate < 8000) return silence(dt);
     mono += count - have;
     const double steps = std::clamp(dt, .001, .1) * 60;  // the rules below are written for 60 steps a second
     std::ranges::fill(re_, 0);
@@ -118,7 +137,7 @@ const Heard& Ear::step(const float* mono, int count, double rate, double dt) {
     average_ += (1 - std::pow(.97, steps)) * (rise - average_);
     out_.bass = float(bass), out_.mid = float(part(190, 3000)), out_.treble = float(part(3000, 15000));
     out_.level = float(std::min(1., 3 * std::sqrt(energy / 512)));
-    return out_;
+    return glide(true, dt);
 }
 
 // ---------- the show ----------
@@ -426,7 +445,7 @@ void Painter::draw(const Heard& h, const Mix& m, double dt) {
     }
     sizes();
     if (calm_) fade_ = 0;
-    time_ += std::clamp(dt, 0., .1) * m.speed * (calm_ ? 1 / 3. : 1);  // speed is already in the time, so K_SPEED stays 1
+    time_ += std::clamp(dt, 0., .1) * m.speed * std::max(.3f, 1 + std::min(m.shake, 2.f) * h.rush) * (calm_ ? 1 / 3. : 1);  // speed is already in the time, so K_SPEED stays 1
     glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glDisable(GL_SCISSOR_TEST), glDisable(GL_CULL_FACE), glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(array_);
@@ -441,7 +460,8 @@ void Painter::draw(const Heard& h, const Mix& m, double dt) {
     const auto at = [&](const char* n) { const auto u = p.at.find(n); return u == p.at.end() ? -1 : u->second; };
     const auto one = [&](const char* n, float v) { glUniform1f(at(n), v); };  // -1 is ignored
     glUniform2f(at("u_resolution"), float(width_), float(height_));
-    one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat), one("u_hit", h.hit);
+    one("u_time", float(time_)), one("u_bass", h.bass), one("u_mid", h.mid), one("u_treble", h.treble), one("u_level", h.level), one("u_beat", h.beat);
+    glUniform4f(at("u_move"), h.move[0], h.move[1], h.move[2], h.move[3]);
     glUniform1i(at("u_audio"), 0), glUniform1i(at("u_previous"), 1), glUniform1i(at("u_image"), 2);
     one("K_HUE", m.hue), one("K_SPREAD", m.spread), one("K_DRIFT", m.drift), one("K_MIRROR", m.mirror), one("K_TWIST", m.twist);
     one("K_SPIN", m.spin), one("K_ZOOM", m.zoom), one("K_SPEED", 1), one("K_PUNCH", m.punch), one("K_SHAKE", m.shake), one("K_SHINE", m.shine);

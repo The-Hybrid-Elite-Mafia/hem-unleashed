@@ -121,6 +121,27 @@ int main(int argc, char** argv) {
             std::printf("%.0f Hz, %d samples: hits in 5 s: bass alone %d, snare %d, guitar %d\n", rate, count, b, s, g);
             check(b == 0, "the bass alone shakes it"), check(s >= 9 && s <= 11, "snares are missed or doubled"), check(g >= 9 && g <= 11, "guitar notes are missed or doubled");
         }
+        // the groove never jerks: the spin only goes one way, nothing jumps between two pictures, and each sound does its own job
+        const auto kick = [](double t) { const double k = std::fmod(t, .5); return .8 * std::sin(2 * M_PI * 60 * t) * std::exp(-k * 14); };
+        const auto feel = [&](auto&& what, const char* name, double rate, int count) {
+            Ear e;
+            std::vector<float> x(size_t(count), 0.f);
+            std::array<float, 4> was{}, most{};
+            float jump = 0;
+            for (int f = 0; f < 480; ++f) {
+                const bool pause = f >= 400;  // the music stops: it must settle, not snap
+                for (int i = 0; i < count; ++i) x[size_t(i)] = float(what(3 + f / 60. - (count - 1 - i) / rate));
+                const auto& h = pause ? e.silence() : e.step(x.data(), count, rate, 1 / 60.);
+                check(h.move[0] >= was[0], "the spin went backwards");
+                if (f > 60) for (size_t k = 0; k < 4; ++k) jump = std::max(jump, std::abs(h.move[k] - was[k])), most[k] = std::max(most[k], k ? std::abs(h.move[k]) : 60 * (h.move[k] - was[k]));
+                was = h.move;
+            }
+            std::printf("%s: fastest spin %.2f a second, swirl %.2f, pulse %.2f, voice %.2f, biggest step %.3f\n", name, most[0], most[1], most[2], most[3], jump);
+            check(jump < .25f, std::string(name) + " makes it jump");
+            return most;
+        };
+        const auto b = feel(kick, "bass drum", 48000, 2048), n = feel(snare, "snare", 48000, 2048), g = feel(guitar, "guitar", 48000, 1024);
+        check(b[2] > .6f, "bass does not pulse"), check(n[0] > .4f && g[0] > .4f, "drums and guitar do not push the spin"), check(g[1] > .1f, "a held note does not swirl");
         Ear ear;
         std::vector<float> junk(2048, NAN);
         check(std::isfinite(ear.step(junk.data(), 2048, 48000, 1 / 60.).bass), "broken samples got through");
@@ -184,7 +205,7 @@ int main(int argc, char** argv) {
             check(q.restore(l, kept) && q.use(l).empty(), l + " does not come back from disk");
         }
     }
-    // the shake: a hit moves the picture, a mix without shake does not
+    // the groove: it moves the picture, a mix without it does not
     for (const char* l : {"big-rig", "silk-riot"}) {
         const auto one = [&](float hit, float shake) {
             Painter p;
@@ -193,15 +214,15 @@ int main(int argc, char** argv) {
             Heard e = heard[3];
             Mix m;
             m.shake = shake;
-            for (int f = 0; f < 12; ++f) e.hit = f > 8 ? hit : 0, glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(e, m, 1 / 60.);
+            for (int f = 0; f < 12; ++f) e.move = {hit * .6f, hit * .5f, hit * .8f, hit * .7f}, e.rush = hit * .5f, glBindFramebuffer(GL_FRAMEBUFFER, view), p.draw(e, m, 1 / 60.);
             grab();
             return px;
         };
         const auto still = one(0, 1), hit = one(1, 1), off = one(1, 0);
         double d = 0;
         for (size_t i = 0; i < still.size(); ++i) d += std::abs(still[i] - hit[i]);
-        std::printf("%s: a hit changes the picture by %.3f\n", l, d / (w * h * 3. * 255));
-        check(d / (w * h * 3. * 255) > .01, std::string(l) + " does not shake"), check(still == off, std::string(l) + " shakes with the shake off");
+        std::printf("%s: the groove changes the picture by %.3f\n", l, d / (w * h * 3. * 255));
+        check(d / (w * h * 3. * 255) > .01, std::string(l) + " does not move with the groove"), check(still == off, std::string(l) + " moves with the groove off");
     }
     // the 3D shine: it shows on the looks that have it, and does nothing on the ones that do not
     int shiny = 0;

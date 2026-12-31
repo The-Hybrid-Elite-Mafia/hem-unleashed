@@ -6,9 +6,9 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 ## What is here
 | | |
 |---|---|
-| `looks/*.frag` | 45 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
+| `looks/*.frag` | 51 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 394 versions: a look, a number and nine settings, then a tenth (`shake`) and an eleventh (`shine`) on the ones where they are not 1 |
+| `show.json` | 430 versions: a look, a number and nine settings, then a tenth (`shake`) and an eleventh (`shine`) on the ones where they are not 1 |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -26,7 +26,7 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 - Shuffled: nothing comes round again until the rest had a turn, and never the same look twice in a row. `Show` does this.
 - Under the picture, in the armor look: **Nope** (thumb down), **Next**, **Like** (thumb up). In full screen they lie over the picture, hide after 3 seconds, and the first tap only brings them back.
 - **Not rated: stays in. Like: saved, stays in. Nope: out for good, and the next one starts right away.**
-- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 45 looks to start any of them.
+- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 51 looks to start any of them.
 - The name of what is playing shows small ("Glow Woods 4"). The first version of a look shows just the name.
 - Likes and nopes are saved by `Item::id()` right away, survive updates, and go in the backup. If both apps are installed, sharing them would be nice, but say so if it is hard.
 - The picture used by Photo Star, Photo Storm and Photo Tunnel: a photo the owner picks, else the cover of the song playing. The two `photo-` looks only play when there is one. `planet-tunnel` always may; with no picture at all give it the crown from the app's own badge.
@@ -60,13 +60,30 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 ## His own truck
 `big-rig-7` is the one the owner saved himself: the red truck, all nine settings plain. It is his second favorite. Show it as "My Big Rig 1", and let it start out already liked.
 
-## The shake (Dec 31, 2026)
-The owner wanted drums, guitar and voice to hit better, "like a vibration", not the bass, and a day later "make that thing shake". It is meant to be big: the truck leans and bends on a snare. If you took this folder before that date, take these again:
-- `cpp/visuals.h` and `.cpp`: `Heard::hit` (new, worked out in `Ear::step`), `Mix::shake` (new, the tenth number, 1 when show.json leaves it out), and two more lines in `Painter::draw` for `u_hit` and `K_SHAKE`. Nothing else changed.
-- all of `looks/*.frag`: the shake itself is in there. Finished shaders kept on disk have to be thrown away once.
-- `show.json`: 59 versions have their own calmer shake, and some of them less kick or speed, because they flickered too much. `neon-city-4` is gone; if somebody liked it, skip it quietly.
+## Rain, guitar and butterflies in real 3D (Dec 31, 2026, late)
+Newest part. Take again: `looks/*.frag`, `looks.json`, `show.json`, `thumbs`. The code in `cpp` did not change, only two numbers in `cpp/check.cpp`.
+- New: `rain-3d` (Rain Street 3D), `guitar-3d` (Guitar 3D), `garden-3d` (Butterfly Garden 3D), six versions each. 51 looks, 430 versions. All three have a ground, so they follow the drone rule.
+- No version of `rainbow-coil` or `backdraft` uses mirrors any more: the mirror made them look flat. Five of them are calmer too (flash limit).
+- `garden-3d` is heavy, about like `woods-3d`. Not seen on a real phone.
+- The owner also has looks that bring their own picture along (`u_image`, 2048 x 2048, one per look). Those are his private files and are not in this repo. He saves them out of the studio as visualizer files with an `image.png` of about 4 MB, and they use `u_move`, so an opened file must get every input the built in looks get.
 
-In Menu, Visuals: a slider **Drums, guitar, voice**, 0 to 300%, 100% to start, that multiplies `shake` in every version, and is remembered. With "remove animations" on: a quarter of it.
+## Three more in real 3D, and the drone rule (Dec 31, 2026, night)
+Take again: `looks/*.frag`, `looks.json`, `show.json`, `thumbs`. The code in `cpp` did not change.
+- New: `shroom-3d` (Mushroom Drone 3D), `wax-3d` (Wax 3D), `temple-3d` (Temple 3D), six versions each. 48 looks, 412 versions.
+- The owner about the mushrooms: "it don't need a swirl. It needs to do like a slow drone fly through". So looks with a ground (every `-3d` one, and `shroom-trip`) no longer lean, turn or swirl with the groove; they only breathe a little with the bass. That is in the shaders. The mushroom ones also have a lower groove number, so they stay slow.
+- `shroom-trip` has no 3D shine any more, and the moon in the water of `woods-3d` no longer breaks into a white blob.
+- `shroom-3d` is the heaviest look of all, a bit heavier than `woods-3d`. Not seen on a real phone.
+
+## The groove (Dec 31, 2026, evening). It REPLACES the shake
+The owner saw the shake on his phone: "That shaky shit, left, right, it just ruins the whole thing. With vocals, instrumentals, and bass, that should be pulsing, spinning, swirling." Measured in his recording: the picture flipped left and right 10 to 15 times a second. It is gone. Take these again, whatever version you have:
+- all of `looks/*.frag`: `u_hit` is gone, `uniform vec4 u_move` is new. Throw away finished shaders kept on disk.
+- `cpp/visuals.h` and `.cpp`: `Heard::move` (how far it has spun, the swirl, the bass pulse, the voice) and `Heard::rush`, worked out in the new `Ear::glide`, all smoothed. `Painter::draw` hands over `u_move` and runs a look's clock faster with `rush`. `Heard::hit` is still there, but nothing draws with it any more.
+- **`Ear::silence(dt)` must now be called for every picture while nothing plays**, not once: it lets the motion settle. Do not make a new `Ear` for a pause, a jump in the song or a new song. Use `reset()`: it keeps the turn, so the picture does not jump.
+- Bass pulses the picture in and out, voices swirl it, drums and guitar push the spin and the speed. Looks with an up and a down (trucks, woods, city) only lean a little: that is in the shader.
+- `show.json`: the tenth number keeps its name (`shake` in the code), but now it is how much groove. All new values.
+- The slider in the menu, the window and full screen: call it **Groove: pulse, swirl, spin**, 0 to 200%, 100% to start. If he had moved the old shake slider, start it at 100% again. "Remove animations": a quarter of it, as before.
+- `cpp/check.cpp` tests it: the spin never goes backwards and nothing jumps, also when the music stops. Six versions have no groove and still go over the flicker limit in one small part of the picture: `neon-city` 1, 2, 7, `hex-reactor` 4, 6, `fractal-temple` 11. Above 100% was not checked for flicker.
+- The 3D shine takes its samples closer together now, so tiny dots no longer turn into little plus signs.
 
 ## Real 3D, and the 3D shine (Dec 31, 2026)
 The owner: "takes a plain Jane and turns it into this 3D render", and then "use it on the rest of the visuals too". If you took this folder before this part was here, take these again:
@@ -77,7 +94,6 @@ The owner: "takes a plain Jane and turns it into this 3D render", and then "use 
 - `trails` in looks.json still means the seven that paint on their own last picture. The shiny ones read it too, but need nothing special.
 - In Menu, Visuals: a slider **3D shine**, 0 to 100%, 100% to start, that multiplies `shine` in every version, and is remembered. At 0 the picture is the old one. Hide it, or show it dead, while a look without shine plays: the four 3D ones, `fireworks`, and the seven with `trails`.
 - `show.json`: more versions have a calmer shake or shine, because they flickered. Likes and nopes keep working, no number changed. `big-rig-7`, the owner's own truck, has shine 0: he saved it plain, leave it plain.
-- Eight versions still go over the flicker limit in one small part of the picture, with or without shine: `neon-city` 1, 2, 6, 7, `hex-reactor` 1, 4, `fractal-temple` 8, 11. The owner knows.
 - `woods-3d` is one of the heavy ones, like Shroom Trip. Not seen on a real phone.
 
 ## Own files

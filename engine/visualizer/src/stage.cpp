@@ -138,7 +138,7 @@ static float shakeOf(const Mix& m, const Rules& r) { return m.shake * r.shake * 
 void Stage::rules(const Rules& r) {
     std::lock_guard g(m_);
     rules_ = r;
-    rules_.shake = std::isfinite(r.shake) ? std::clamp(r.shake, 0.f, 3.f) : 1;
+    rules_.shake = std::isfinite(r.shake) ? std::clamp(r.shake, 0.f, 2.f) : 1;
     rules_.shine = std::isfinite(r.shine) ? std::clamp(r.shine, 0.f, 1.f) : 1;
     show_->setOnlyLiked(r.onlyLiked);
 }
@@ -266,7 +266,7 @@ void Stage::begin(std::function<bool(bool)> attach) {
     asked_.clear(), building_.clear();
     attach_ = std::move(attach), on_ = false, drawn_ = 0;
     {  // the same phone, driver and app version, or it is built again
-        std::string s = files_.version + " looks 3";  // 2: the shake, 3: the 3D shine. Goes up when the looks change, so nothing finished before that is used
+        std::string s = files_.version + " looks 4";  // 2: the shake, 3: the 3D shine, 4: the groove. Goes up when the looks change, so nothing finished before that is used
         for (const unsigned k : {GL_RENDERER, GL_VERSION}) if (const auto* t = reinterpret_cast<const char*>(glGetString(k))) s += t;
         std::uint64_t h = 1469598103934665603u;
         for (const char c : s) h = (h ^ std::uint8_t(c)) * 1099511628211u;

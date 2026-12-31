@@ -152,7 +152,8 @@ void Window::picture(long long now) {
     const Heard* heard;
     double rate = 48000;
     const int got = state == Sound::Playing ? heart_.listen(mono_.data(), Ear::kWindow, rate) : 0;
-    heard = state == Sound::Nothing || got <= 0 ? &ear_.silence() : &ear_.step(mono_.data(), got, rate, std::min(since, .1));
+    // Silence goes in for every picture too: the motion settles instead of stopping short.
+    heard = state == Sound::Nothing || got <= 0 ? &ear_.silence(std::min(since, .1)) : &ear_.step(mono_.data(), got, rate, std::min(since, .1));
     int w = 0, h = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &w), eglQuerySurface(display_, surface_, EGL_HEIGHT, &h);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
