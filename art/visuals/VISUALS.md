@@ -6,9 +6,9 @@ These are his visuals. Do not add, drop, restyle or tone any of them down. He go
 ## What is here
 | | |
 |---|---|
-| `looks/*.frag` | 48 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
+| `looks/*.frag` | 51 finished shaders, plain OpenGL ES 3.0 text. Nothing left to put together |
 | `looks.json` | id, name, `image` (uses a picture), `trails` (draws on top of its own last picture), `cost` (1 = middle), `start` (part of the full size to start at) |
-| `show.json` | 412 versions: a look, a number and nine settings, then a tenth (`shake`) and an eleventh (`shine`) on the ones where they are not 1 |
+| `show.json` | 430 versions: a look, a number and nine settings, then a tenth (`shake`) and an eleventh (`shine`) on the ones where they are not 1 |
 | `thumbs/*.jpg` | 260 x 260 picture of each look for menus |
 | `cpp/visuals.h`, `.cpp` | working code: `Ear` (hears), `Show` (picks), `Painter` (draws). Only needs OpenGL ES 3.0 |
 | `cpp/check.cpp` | tests all of it without a window. Its first lines say how to run it |
@@ -26,7 +26,7 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 - Shuffled: nothing comes round again until the rest had a turn, and never the same look twice in a row. `Show` does this.
 - Under the picture, in the armor look: **Nope** (thumb down), **Next**, **Like** (thumb up). In full screen they lie over the picture, hide after 3 seconds, and the first tap only brings them back.
 - **Not rated: stays in. Like: saved, stays in. Nope: out for good, and the next one starts right away.**
-- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 48 looks to start any of them.
+- In Menu, Visuals: play all or only my likes, the list of likes, the list of what was kicked out with a way to bring back one or all, seconds, screen stays on, and a wall of the 51 looks to start any of them.
 - The name of what is playing shows small ("Glow Woods 4"). The first version of a look shows just the name.
 - Likes and nopes are saved by `Item::id()` right away, survive updates, and go in the backup. If both apps are installed, sharing them would be nice, but say so if it is hard.
 - The picture used by Photo Star, Photo Storm and Photo Tunnel: a photo the owner picks, else the cover of the song playing. The two `photo-` looks only play when there is one. `planet-tunnel` always may; with no picture at all give it the crown from the app's own badge.
@@ -60,8 +60,15 @@ Pack the shaders and pictures inside the app. No internet. All of the code is or
 ## His own truck
 `big-rig-7` is the one the owner saved himself: the red truck, all nine settings plain. It is his second favorite. Show it as "My Big Rig 1", and let it start out already liked.
 
+## Rain, guitar and butterflies in real 3D (Dec 31, 2026, late)
+Newest part. Take again: `looks/*.frag`, `looks.json`, `show.json`, `thumbs`. The code in `cpp` did not change, only two numbers in `cpp/check.cpp`.
+- New: `rain-3d` (Rain Street 3D), `guitar-3d` (Guitar 3D), `garden-3d` (Butterfly Garden 3D), six versions each. 51 looks, 430 versions. All three have a ground, so they follow the drone rule.
+- No version of `rainbow-coil` or `backdraft` uses mirrors any more: the mirror made them look flat. Five of them are calmer too (flash limit).
+- `garden-3d` is heavy, about like `woods-3d`. Not seen on a real phone.
+- The owner also has looks that bring their own picture along (`u_image`, 2048 x 2048, one per look). Those are his private files and are not in this repo. He saves them out of the studio as visualizer files with an `image.png` of about 4 MB, and they use `u_move`, so an opened file must get every input the built in looks get.
+
 ## Three more in real 3D, and the drone rule (Dec 31, 2026, night)
-Newest part. Take again: `looks/*.frag`, `looks.json`, `show.json`, `thumbs`. The code in `cpp` did not change.
+Take again: `looks/*.frag`, `looks.json`, `show.json`, `thumbs`. The code in `cpp` did not change.
 - New: `shroom-3d` (Mushroom Drone 3D), `wax-3d` (Wax 3D), `temple-3d` (Temple 3D), six versions each. 48 looks, 412 versions.
 - The owner about the mushrooms: "it don't need a swirl. It needs to do like a slow drone fly through". So looks with a ground (every `-3d` one, and `shroom-trip`) no longer lean, turn or swirl with the groove; they only breathe a little with the bass. That is in the shaders. The mushroom ones also have a lower groove number, so they stay slow.
 - `shroom-trip` has no 3D shine any more, and the moon in the water of `woods-3d` no longer breaks into a white blob.
