@@ -35,7 +35,7 @@ android {
     }
     // A test for the owner's phone, signed with a throwaway key. Never for release.
     buildTypes { getByName("release") { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")); signingConfig = signingConfigs.getByName("debug") } }
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "30.0.16248370" // the one Filament 1.82.0 was made with
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1+" } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -36,8 +36,8 @@ jobs:
       - uses: actions/cache@v4
         with: { path: deps-out/android-x86_64, key: "player-deps-android-x86_64-${{ hashFiles('engine/playback/deps/versions.sh', 'engine/playback/deps/build.sh', 'engine/playback/deps/openmpt/**') }}" }
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-36" "build-tools;36.0.0" < <(yes 2> /dev/null) > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - run: engine/playback/deps/sqlite.sh && engine/playback/deps/equalizer.sh && apps/player-3d-test/tools/get.sh "$HEM_DEPS_DIR"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
