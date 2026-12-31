@@ -7,6 +7,9 @@
 #include <fstream>
 #include <mutex>
 #include <thread>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 #include "hem/playback/dsd.h"
 #include "hem/playback/player.h"
@@ -339,6 +342,32 @@ TEST("player", "seek is exact, quick and click-free") {
     h.stopAfter = 1ll << 60;
     h.finish();
 }
+
+#if defined(__linux__)
+TEST("player", "the threads that get the sound ready go before the screens") {
+    // Only where this process may ask for it: phones allow it, a plain Linux account does not.
+    bool allowed = false;
+    std::thread([&] { allowed = setpriority(PRIO_PROCESS, 0, -16) == 0; }).join();
+    Rig g;
+    Track a = track("a.flac", 1), b = track("ref.wav", 2);
+    std::atomic<int> opening{99}, feeding{99};
+    b.nameHint = "ref.wav";
+    b.open = [&, f = b.location] {
+        opening = getpriority(PRIO_PROCESS, 0);
+        return openFile(f);
+    };
+    g.p->setNextTrack([&](const Track& t) -> std::optional<Track> {
+        feeding = getpriority(PRIO_PROCESS, 0);
+        if (t.id == 1) return b;
+        return {};
+    });
+    g.p->play(a, 0);
+    g.finish();
+    CHECK(opening != 99 && feeding != 99);
+    if (allowed) CHECK(opening == -12 && feeding == -16);
+    CHECK(getpriority(PRIO_PROCESS, 0) == 0);  // nobody else was moved
+}
+#endif
 
 TEST("player", "a jump, a new setting or a pause while the song is still opening") {
     Rig g;

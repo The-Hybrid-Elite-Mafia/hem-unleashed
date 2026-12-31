@@ -2,12 +2,14 @@
 // Joins the phone screens (Kotlin) to the shared player (C++). One entry point: a number that says what
 // to do, a packed message in, a packed message out. Native.kt holds the other half, in the same order.
 #include <android/asset_manager_jni.h>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -109,6 +111,13 @@ int descriptor(const std::string& uri, const char* mode) {
     return threw(e) ? -1 : fd;
 }
 playback::Result<playback::SourcePtr> openSource(const std::string& uri) {
+    struct Slow {  // tells the phone's log when storage takes its time, without saying which song
+        std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+        ~Slow() {
+            const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+            if (s > .3) __android_log_print(ANDROID_LOG_INFO, "HEM", "opening a song took %.1f s", s);
+        }
+    } slow;
     if (!document(uri)) return playback::openFile(uri);
     const int fd = descriptor(uri, "r");
     if (fd < 0) return playback::fail("the file is gone or the phone took back permission");

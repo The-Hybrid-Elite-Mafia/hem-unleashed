@@ -12,10 +12,22 @@
 #include <mutex>
 #include <numbers>
 #include <thread>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 #include "hem/playback/tempo.h"
 
 namespace hem::playback {
+namespace {
+// The device asks for sound by itself, but these threads have it ready in time. They go before screens and pictures:
+// a busy phone must never keep the next song waiting. It is fine if the system says no.
+void soundFirst([[maybe_unused]] int nice) {
+#if defined(__linux__)
+    setpriority(PRIO_PROCESS, 0, nice);  // on Linux this is the calling thread alone
+#endif
+}
+}  // namespace
 
 double replayGainDb(const ReplayGainInfo& g, const GainSettings& s) {
     if (s.mode == GainMode::Off) return 0;
@@ -339,6 +351,7 @@ struct Player::Impl {
         auto s = settings;
         const int top = highestDsd;
         jobs.push_back({std::thread([this, flag, s, top, t = std::move(t), from, done = std::move(done)]() mutable {
+                            soundFirst(-12);
                             auto l = std::make_shared<Loaded>(open(std::move(t), from, s, top));
                             post([l, done = std::move(done)] { done(std::move(*l)); });
                             flag->store(true);
@@ -1055,6 +1068,7 @@ struct Player::Impl {
     }
 
     void run() {
+        soundFirst(-16);
         for (;;) {
             std::deque<std::function<void()>> work;
             {
