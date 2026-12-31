@@ -37,6 +37,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -389,6 +392,25 @@ fun BottomBar(current: Tab?, onTab: (Tab) -> Unit, modifier: Modifier = Modifier
         }
     }
 
+/**
+ * How high the keyboard stands, in pixels. When a page changes while the keyboard is going away, its last height can stay behind
+ * (seen on Android 8), and the bottom row would stay hidden. So while there is a height, the window itself is asked now and then.
+ */
+@Composable
+fun keyboard(): Int {
+    val high = WindowInsets.ime.getBottom(LocalDensity.current)
+    val view = androidx.compose.ui.platform.LocalView.current
+    var gone by remember { mutableStateOf(false) }
+    LaunchedEffect(high) {
+        gone = false
+        while (high > 0) {
+            kotlinx.coroutines.delay(400)
+            gone = androidx.core.view.ViewCompat.getRootWindowInsets(view)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == false
+        }
+    }
+    return if (gone) 0 else high
+}
+
 /** A screen on the plate: its own content, the small player, and the four places. */
 @Composable
 fun Plate(tab: Tab?, onTab: (Tab) -> Unit, mini: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -398,7 +420,7 @@ fun Plate(tab: Tab?, onTab: (Tab) -> Unit, mini: @Composable () -> Unit, content
     } else Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth(), content = content)
         // While something is being typed, the room belongs to the words.
-        if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) { mini(); BottomBar(tab, onTab) }
+        if (keyboard() == 0) { mini(); BottomBar(tab, onTab) }
     }
 }
 

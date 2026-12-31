@@ -206,7 +206,7 @@ fun ArmorFrame(modifier: Modifier = Modifier, glass: Skin = DarkSkin, now: Boole
         CompositionLocalProvider(LocalArmor provides a.parts, LocalUnit provides part, LocalSkin provides DarkSkin, LocalGlass provides glass, LocalWide provides wide) {
             if (cover != null) { Box(Modifier.fillMaxSize(), content = cover); return@CompositionLocalProvider }
             // The keyboard may cover the bottom bar, never what is being typed.
-            val keys = WindowInsets.ime.getBottom(density)
+            val keys = keyboard()
             fun d(px: Float) = with(density) { px.toDp() }
             val u = a.fit.unit
             Box(Modifier.fillMaxSize().padding(start = d(left + 147 * u), end = d(right + 147 * u), top = d(top + (if (wide) 262 else 368) * u), bottom = d(max(low + (if (wide) 236 else 270) * u, keys + 12 * u))), content = content)
