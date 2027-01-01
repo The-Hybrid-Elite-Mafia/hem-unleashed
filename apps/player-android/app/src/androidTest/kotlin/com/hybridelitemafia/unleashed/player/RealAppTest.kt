@@ -700,7 +700,7 @@ class RealAppTest {
         sees("2:00"); sees("Left out for this: 1"); shot("40-shortest")
         tap("2:00"); until("the field") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("1:59"); tap("Set")
-        sees("1:59"); sees("Changed. Your lists follow"); hideKeys(); shot("41-scan-now")
+        sees("1:59"); sees("Changed. Your lists follow"); hideKeys(); scrollTo(hasText("Scan now")); shot("41-scan-now")
         tap("Scan now")
         until("it is back", 60_000) { names() == listOf("Has 119", "Has 120") && Core.scanning == null }
         until("said that too") { Core.message?.contains("Left out: 2 not music") == true }

@@ -691,9 +691,9 @@ private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) = Column {
 private fun ScanLine(id: String) {
     val s = LocalSkin.current
     val busy = Core.scanning
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
         if (busy != null) Txt(busy, body(14, s.warm))
-        else if (Core.scanDue(id)) { Txt("Changed. Your lists follow at the next scan.", body(14, s.text), lines = 2); Push("Scan now", { Core.scan(false, tell = true) }, Modifier.fillMaxWidth(), Look.Filled) }
+        else if (Core.scanDue(id)) Row(verticalAlignment = Alignment.CenterVertically) { Txt("Changed. Your lists follow at the next scan.", body(14, s.text), Modifier.weight(1f).padding(end = 8.dp), lines = 3); Push("Scan now", { Core.scan(false, tell = true) }, look = Look.Filled) }
         else Core.leftOut?.let { (a, b) -> val n = if (id == "lib.shortest") a else b; Txt(if (n == 0) "Nothing left out for this" else "Left out for this: $n", body(13, s.soft)) }
     }
 }
