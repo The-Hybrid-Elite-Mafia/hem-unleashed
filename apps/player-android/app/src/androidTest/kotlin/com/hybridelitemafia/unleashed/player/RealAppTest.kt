@@ -685,7 +685,7 @@ class RealAppTest {
         wav(File(dir, "a.wav"), 119, 440.0, "Has 119", "Tester"); wav(File(dir, "b.wav"), 120, 440.0, "Has 120", "Tester")
         wav(File(rings, "c.wav"), 121, 440.0, "A ringtone", "Tester"); wav(File(memos, "d.wav"), 121, 440.0, "A memo", "Tester")
         fun names() = runBlocking { Core.io { Core.songs(Core.ids(ListRef()).toList()).map { it.title }.sorted() } }
-        fun set(id: String, v: String) = runBlocking { Core.io { Native.ask(Do.SetOption, Pack().s(id).s(v)) } }
+        fun set(id: String, v: String) { rule.runOnUiThread { Core.setSetting(id, v) }; until("$id at $v") { Core.opt(id) == v } }
         set("lib.shortest", "0"); set("lib.music", "0")
         rule.runOnUiThread { Core.pause(); Core.setRoots(listOf(dir.path)) }
         until("all four", 60_000) { names().size == 4 && Core.scanning == null }

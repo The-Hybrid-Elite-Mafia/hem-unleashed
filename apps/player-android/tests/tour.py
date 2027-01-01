@@ -109,6 +109,8 @@ with tempfile.TemporaryDirectory() as t:
         with wave.open(g, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(16000 * seconds))
         adb("shell", "mkdir", "-p", f"'/sdcard/{os.path.dirname(place)}'"); adb("push", g, f"/sdcard/{place}.wav")
+        adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"'file:///sdcard/{place.replace(' ', '%20')}.wav'") # old Androids learn of it this way
+adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(5) # and new ones this way: an app only sees what the phone knows
 tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
 tap("Library"); wait("Cut 120"); seen = words()
 wrong = [w for w in seen if w in ("Cut 119", "Long ring", "Memo", "Handed over")]
@@ -117,7 +119,6 @@ tap("Menu"); tap("Music folders"); time.sleep(2)
 told = [w for w in words() if w.startswith("Left out: ")]
 if not told or "2 shorter than 2:00" not in told[0] or "not music" not in told[0]: sys.exit(f"tour: what was left out is not told: {sorted(words())}")
 print("MEASURE finished build: 120 seconds in; 119 seconds, a ringtone and a voice recording out;", told[0])
-adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(4)
 row = [l for l in adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:_data").splitlines() if "Handed over" in l]
 if row: # a short file, handed over by another app
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "content://media/external/audio/media/" + re.search(r"_id=(\d+)", row[0])[1], "-t", "audio/x-wav", "-n", f"{package}/.MainActivity")
