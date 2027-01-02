@@ -406,7 +406,7 @@ enum Do {
     kShape, kCover, kLyrics, kDuck, kBackup, kRestore,
     kRenamePreset, kExportPresets, kImportPresets, kAssign, kAssigned, kDevice,
     kPhonesLoad, kPhonesFind, kPhonesSuggest, kPhonesUse, kTags, kWriteTags,
-    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession, kVisuals, kOpenFile,
+    kAnalyze, kAnalyzeStop, kAnalyzeNow, kScore, kDacVolume, kDacRest, kPlaceOf, kAlbumsOf, kSpread, kPresetCurve, kSession, kVisuals, kOpenFile, kLeftOut, kForgetFile,
 };
 
 void act(int what, In& in, Out& o) {
@@ -491,12 +491,19 @@ void act(int what, In& in, Out& o) {
             PhoneTree tree;
             auto r = s.scan(tree, in.i(), &cancelScan, [](const library::ScanProgress& p) { std::lock_guard g(scanM); scanNow = p; });
             need(r);
-            o.i(r->songs).i(r->added).i(r->changed).i(r->gone).i(int64_t(r->unreadableRoots.size())).i(int64_t(r->problems.size())).i(r->canceled).i(r->out).i(r->tooShort).i(r->notMusic);
+            o.i(r->songs).i(r->added).i(r->changed).i(r->gone).i(int64_t(r->unreadableRoots.size())).i(int64_t(r->problems.size())).i(r->canceled).i(r->out).i(r->tooShort).i(r->notMusic).i(r->stems);
             for (const auto& [f, why] : r->problems) o.s(f).s(why);
             return;
         }
         case kScanStop: cancelScan = true; return;
         case kScanNow: { std::lock_guard g(scanM); o.i(scanNow.found).i(scanNow.read).s(scanNow.now); return; }
+        case kLeftOut: {
+            const auto v = lib.leftOut();
+            o.i(int64_t(v.size()));
+            for (const auto& x : v) o.s(x.uri).s(x.name).s(x.path).l(x.size).i(x.why);
+            return;
+        }
+        case kForgetFile: lib.forgetFile(in.s()); return;
         case kOpenFile: { PhoneTree tree; const auto uri = in.s(); o.i(s.playFile(tree, uri, in.s())); return; }
         case kSongByUri: { const auto x = lib.songByUri(in.s()); o.l(x ? x->id : 0); return; }
 

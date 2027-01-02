@@ -48,7 +48,7 @@ int pictureRank(const std::string& name) {  // lower is better, 99 = not a cover
 
 struct Found {
     Entry file;
-    bool other = false;  // not music, and only music is wanted
+    int other = 0;  // not wanted, as in LeftOut::why less one: 1 not music, 2 a part of a song, 3 the whole song beside its parts
     std::string folder, lyrics, cue;
     std::string sign;  // changes when anything we read from changes
 };
@@ -56,6 +56,7 @@ struct FolderSeen {
     std::string uri, parent, name, path, cover;
 };
 struct Read {
+    bool part = false;  // its own title says it is a part of a song
     playback::Tags tags;
     std::string problem;
     std::vector<playback::CueTrack> cue;
@@ -161,6 +162,21 @@ bool inSoundFolder(const std::string& path) {
         from = to + 1;
     }
 }
+std::string stemPart(const std::string& title, bool& numbered) {
+    static const std::unordered_set<std::string> parts = {"woodwinds", "brass", "fx", "synth", "strings", "percussion", "keyboard", "guitar", "bass", "drums", "backing vocals", "vocals"};
+    std::vector<std::string> w(1);
+    for (const char c : searchText(title))
+        if (std::string_view(" _-.()[]").contains(c)) { if (!w.back().empty()) w.emplace_back(); }
+        else w.back() += c;
+    if (w.back().empty()) w.pop_back();
+    const auto number = [](const std::string& s) { return s.size() <= 2 && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); };
+    numbered = w.size() > 1 && number(w[0]) && std::stoi(w[0]) <= 12;
+    if (numbered) w.erase(w.begin());
+    if (w.size() > 1 && number(w.back())) w.pop_back();  // "Drums (1)": downloaded twice
+    std::string s;
+    for (const auto& x : w) s += (s.empty() ? "" : " ") + x;
+    return parts.contains(s) ? s : std::string();
+}
 
 Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::string>& roots, const ScanOptions& o,
                                        const std::atomic<bool>* cancel, const std::function<void(const ScanProgress&)>& progress) {
@@ -210,6 +226,22 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                 const int r = pictureRank(e.name);
                 if (r < best) best = r, f.cover = e.uri;
             }
+        // What lies together tells more than one name: a lone "Strings" is a song, beside "Drums" and "Bass" it is a part of one.
+        std::set<std::string> partsHere;
+        bool numberedHere = false;
+        if (o.noStems)
+            for (const auto& e : *got)
+                if (!e.folder && kSound.contains(ending(e.name))) {
+                    bool n = false;
+                    if (auto p = stemPart(stem(e.name), n); !p.empty()) partsHere.insert(std::move(p)), numberedHere |= n;
+                }
+        const auto why = [&](const Entry& e) {
+            if (o.musicOnly && (e.notMusic || inSoundFolder(phonePath(e.uri)))) return 1;
+            if (!o.noStems) return 0;
+            bool n = false;
+            if (!stemPart(stem(e.name), n).empty()) return n || partsHere.size() >= 3 ? 2 : 0;
+            return numberedHere && e.name.size() > 2 && e.name[0] == '0' && (e.name[1] == ' ' || e.name[1] == '_') ? 3 : 0;
+        };
         for (auto& e : *got) {
             if (e.folder) {
                 if (!e.name.starts_with('.')) todo.push_back({e.uri, t.uri, e.name, t.path + "/" + e.name});
@@ -220,7 +252,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             if (end == "cue") sheets.emplace_back(e, t.uri);
             else if (end == "m3u" || end == "m3u8" || end == "pls") lists.emplace_back(e, t.uri);
             else if (kSound.contains(end)) {
-                Found x{e, o.musicOnly && (e.notMusic || inSoundFolder(phonePath(e.uri))), t.uri, {}, {}, std::to_string(e.size) + ":" + std::to_string(e.modified)};
+                Found x{e, why(e), t.uri, {}, {}, std::to_string(e.size) + ":" + std::to_string(e.modified)};
                 if (const auto l = lyric.find(foldText(stem(e.name))); l != lyric.end()) x.lyrics = l->second->uri;
                 files.push_back(std::move(x));
                 ++pr.found;
@@ -262,7 +294,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             }
         }
     }
-    for (auto& f : files) f.sign += "|" + f.lyrics + (o.cueSheets ? "" : "|n") + "|" + std::to_string(o.shortestMs) + (f.other ? "|x" : "");
+    for (auto& f : files) f.sign += "|" + f.lyrics + (o.cueSheets ? "" : "|n") + "|" + std::to_string(o.shortestMs) + (f.other ? "|x" + std::to_string(f.other) : "") + (o.noStems ? "|s" : "");
 
     // 3. Compare with what we know.
     struct Known { std::string sign, folder, name; int64_t size; };
@@ -330,6 +362,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
                 if (f.other) continue;
                 if (auto t = tree.tags(f.file)) r.tags = std::move(*t);
                 else { r.problem = t.error().message; continue; }
+                if (bool numbered = false; o.noStems && !stemPart(r.tags.title, numbered).empty() && numbered) r.part = true;
                 if (r.tags.durationMs <= 0 && r.tags.sampleRate <= 0) { r.problem = "there is no sound in this file"; continue; }
                 if (const auto c = cues.find(f.file.uri); c != cues.end()) r.sheet = c->second, r.cue = c->second.tracks;
                 else if (o.cueSheets && !r.tags.cueSheet.empty())
@@ -353,7 +386,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             }
             db("INSERT INTO files(uri,folder,name,size,sign,other) VALUES(?,?,?,?,?,?) ON CONFLICT(uri) DO UPDATE SET "
                "folder=excluded.folder,name=excluded.name,size=excluded.size,sign=excluded.sign,other=excluded.other,short=0")
-                .with(uri, f.folder, f.file.name, f.file.size, f.sign, int(f.other)).run();
+                .with(uri, f.folder, f.file.name, f.file.size, f.sign, f.other ? f.other : r.part ? 2 : 0).run();
             int was = 0, kept = 0, tooShort = 0;
             { auto q = db("SELECT count(*) FROM songs WHERE uri=? AND missing=0"); if (q.with(uri).next()) was = q.small(0); }
             if (!r.problem.empty()) {
@@ -363,7 +396,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
             }
             // Left out only hides: stars, likes and counts wait for its return.
             db("UPDATE songs SET missing=1 WHERE uri=?").with(uri).run();
-            if (f.other) { report.out += was; continue; }
+            if (f.other || r.part) { report.out += was; continue; }
             const auto& t = r.tags;
             const auto store = [&](int cue, const std::string& title, const std::string& artist, const std::string& composer, int track,
                                    double start, double end, int64_t len, const playback::ReplayGainInfo& g) {
@@ -467,7 +500,7 @@ Result<ScanReport> Library::Impl::scan(FileTree& tree, const std::vector<std::st
         for (const int64_t id : open) link(id);
     }
     { auto q = db("SELECT count(*) FROM songs WHERE missing=0 AND stream=0"); q.next(); report.songs = q.small(0); }
-    { auto q = db("SELECT coalesce(sum(short),0),coalesce(sum(other),0) FROM files"); q.next(); report.tooShort = q.small(0), report.notMusic = q.small(1); }
+    { auto q = db("SELECT coalesce(sum(short),0),coalesce(sum(other=1),0),coalesce(sum(other>1),0) FROM files"); q.next(); report.stems = q.small(2); report.tooShort = q.small(0), report.notMusic = q.small(1); }
     tx.commit();
     return report;
 }

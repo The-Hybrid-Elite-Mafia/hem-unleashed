@@ -536,7 +536,7 @@ TEST("session", "a short file from outside plays through while the lists leave i
     r.s->setOption("lib.shortest", "120");
     r.scan();
     CHECK(r.s->library().songIds({}).empty());
-    CHECK(r.s->library().get("ui.scan.with") == "120|1" && r.s->library().get("ui.scan.left") == "3|0");
+    CHECK(r.s->library().get("ui.scan.with") == "120|1|1" && r.s->library().get("ui.scan.left") == "3|0|0");
     r.s->setRepeat(Repeat::Advance);
     const auto t = library::diskTree();
     CHECK(r.s->playFile(*t, (r.at / "music" / "Two.flac").generic_string(), "Two.flac"));

@@ -106,3 +106,40 @@ fun KeysPlace(x: Screens, open: () -> Unit) = Page("Buttons on the player", { x.
         }
     }
 }
+
+/** Every file that is left out of the lists, by reason. Here they can be looked through, and deleted together. */
+@Composable
+fun LeftOutPlace(x: Screens, open: () -> Unit) = Page("Left out", { x.back() }, Tab.Library, playerState(), x.player, open) {
+    val s = LocalSkin.current
+    var all by remember { mutableStateOf<List<LeftFile>?>(null) }
+    var kind by remember { mutableIntStateOf(0) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(Core.lists, Core.scanning == null) { val v = Core.io { Core.leftFiles() }; all = v; val there = v.mapTo(HashSet()) { it.uri }; picked = picked.filterTo(HashSet()) { it in there } }
+    val v = all ?: return@Page
+    val kinds = listOf("Stems" to v.filter { it.why > 2 }, "Not music" to v.filter { it.why == 2 }, "Too short" to v.filter { it.why == 1 })
+    val shown = kinds[kind].second
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(4.dp)) {
+        kinds.forEachIndexed { i, (name, l) -> Push("$name ${l.size}", { kind = i; picked = emptySet() }, Modifier.weight(1f), if (i == kind) Look.Chosen else Look.Plain, size = 12) }
+    }
+    LazyColumn(Modifier.weight(1f)) {
+        items(shown, key = { it.uri }) { f ->
+            val on = f.uri in picked
+            fun turn() { picked = if (on) picked - f.uri else picked + f.uri }
+            MenuRow(f.name, (if (f.why == 4) "The whole song, beside its stems. " else "") + "${f.path}, %.1f MB".format(f.size / 1048576.0), { Toggle(on, "Pick ${f.name}", { turn() }) }) { turn() }
+        }
+        if (shown.isEmpty()) item { BasicTextBlock("Nothing is left out here.", Modifier.padding(16.dp)) }
+    }
+    if (shown.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
+        Push(if (picked.size == shown.size) "Pick none" else "Pick all", { picked = if (picked.size == shown.size) emptySet() else shown.mapTo(HashSet()) { it.uri } }, Modifier.weight(1f))
+        Push(if (picked.isEmpty()) "Delete" else "Delete ${picked.size}", {
+            val out = shown.filter { it.uri in picked }
+            if (out.isEmpty()) Core.message = "Pick some first" else {
+                val whole = out.count { it.why == 4 }
+                x.menu("Delete ${if (out.size == 1) out[0].name else "${out.size} files"} from the phone?", "The files are gone for good." + if (whole > 0) " $whole of them ${if (whole == 1) "is a whole song, not a stem" else "are whole songs, not stems"}." else "",
+                    Choice("Keep") {}, Choice("Delete for good", alarm = true) { x.host.deleteFiles(out.mapIndexed { i, f -> f.song(-1L - i) }) })
+            }
+        }, Modifier.weight(1f), Look.Alarm)
+    }
+}
+/** Enough of a song for the phone to be asked about its file. */
+private fun LeftFile.song(id: Long) = Song(id, name, "", "", "", "", "", 0, 0, 0, 0, "", 0, 0, 0, 0, 0, 0, size, 0, 0, uri, name, "", "", "", false)

@@ -620,12 +620,13 @@ Result<library::ScanReport> Session::scan(library::FileTree& t, bool everything,
         std::lock_guard g(p_->m);
         o.shortestMs = p_->whole("lib.shortest") * 1000;
         o.musicOnly = p_->on("lib.music");
+        o.noStems = p_->on("lib.stems");
     }
     o.everything = everything;
     auto r = p_->lib->scan(t, o, cancel, progress);
     if (r && !r->canceled) {  // for the screens: what this scan went by, and what it left out
-        p_->lib->set("ui.scan.with", std::to_string(o.shortestMs / 1000) + "|" + (o.musicOnly ? "1" : "0"));
-        p_->lib->set("ui.scan.left", std::to_string(r->tooShort) + "|" + std::to_string(r->notMusic));
+        p_->lib->set("ui.scan.with", std::to_string(o.shortestMs / 1000) + "|" + (o.musicOnly ? "1" : "0") + "|" + (o.noStems ? "1" : "0"));
+        p_->lib->set("ui.scan.left", std::to_string(r->tooShort) + "|" + std::to_string(r->notMusic) + "|" + std::to_string(r->stems));
     }
     if (r && (r->added || r->changed || r->gone || r->playlists || r->out)) listsChanged();
     return r;

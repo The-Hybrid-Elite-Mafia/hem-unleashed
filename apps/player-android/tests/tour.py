@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as t:
         with wave.open(g, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(16000 * 125)) # long enough not to be left out as a mere sound
         adb("push", g, f"/sdcard/Music/Extra {n}.wav")
-    for place, seconds in (("Music/Cut 119", 119), ("Music/Cut 120", 120), ("Ringtones/Long ring", 125), ("Recordings/Voice Recorder/Memo", 125), ("Download/Handed over", 90)):
+    for place, seconds in (("Music/Cut 119", 119), ("Music/Cut 120", 120), ("Ringtones/Long ring", 125), ("Recordings/Voice Recorder/Memo", 125), ("Download/Handed over", 90), ("Music/Kit/0 Whole", 125), ("Music/Kit/9 Bass", 125), ("Music/Kit/10 Drums", 125)):
         g = os.path.join(t, "x.wav")
         with wave.open(g, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(16000 * seconds))
@@ -113,12 +113,21 @@ with tempfile.TemporaryDirectory() as t:
 adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(5) # and new ones this way: an app only sees what the phone knows
 tap("Menu"); tap("Music folders"); tap("Find all music on this phone"); time.sleep(6)
 tap("Library"); wait("Cut 120"); seen = words()
-wrong = [w for w in seen if w in ("Cut 119", "Long ring", "Memo", "Handed over")]
+wrong = [w for w in seen if w in ("Cut 119", "Long ring", "Memo", "Handed over", "0 Whole", "9 Bass", "10 Drums")]
 if wrong: sys.exit(f"tour: these should be left out: {wrong}")
 tap("Menu"); tap("Music folders"); time.sleep(2)
 told = [w for w in words() if w.startswith("Left out: ")]
 if not told or "2 shorter than 2:00" not in told[0] or "not music" not in told[0]: sys.exit(f"tour: what was left out is not told: {sorted(words())}")
 print("MEASURE finished build: 120 seconds in; 119 seconds, a ringtone and a voice recording out;", told[0])
+if "3 stems" not in told[0]: sys.exit("tour: the stems are not told")
+tap("See what is left out"); tap("Stems 3"); wait("10 Drums.wav"); tap("Pick all"); wait("Delete 3")
+subprocess.run(f"adb exec-out screencap -p > {folder}/0-tour-left-out.png", shell=True)
+tap("Delete 3"); wait("Delete 3 files from the phone?"); tap("Delete for good"); time.sleep(3); seen = words()
+for yes in ("Allow", "Delete", "Move to trash"):
+    if yes in seen: adb("shell", "input", "tap", *map(str, seen[yes])); break
+wait("Stems 0"); crashed()
+if adb("shell", "ls", "/sdcard/Music/Kit").strip() or "Cut 119" not in adb("shell", "ls", "/sdcard/Music"): sys.exit("tour: the wrong files went: " + adb("shell", "ls", "-R", "/sdcard/Music"))
+print("MEASURE finished build: stems left out, seen on their page and deleted together, nothing else went")
 row = [l for l in adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:_data").splitlines() if "Handed over" in l]
 if row: # a short file, handed over by another app
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "content://media/external/audio/media/" + re.search(r"_id=(\d+)", row[0])[1], "-t", "audio/x-wav", "-n", f"{package}/.MainActivity")

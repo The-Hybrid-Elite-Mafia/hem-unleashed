@@ -200,9 +200,9 @@ class MainActivity : ComponentActivity() {
             if (songs.size > 100 && i % 50 == 0) Core.message = "Deleting, $i of ${songs.size}"
             val u = to[s.id] ?: continue
             val gone = Core.io { try { if (u.isEmpty()) true else if (u.startsWith("content:")) DocumentsContract.deleteDocument(contentResolver, Uri.parse(u)) else java.io.File(u).delete() } catch (_: Exception) { false } }
-            if (gone) { n++; Core.io { Native.ask(Do.Forget, Pack().l(s.id)) } }
+            if (gone) { n++; Core.io { if (s.id < 0) Native.ask(Do.ForgetFile, Pack().s(s.uri)) else Native.ask(Do.Forget, Pack().l(s.id)) } }
         } }
-        Core.changed()
+        Core.changed(); if (songs.any { it.id < 0 }) Core.leftChanged()
         Core.message = if (n == songs.size) "${Core.songs(n)} deleted" else "$n of ${songs.size} deleted. The phone would not let go of the rest. Add their folder with Add a folder, then try again."
     }
     fun webSearch(words: String) = try { startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, words)) } catch (_: android.content.ActivityNotFoundException) { Core.message = "This phone has no search app" }

@@ -41,6 +41,7 @@ sealed class Place {
     object Find : Place()
     object Keys : Place()
     object Wall : Place()
+    object LeftOut : Place()
     data class Voted(val liked: Boolean) : Place()
     data class Check(val song: Song) : Place()
     data class Tags(val songs: List<Song>) : Place()
@@ -352,6 +353,7 @@ fun App(host: MainActivity) {
                 Place.Find -> FindPlace(x, open)
                 Place.Keys -> KeysPlace(x, open)
                 Place.Wall -> WallPlace(x, open)
+                Place.LeftOut -> LeftOutPlace(x, open)
                 is Place.Voted -> key(at) { VotedPlace(x, at.liked, open) }
                 is Place.Check -> key(at) { AnalysisPlace(x, at.song, open) }
                 is Place.Tags -> key(at) { TagsPlace(x, at.songs, open) }
@@ -612,7 +614,7 @@ private fun FoldersPlace(x: Screens, open: () -> Unit) = Page("Music folders", {
                     if (Core.scanning == null) Push("Look for new songs", { Core.scan(false, tell = true) }, Modifier.fillMaxWidth()) else Push("Stop looking", { Core.stopScan() }, Modifier.fillMaxWidth())
                     if (Core.scanning == null) Push("Read every song again", { Core.scan(true) }, Modifier.fillMaxWidth())
                 }
-                Core.leftOut?.let { (a, b) -> Core.leftOutWords(a, b).let { if (it.isNotEmpty()) Txt("Left out: $it. Change that in Menu, Library.", body(14, s.text), lines = 3) } }
+                Core.leftOut?.let { Core.leftOutWords(it) }?.let { if (it.isNotEmpty()) { Txt("Left out: $it. Change that in Menu, Library.", body(14, s.text), lines = 4); Push("See what is left out", { x.go(Place.LeftOut) }, Modifier.fillMaxWidth()) } }
                 Txt(Core.scanning ?: "Add a folder also finds lyrics, playlists and CUE files. Finding all music sees only the songs.", body(14, if (Core.scanning != null) s.warm else s.soft), lines = 4)
             }
         }
@@ -684,17 +686,18 @@ private fun widgetStyles(x: Screens, shown: List<Setting>, done: (List<Setting>)
 }
 
 @Composable
-private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) = Column { SettingLine(x, o, put); if (o.id == "lib.shortest" || o.id == "lib.music") ScanLine(o.id) }
+private fun SettingRow(x: Screens, o: Setting, put: (String) -> Unit) = Column { SettingLine(x, o, put); if (o.id == "lib.shortest" || o.id == "lib.music" || o.id == "lib.stems") ScanLine(x, o.id) }
 
 /** Under the two settings that decide what is left out: how many that is now, and a scan right away when the setting was changed. */
 @Composable
-private fun ScanLine(id: String) {
+private fun ScanLine(x: Screens, id: String) {
     val s = LocalSkin.current
     val busy = Core.scanning
     Column(Modifier.fillMaxWidth().ruled().padding(horizontal = 14.dp, vertical = 8.dp)) {
         if (busy != null) Txt(busy, body(14, s.warm))
         else if (Core.scanDue(id)) Row(verticalAlignment = Alignment.CenterVertically) { Txt("Changed. Your lists follow at the next scan.", body(14, s.text), Modifier.weight(1f).padding(end = 8.dp), lines = 3); Push("Scan now", { Core.scan(false, tell = true) }, look = Look.Filled) }
-        else Core.leftOut?.let { (a, b) -> val n = if (id == "lib.shortest") a else b; Txt(if (n == 0) "Nothing left out for this" else "Left out for this: $n", body(13, s.soft)) }
+        else Core.leftOut?.let { l -> val n = when (id) { "lib.shortest" -> l.short; "lib.music" -> l.other; else -> l.stems }
+            if (n == 0) Txt("Nothing left out for this", body(13, s.soft)) else Row(verticalAlignment = Alignment.CenterVertically) { Txt("Left out for this: $n", body(13, s.soft), Modifier.weight(1f)); Push("See them", { x.go(Place.LeftOut) }) } }
     }
 }
 /** "2:30" or plain seconds. */

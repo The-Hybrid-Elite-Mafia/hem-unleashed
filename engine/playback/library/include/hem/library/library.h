@@ -40,6 +40,9 @@ std::unique_ptr<FileTree> diskTree();
 std::string phonePath(const std::string& uri);
 // Is this file in one of the usual folders for ringtones, alarms, notification sounds, voice or call recordings?
 bool inSoundFolder(const std::string& path);
+// The separate parts of a song, as music makers export them: "10 Drums.wav", "3_FX.mp3". Gives the part's name, or nothing.
+// `numbered` tells if a number stood before it. Without one it can just as well be a song's title.
+std::string stemPart(const std::string& title, bool& numbered);
 
 struct Song {
     int64_t id = 0;
@@ -105,6 +108,7 @@ struct Bookmark {
 
 struct ScanOptions {
     int shortestMs = 0;           // leave out anything shorter. A file that does not tell its length stays
+    bool noStems = false;         // leave out the separate parts of songs, and the whole song numbered 0 that lies with them
     bool musicOnly = false;       // leave out ringtones, alarms, notification sounds, voice and call recordings
     bool everything = false;      // read every file again, changed or not
     bool playlists = true, cueSheets = true;
@@ -117,7 +121,7 @@ struct ScanProgress {
 struct ScanReport {
     int songs = 0, added = 0, changed = 0, gone = 0, playlists = 0;
     int out = 0;                     // songs that were in the lists and were left out by this scan
-    int tooShort = 0, notMusic = 0;  // everything left out as things are now, not only by this scan
+    int tooShort = 0, notMusic = 0, stems = 0;  // everything left out as things are now, not only by this scan
     std::vector<std::string> unreadableRoots;                       // kept as they were
     std::vector<std::pair<std::string, std::string>> problems;      // file, reason
     bool canceled = false;
@@ -184,6 +188,13 @@ public:
     // After the tag editor: read one file again.
     Result<void> reread(FileTree&, int64_t song);
     void forget(int64_t song);  // the file was deleted on purpose
+    struct LeftOut {
+        std::string uri, name, path;  // path: its folder, to read
+        int64_t size = 0;
+        int why = 0;  // 1 too short, 2 not music, 3 a part of a song, 4 the whole song that lies with its parts
+    };
+    std::vector<LeftOut> leftOut() const;       // files of which nothing is in the lists
+    void forgetFile(const std::string& uri);    // one of those, deleted on purpose
     // A file the listener opened by hand, whatever its length or folder. It gets a number to be played by, and stays out of the lists
     // unless a scan put it there. Play it with ListRef::only().
     int64_t openFile(FileTree&, const std::string& uri, const std::string& name);

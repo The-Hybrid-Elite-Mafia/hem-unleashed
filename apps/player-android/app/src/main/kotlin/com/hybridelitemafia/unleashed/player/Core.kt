@@ -96,12 +96,16 @@ class Now(u: Unpack = Unpack(ByteArray(0)), real: Boolean = false) {
 
 data class Setting(val id: String, val page: String, val title: String, val help: String, val kind: Int, val standard: String, val value: String,
                    val choices: List<String>, val least: Double, val most: Double, val step: Double, val unit: String)
+/** How many files are left out, and why. */
+data class Left(val short: Int, val other: Int, val stems: Int)
+/** One of them. Why: 1 too short, 2 not music, 3 a part of a song, 4 the whole song that lies with its parts. */
+class LeftFile(val uri: String, val name: String, val path: String, val size: Long, val why: Int)
 class ScanResult(u: Unpack) {
     val songs = u.i(); val added = u.i(); val changed = u.i(); val gone = u.i(); val closed = u.i()
     private val n = u.i()
     val canceled = u.flag()
     /** Taken out of the lists by this scan; and everything left out as things are now. */
-    val out = u.i(); val tooShort = u.i(); val notMusic = u.i()
+    val out = u.i(); val left = Left(u.i(), u.i(), u.i())
     val problems = List(n) { u.s() to u.s() }
 }
 class LyricsText(val synced: Boolean, val lines: List<Pair<Long, String>>)
@@ -306,16 +310,16 @@ object Core {
     fun roots(): List<String> = Native.ask(Do.Roots).list { s() }
     fun setRoots(v: List<String>) = go { io { Native.ask(Do.SetRoots, Pack().i(v.size).also { p -> v.forEach(p::s) }) }; lists++; scan(false) }
     private var job: Job? = null
-    /** What the last whole scan went by, and how many it left out: too short, not music. Empty before the first. */
+    /** What the last whole scan went by, and how many it left out: too short, not music, stems. Empty before the first. */
     private var scannedWith by mutableStateOf(emptyList<String>())
-    var leftOut by mutableStateOf<Pair<Int, Int>?>(null); private set
+    var leftOut by mutableStateOf<Left?>(null); private set
     private suspend fun readScan() {
         val (w, l) = io { get("scan.with").split('|') to get("scan.left").split('|') }
-        scannedWith = w; leftOut = if (l.size == 2) (l[0].toIntOrNull() ?: 0) to (l[1].toIntOrNull() ?: 0) else null
+        scannedWith = w; leftOut = l.map { it.toIntOrNull() ?: 0 }.let { if (it.size == 3) Left(it[0], it[1], it[2]) else null }
     }
     /** This setting was changed after the last scan, so the lists do not follow it yet. */
-    fun scanDue(id: String): Boolean = scannedWith.size == 2 && when (id) { "lib.shortest" -> scannedWith[0] != opt(id); "lib.music" -> scannedWith[1] != opt(id); else -> false }
-    fun leftOutWords(short: Int, other: Int) = listOfNotNull(if (short > 0) "$short shorter than ${clock(num("lib.shortest") * 1000L)}" else null, if (other > 0) "$other not music" else null).joinToString(", ")
+    fun scanDue(id: String): Boolean = scannedWith.size == 3 && when (id) { "lib.shortest" -> scannedWith[0] != opt(id); "lib.music" -> scannedWith[1] != opt(id); "lib.stems" -> scannedWith[2] != opt(id); else -> false }
+    fun leftOutWords(l: Left) = listOfNotNull(if (l.short > 0) "${l.short} shorter than ${clock(num("lib.shortest") * 1000L)}" else null, if (l.other > 0) "${l.other} not music" else null, if (l.stems > 0) "${l.stems} stems" else null).joinToString(", ")
     /** `tell`: the listener asked for it, so say how it went even when nothing is new. */
     fun scan(everything: Boolean, quiet: Boolean = false, tell: Boolean = false) {
         if (job?.isActive == true) return
@@ -333,14 +337,17 @@ object Core {
                 val before = leftOut
                 val r = io { ScanResult(Native.ask(Do.Scan, Pack().i(everything))) }
                 readScan()
-                val left = if (r.canceled) "" else leftOutWords(r.tooShort, r.notMusic)
-                val news = !r.canceled && (r.out > 0 || (before ?: (0 to 0)) != (r.tooShort to r.notMusic))
+                val left = if (r.canceled) "" else leftOutWords(r.left)
+                val news = !r.canceled && (r.out > 0 || (before ?: Left(0, 0, 0)) != r.left)
                 if (r.canceled) { if (tell) message = "Stopped. What was read so far is kept." }
                 else if (((r.added + r.gone > 0 || everything || tell) && !quiet) || news) message = "${songs(r.songs)}, ${r.added} new" + (if (r.gone > 0) ", ${r.gone} gone" else "") + (if (r.problems.isNotEmpty()) ", ${r.problems.size} could not be read" else "") + (if (left.isNotEmpty()) ". Left out: $left" else if (tell || news) ". Nothing left out" else "")
                 if (r.closed > 0) message = "A music folder could not be opened. Its songs were kept in the list."
             } finally { watch.cancel(); scanning = null }
         }
     }
+    fun leftFiles(): List<LeftFile> = Native.ask(Do.LeftOut).list { LeftFile(s(), s(), s(), l(), i()) }
+    /** After some of them were deleted: count again. */
+    fun leftChanged() = go { val v = io { leftFiles() }; val n = Left(v.count { it.why == 1 }, v.count { it.why == 2 }, v.count { it.why > 2 }); io { set("scan.left", "${n.short}|${n.other}|${n.stems}") }; leftOut = n }
     fun stopScan() = go { io { Native.ask(Do.ScanStop) } }
 
     // ---- settings

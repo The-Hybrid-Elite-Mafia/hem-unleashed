@@ -824,3 +824,41 @@ TEST("library", "a file opened by hand plays whatever its length, and stays out 
     const auto again = l.openFile(*b.tree, b.root() + "/a.wav", "a.wav");
     CHECK(again == tiny && l.song(tiny)->stars == 3);
 }
+
+TEST("library", "stems stay out by their names, and the songs that only sound like one stay in") {
+    bool n = false;
+    for (const char* x : {"1 Woodwinds", "2 Brass", "3 FX", "4 Synth", "5 Strings", "6 Percussion", "7 Keyboard", "8 Guitar", "9 Bass", "10 Drums", "11 Backing_Vocals", "12 Vocals", "10_drums", "11 Backing Vocals (1)", "03 - FX"}) {
+        CHECK(!stemPart(x, n).empty() && n);
+    }
+    CHECK(stemPart("Drums", n) == "drums" && !n);
+    for (const char* x : {"10 Drums of War", "99 Drums", "Bass Down Low", "0 My Song", "2 Brassy", "", "12", "808 Bass"}) CHECK(stemPart(x, n).empty());
+    Box b;
+    b.wav("Kit/0 My Song.wav", 130, tag("", "", "", 0));
+    b.wav("Kit/9 Bass.wav", 130, tag("", "", "", 0));
+    b.wav("Kit/11 Backing_Vocals.wav", 130, tag("", "", "", 0));
+    b.wav("Kit/A real one.wav", 130, tag("Real", "", "", 0));
+    b.wav("Plain/Drums.wav", 130, tag("", "", "", 0));
+    b.wav("Plain/Bass.wav", 130, tag("", "", "", 0));
+    b.wav("Plain/Vocals.wav", 130, tag("", "", "", 0));
+    b.wav("Album/Strings.wav", 130, tag("Strings", "X", "Y", 1));
+    b.wav("Album/0 to 100.wav", 130, tag("0 to 100", "X", "Y", 2));
+    b.wav("Album/x.wav", 130, tag("10 Drums", "X", "Y", 3));
+    b.scan();
+    auto& l = *b.lib;
+    CHECK(l.songIds({}).size() == 10);
+    int64_t bass = 0;
+    for (const auto& s : l.songs(l.songIds({}))) if (s.name == "9 Bass.wav") bass = s.id;
+    l.setStars(bass, 4);
+    ScanOptions o = asShipped();
+    o.noStems = true;
+    auto r = b.scan(o);
+    CHECK(b.titles(l.songIds({})) == "0 to 100,Real,Strings");
+    CHECK(r.stems == 7 && r.out == 7 && r.tooShort == 0 && r.notMusic == 0 && r.gone == 0);
+    const auto left = l.leftOut();
+    CHECK(left.size() == 7 && std::ranges::count(left, 4, &Library::LeftOut::why) == 1 && std::ranges::count(left, 3, &Library::LeftOut::why) == 6);
+    l.forgetFile(b.root() + "/Plain/Bass.wav");
+    CHECK(l.leftOut().size() == 6);
+    o.noStems = false;
+    b.scan(o);
+    CHECK(l.songIds({}).size() == 10 && l.song(bass)->stars == 4 && l.leftOut().empty());
+}

@@ -128,6 +128,7 @@ const std::vector<Option>& all() {
 
         {"lib.shortest", "Library", "Leave out songs shorter than", "Minutes and seconds. What is left out keeps its stars, likes and counts, and no file is touched", K::Number, "120", {}, 0, 600, 1, "m:s"},
         {"lib.music", "Library", "Leave out sounds that are not music", "Ringtones, alarms, notification sounds, voice and call recordings. Goes by what the phone says and by the folder they are in", K::Switch, "1"},
+        {"lib.stems", "Library", "Leave out stems", "Parts of songs, like 10 Drums or 12 Vocals, and the whole song numbered 0 beside them. See them all under Left out", K::Switch, "1"},
         {"lib.listSize", "Library", "Songs in recent and top lists", "", K::Number, "500", {}, 50, 5000, 50, ""},
         {"lib.join", "Library", "Keep albums with many artists together", "", K::Switch, "1"},
         {"lib.artists", "Library", "Marks between several artists", "", K::Text, ";"},

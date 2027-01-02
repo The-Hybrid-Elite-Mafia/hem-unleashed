@@ -290,6 +290,26 @@ void Library::forget(int64_t id) {
     tx.commit();
 }
 
+std::vector<Library::LeftOut> Library::leftOut() const {
+    std::lock_guard l(p_->m);
+    std::vector<LeftOut> v;
+    for (auto q = p_->db("SELECT f.uri,f.name,coalesce(d.path,''),f.size,CASE f.other WHEN 0 THEN 1 ELSE f.other+1 END FROM files f LEFT JOIN folders d ON d.uri=f.folder "
+                         "WHERE (f.other>0 OR f.short>0) AND NOT EXISTS(SELECT 1 FROM songs s WHERE s.uri=f.uri AND s.missing=0) ORDER BY d.path,f.name");
+         q.next();)
+        v.push_back({q.text(0), q.text(1), q.text(2), q.num(3), q.small(4)});
+    return v;
+}
+void Library::forgetFile(const std::string& uri) {
+    std::vector<int64_t> all;
+    {
+        std::lock_guard l(p_->m);
+        auto q = p_->db("SELECT id FROM songs WHERE uri=?");
+        for (q.with(uri); q.next();) all.push_back(q.num(0));
+        p_->db("DELETE FROM files WHERE uri=?").with(uri).run();
+    }
+    for (const auto id : all) forget(id);
+}
+
 int64_t Library::openFile(FileTree& t, const std::string& given, const std::string& name) {
     std::string uri = given;
     const auto find = [&]() -> int64_t {
